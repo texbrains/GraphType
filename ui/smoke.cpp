@@ -3,7 +3,9 @@
 #include "studio.h"
 #include "theme.h"
 
+#include <QFile>
 #include <QKeyEvent>
+#include <QTemporaryDir>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTreeWidget>
@@ -78,7 +80,7 @@ int main(int argc, char **argv) {
     click("新建");
 
     editor->setFocus();
-    const QString valid = "P = (0, 0)\nQ = (4, 0)\nR = (1, 3)\nM = midpoint(P, Q)\n\n"
+    const QString valid = "# 中线与圆\nP = (0, 0)\nQ = (4, 0)\nR = (1, 3)\nM = midpoint(P, Q)\n\n"
                           "t = triangle(P, Q, R)\ns = segment(R, M)\n"
                           "inner = incircle(P, Q, R)\nouter = circumcircle(P, Q, R)";
     editor->setPlainText(valid);
@@ -115,5 +117,27 @@ int main(int argc, char **argv) {
     check(editor->toPlainText() == valid, "One undo did not revert the whole drag");
     click("重做");
     check(editor->toPlainText() == moved, "Redo failed");
+    QTemporaryDir folder;
+    check(folder.isValid(), "Missing temporary directory");
+    const auto file = folder.filePath("图稿.json");
+    const auto svg = folder.filePath("中线.svg");
+    check(studio.saveFile(file) && !studio.isWindowModified(), "Native save failed");
+    check(!studio.exportFile(file), "Export must protect the native document");
+    check(studio.exportFile(svg), "SVG export failed");
+    auto read = [](const QString &path) {
+        QFile input(path);
+        check(input.open(QIODevice::ReadOnly), "Cannot open saved file");
+        return input.readAll();
+    };
+    const auto exported = read(svg);
+    check(exported.startsWith("<svg ") && exported.contains("<path "), "Missing vector labels");
+    click("新建");
+    check(studio.openFile(file) && editor->toPlainText() == moved, "Reopening lost source");
+    check(studio.exportFile(svg) && read(svg) == exported, "Reopening changed the SVG");
+    check(!studio.openFile(svg) && editor->toPlainText() == moved, "Invalid input replaced the drawing");
+    editor->appendPlainText("X=invalid");
+    check(!studio.saveFile(file) && editor->toPlainText().endsWith("X=invalid"), "Invalid draft was lost");
+    click("还原源码");
+    check(studio.openFile(file) && editor->toPlainText() == moved, "Invalid draft overwrote the file");
     qInfo("GraphType UI smoke passed");
 }

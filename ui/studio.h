@@ -12,6 +12,9 @@ class QTreeWidget;
 class Studio final : public QWidget {
 public:
     Studio();
+    bool openFile(const QString &filename);
+    bool saveFile(const QString &filename);
+    bool exportFile(const QString &filename);
 
 private:
     void closeEvent(QCloseEvent *event) override;

@@ -27,9 +27,17 @@ enum Obstacle {
 }
 
 impl Obstacle {
-    fn clearance(&self, (x, y): Point) -> f64 {
+    fn clearance(&self, (x, y): Point, limit: f64) -> f64 {
         match *self {
-            Self::Dot((a, b), r) => (x - a).hypot(y - b) - r,
+            Self::Dot((a, b), r) => {
+                // A point outside this square cannot reduce the current clearance.
+                let dx = (x - a).abs();
+                let dy = (y - b).abs();
+                if dx >= limit + r || dy >= limit + r {
+                    return limit;
+                }
+                dx.hypot(dy) - r
+            }
             Self::Ring((a, b), r) => ((x - a).hypot(y - b) - r).abs(),
             Self::Edge((a, b), (c, d)) => {
                 let (u, v) = (c - a, d - b);
@@ -47,15 +55,19 @@ fn label_position((x, y): Point, radius: f64, obstacles: &[Obstacle]) -> Point {
     let mut best = (x, y);
     let mut score = f64::NEG_INFINITY;
     for gap in [15.0, 36.0, 58.0] {
-        for i in 0..16 {
+        'candidate: for i in 0..16 {
             let step = if i % 2 == 0 { i / 2 } else { -(i + 1) / 2 };
             let (sin, cos) = (angle + f64::from(step) * std::f64::consts::FRAC_PI_8).sin_cos();
             let px = x + cos * (radius + gap);
             let py = y + sin * (radius + gap);
             let margin = px.min(900.0 - px).min(py).min(640.0 - py);
-            let clearance = obstacles
-                .iter()
-                .fold(margin, |d, item| d.min(item.clearance((px, py))));
+            let mut clearance = margin.min(radius + 4.0);
+            for item in obstacles {
+                if clearance <= score {
+                    continue 'candidate;
+                }
+                clearance = clearance.min(item.clearance((px, py), clearance));
+            }
             if clearance >= radius + 4.0 {
                 return (px, py);
             }
@@ -171,4 +183,26 @@ pub fn render(scene: &Scene) -> Result<Picture, String> {
         frame,
         points,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_keep_clear_of_page_edges_points_and_strokes() {
+        let point = (870., 320.);
+        let obstacles = [
+            Obstacle::Dot(point, 8.),
+            Obstacle::Dot((840., 320.), 16.),
+            Obstacle::Edge((810., 320.), (895., 320.)),
+            Obstacle::Ring((870., 230.), 60.),
+        ];
+        let radius = 15.;
+        let (x, y) = label_position(point, radius, &obstacles);
+        assert!(x + radius <= 900.);
+        assert!(obstacles
+            .iter()
+            .all(|o| o.clearance((x, y), f64::INFINITY) >= radius + 4.));
+    }
 }

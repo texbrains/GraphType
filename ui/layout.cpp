@@ -108,6 +108,7 @@ Studio::Studio() {
     drawing->setSpacing(0);
     auto *tools = new QHBoxLayout;
     tools->setContentsMargins(16, 10, 16, 10);
+    tools->setSpacing(6);
     auto *group = new QButtonGroup(this);
     canvas = new Canvas(workspace);
     auto tool = [&](const QString &name, Canvas::Tool mode) {

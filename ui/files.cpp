@@ -29,34 +29,39 @@ void Studio::closeEvent(QCloseEvent *event) {
 
 void Studio::open() {
     const auto filename = QFileDialog::getOpenFileName(this, "打开图稿", {}, "GraphType (*.json)");
+    openFile(filename);
+}
+
+bool Studio::openFile(const QString &filename) {
     if (filename.isEmpty() || !confirmClose())
-        return;
+        return false;
     QFile file(filename);
     if (!file.open(QIODevice::ReadOnly)) {
         showNotice(file.errorString(), true);
-        return;
+        return false;
     }
     const QByteArray bytes = file.readAll();
     if (file.error() != QFileDevice::NoError) {
         showNotice(file.errorString(), true);
-        return;
+        return false;
     }
     if (!bytes.isValidUtf8()) {
         showNotice("图稿需要使用 UTF-8 编码。", true);
-        return;
+        return false;
     }
     QJsonParseError error;
     const auto doc = QJsonDocument::fromJson(bytes, &error);
     if (!doc.isObject()) {
         showNotice(error.error == QJsonParseError::NoError ? "图稿必须是 JSON 对象。"
                                                          : "无法读取图稿。" + error.errorString(), true);
-        return;
+        return false;
     }
-    if (submit({{"op", "open"}, {"document", doc.object()}})) {
-        path = filename;
-        saved = state["document"].toObject();
-        updateControls();
-    }
+    if (!submit({{"op", "open"}, {"document", doc.object()}}))
+        return false;
+    path = filename;
+    saved = state["document"].toObject();
+    updateControls();
+    return true;
 }
 
 bool Studio::write(const QString &filename, const QByteArray &bytes) {
@@ -69,12 +74,16 @@ bool Studio::write(const QString &filename, const QByteArray &bytes) {
 }
 
 bool Studio::save(bool copy) {
-    if (!apply())
-        return false;
     auto filename = path;
     if (copy || filename.isEmpty())
         filename = QFileDialog::getSaveFileName(this, "保存图稿", "figure.json", "GraphType (*.json)");
-    if (filename.isEmpty() || !write(filename, QJsonDocument(state["document"].toObject()).toJson()))
+    return saveFile(filename);
+}
+
+bool Studio::saveFile(const QString &filename) {
+    if (filename.isEmpty() || !apply())
+        return false;
+    if (!write(filename, QJsonDocument(state["document"].toObject()).toJson()))
         return false;
     path = filename;
     saved = state["document"].toObject();
@@ -84,12 +93,18 @@ bool Studio::save(bool copy) {
 
 void Studio::exportSvg() {
     const auto filename = QFileDialog::getSaveFileName(this, "导出矢量图", "figure.svg", "SVG (*.svg)");
-    if (filename.isEmpty())
-        return;
+    exportFile(filename);
+}
+
+bool Studio::exportFile(const QString &filename) {
+    if (filename.isEmpty() || pending())
+        return false;
     if (!path.isEmpty() && QFileInfo(filename) == QFileInfo(path)) {
         showNotice("请将 SVG 保存到其他文件，以免覆盖图稿。", true);
-        return;
+        return false;
     }
-    if (write(filename, state["svg"].toString().toUtf8()))
-        showNotice("已导出 " + filename);
+    if (!write(filename, state["svg"].toString().toUtf8()))
+        return false;
+    showNotice("已导出 " + filename);
+    return true;
 }
