@@ -1,0 +1,361 @@
+//! Line-based geometry declarations. Edits target token spans in the original UTF-8 text.
+
+use std::collections::HashMap;
+use std::ops::Range;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Declaration {
+    pub name: String,
+    pub kind: Kind,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Kind {
+    Point(f64, f64),
+    Segment([String; 2]),
+    Midpoint([String; 2]),
+    Circle([String; 2]),
+    Triangle([String; 3]),
+    Incircle([String; 3]),
+    Circumcircle([String; 3]),
+}
+
+impl Kind {
+    pub fn references(&self) -> &[String] {
+        match self {
+            Self::Point(..) => &[],
+            Self::Segment(p) | Self::Midpoint(p) | Self::Circle(p) => p,
+            Self::Triangle(p) | Self::Incircle(p) | Self::Circumcircle(p) => p,
+        }
+    }
+
+    pub fn is_point(&self) -> bool {
+        matches!(self, Self::Point(..) | Self::Midpoint(_))
+    }
+}
+
+struct Line {
+    number: usize,
+    declaration: Declaration,
+    name: Range<usize>,
+    arguments: Vec<Range<usize>>,
+}
+
+fn identifier(text: &str) -> Result<(), String> {
+    if !(1..=64).contains(&text.len()) {
+        return Err("名称长度必须为 1 到 64 个 ASCII 字符".into());
+    }
+    let mut bytes = text.bytes();
+    if matches!(bytes.next(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'_'))
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        Ok(())
+    } else {
+        Err(format!("无效的名称“{text}”"))
+    }
+}
+
+fn coordinate(value: f64) -> Result<f64, String> {
+    if value.abs() <= 10_000.0 {
+        Ok(value)
+    } else {
+        Err("坐标必须为 -10000 到 10000 之间的有限数".into())
+    }
+}
+
+fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, String> {
+    let mut start = code.start;
+    let mut take = |delimiter: char| {
+        let (token, _) = source[start..code.end]
+            .split_once(delimiter)
+            .ok_or_else(|| format!("缺少“{delimiter}”"))?;
+        let end = start + token.len();
+        let left = end - token.trim_start().len();
+        start = end + delimiter.len_utf8();
+        Ok::<_, String>(left..left + token.trim().len())
+    };
+    let name = take('=')?;
+    identifier(&source[name.clone()])?;
+    let function = &source[take('(')?];
+    let mut arguments = vec![take(',')?];
+    if matches!(function, "triangle" | "incircle" | "circumcircle") {
+        arguments.push(take(',')?);
+    }
+    arguments.push(take(')')?);
+    if !source[start..code.end].trim().is_empty() {
+        return Err("右括号后有多余内容".into());
+    }
+    let arg = |i: usize| &source[arguments[i].clone()];
+    let kind = if function.is_empty() {
+        let value =
+            |text: &str| coordinate(text.parse().map_err(|_| format!("无效的坐标“{text}”"))?);
+        Kind::Point(value(arg(0))?, value(arg(1))?)
+    } else {
+        let point = |index| {
+            let name = arg(index);
+            identifier(name)?;
+            Ok::<_, String>(name.to_owned())
+        };
+        let a = point(0)?;
+        let b = point(1)?;
+        match function {
+            "segment" => Kind::Segment([a, b]),
+            "midpoint" => Kind::Midpoint([a, b]),
+            "circle" => Kind::Circle([a, b]),
+            "triangle" => Kind::Triangle([a, b, point(2)?]),
+            "incircle" => Kind::Incircle([a, b, point(2)?]),
+            "circumcircle" => Kind::Circumcircle([a, b, point(2)?]),
+            _ => return Err(format!("未知构造“{function}”")),
+        }
+    };
+    Ok(Line {
+        number,
+        declaration: Declaration {
+            name: source[name.clone()].into(),
+            kind,
+        },
+        name,
+        arguments,
+    })
+}
+
+fn resolve(
+    index: usize,
+    lines: &[Line],
+    names: &HashMap<&str, usize>,
+    done: &mut [bool],
+    path: &mut Vec<usize>,
+    order: &mut Vec<usize>,
+) -> Result<(), String> {
+    if done[index] {
+        return Ok(());
+    }
+    let line = &lines[index];
+    path.push(index);
+    for name in line.declaration.kind.references() {
+        let Some(&next) = names.get(name.as_str()) else {
+            return Err(format!("第 {} 行：未定义“{name}”", line.number));
+        };
+        if let Some(first) = path.iter().position(|&i| i == next) {
+            path.push(next);
+            let cycle = path[first..]
+                .iter()
+                .map(|&i| lines[i].declaration.name.as_str())
+                .collect::<Vec<_>>()
+                .join(" -> ");
+            return Err(format!("第 {} 行：循环依赖 {cycle}", line.number));
+        }
+        if !lines[next].declaration.kind.is_point() {
+            return Err(format!("第 {} 行：“{name}”不是点", line.number));
+        }
+        resolve(next, lines, names, done, path, order)?;
+    }
+    path.pop();
+    done[index] = true;
+    order.push(index);
+    Ok(())
+}
+
+fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
+    let mut lines = Vec::new();
+    let mut names = HashMap::new();
+    let mut offset = 0;
+    for (index, raw) in source.split_inclusive('\n').enumerate() {
+        let start = offset;
+        offset += raw.len();
+        let code = raw.split_once('#').map_or(raw, |(code, _)| code);
+        if code.trim().is_empty() {
+            continue;
+        }
+        let number = index + 1;
+        if lines.len() == 512 {
+            return Err(format!("第 {number} 行：图稿最多包含 512 条声明"));
+        }
+        let line = read_line(source, start..start + code.len(), number)
+            .map_err(|message| format!("第 {number} 行：{message}"))?;
+        let name = &source[line.name.clone()];
+        if names.insert(name, lines.len()).is_some() {
+            return Err(format!("第 {number} 行：名称“{name}”重复"));
+        }
+        lines.push(line);
+    }
+    // Resolve after collecting all names so constructions can precede their points.
+    let mut done = vec![false; lines.len()];
+    let mut path = Vec::new();
+    let mut order = Vec::with_capacity(lines.len());
+    for index in 0..lines.len() {
+        resolve(index, &lines, &names, &mut done, &mut path, &mut order)?;
+    }
+    Ok((lines, order))
+}
+
+/// Preserve source order for editing and dependency order for evaluation.
+pub fn compile(source: &str) -> Result<(Vec<Declaration>, Vec<usize>), String> {
+    let (lines, order) = read(source)?;
+    Ok((
+        lines.into_iter().map(|line| line.declaration).collect(),
+        order,
+    ))
+}
+
+fn find<'a>(lines: &'a [Line], name: &str) -> Result<&'a Line, String> {
+    lines
+        .iter()
+        .find(|line| line.declaration.name == name)
+        .ok_or_else(|| format!("找不到对象“{name}”"))
+}
+
+pub fn move_point(source: &str, name: &str, x: f64, y: f64) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let line = find(&lines, name)?;
+    let Kind::Point(old_x, old_y) = line.declaration.kind else {
+        return Err(format!("第 {} 行：“{name}”不是自由点", line.number));
+    };
+    let mut result = source.to_owned();
+    for (span, (old, new)) in line.arguments.iter().zip([(old_x, x), (old_y, y)]).rev() {
+        coordinate(new).map_err(|message| format!("第 {} 行：{message}", line.number))?;
+        if old != new {
+            result.replace_range(span.clone(), &new.to_string());
+        }
+    }
+    Ok(result)
+}
+
+pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let target = find(&lines, from)?;
+    identifier(to).map_err(|message| format!("第 {} 行：{message}", target.number))?;
+    if from != to && lines.iter().any(|line| line.declaration.name == to) {
+        return Err(format!("第 {} 行：名称“{to}”重复", target.number));
+    }
+    let mut result = String::with_capacity(source.len());
+    let mut start = 0;
+    for line in lines {
+        for span in std::iter::once(line.name).chain(line.arguments) {
+            if &source[span.clone()] == from {
+                result.push_str(&source[start..span.start]);
+                result.push_str(to);
+                start = span.end;
+            }
+        }
+    }
+    result.push_str(&source[start..]);
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(source: &str) -> Result<Vec<Declaration>, String> {
+        compile(source).map(|(decls, _)| decls)
+    }
+
+    #[test]
+    fn forward_references_and_collinear_points_keep_declaration_order() {
+        let input = "t=triangle(A,B,C)\ni=incircle(A,B,C)\no=circumcircle(A,B,C)\nA=(0,0)\nB=(1,0)\nC=(2,0)";
+        let rows = parse(input).unwrap();
+        let points = ["A", "B", "C"].map(String::from);
+        assert_eq!(rows[0].kind, Kind::Triangle(points.clone()));
+        assert_eq!(rows[1].kind, Kind::Incircle(points.clone()));
+        assert_eq!(rows[2].kind, Kind::Circumcircle(points));
+        assert_eq!(rows[5].name, "C");
+        assert!(parse("\n  # 空图稿\n").unwrap().is_empty());
+    }
+
+    #[test]
+    fn invalid_declarations_report_the_source_line() {
+        for line in [
+            "1p=(0,0)",
+            "A=(0,0)",
+            "X=(NaN,1)",
+            "X=(0,1e999)",
+            "X=(-10001,1)",
+            "X=(1,2,3)",
+            "X=(1,2) extra",
+            "X=triangle(A,B,Q)",
+            "X=triangle(A,B,X)",
+            "X=incircle(A,B)",
+            "X=midpoint(A,B,A)",
+            "X=circle(A)",
+            "X=segment(A,)",
+            "X=other(A,A,B)",
+        ] {
+            let error = parse(&format!("A=(1,1)\n# 注释\nB=(0,0)\n{line}")).unwrap_err();
+            assert!(error.contains("第 4 行"), "{error}");
+        }
+    }
+
+    #[test]
+    fn constructions_can_share_chained_midpoints_in_any_order() {
+        let source = "s=segment(N,B)\nc=circle(M,N)\nt=triangle(A,M,N)\nN=midpoint(M,B)\nM = midpoint( A, B ) # M\nA=(1,1)\nB=(3,3)";
+        let rows = parse(source).unwrap();
+        assert_eq!(rows[0].kind, Kind::Segment(["N", "B"].map(String::from)));
+        assert_eq!(rows[1].kind, Kind::Circle(["M", "N"].map(String::from)));
+        assert_eq!(rows[2].kind.references(), ["A", "M", "N"]);
+        assert_eq!(rows[3].kind, Kind::Midpoint(["M", "B"].map(String::from)));
+        assert!(move_point(source, "M", 5.0, 1.0).is_err());
+        assert_eq!(rename(source,"M","K").unwrap(),
+            "s=segment(N,B)\nc=circle(K,N)\nt=triangle(A,K,N)\nN=midpoint(K,B)\nK = midpoint( A, B ) # M\nA=(1,1)\nB=(3,3)");
+    }
+
+    #[test]
+    fn cycle_diagnostic_shows_only_the_cycle_and_the_closing_reference() {
+        let input = "s=segment(A,M)\nA=(0,0)\nM=midpoint(A,N)\n# comment\nN=midpoint(M,A)";
+        let error = parse(input).unwrap_err();
+        assert!(
+            error.contains("第 5 行") && error.contains("M -> N -> M"),
+            "{error}"
+        );
+        assert!(parse("A=midpoint(A,A)").unwrap_err().contains("A -> A"));
+        assert!(parse("A=(0,0)\ns=segment(A,A)\nM=midpoint(A,s)")
+            .unwrap_err()
+            .contains("第 3 行"));
+    }
+
+    #[test]
+    fn longest_point_chain_is_valid() {
+        let mut input: String = (1..512)
+            .map(|i| format!("M{i}=midpoint(M{},M0)\n", i - 1))
+            .rev()
+            .collect();
+        input.push_str("M0=(0,0)");
+        assert_eq!(parse(&input).unwrap().len(), 512);
+    }
+
+    #[test]
+    fn names_are_limited_on_declaration_and_rename() {
+        let name = "a".repeat(64);
+        let source = format!("{name}=(1,1)");
+        assert!(parse(&source).is_ok());
+        assert!(parse(&format!("b{source}")).is_err());
+        assert!(rename(&source, &name, &format!("{name}_")).is_err());
+    }
+
+    #[test]
+    fn declaration_limit_counts_only_objects() {
+        let source: String = (0..512).map(|i| format!("\nP{i}=(0,0)\n")).collect();
+        assert_eq!(parse(&source).unwrap().len(), 512);
+        assert!(parse(&(source + "P512=(0,0)")).is_err());
+    }
+
+    #[test]
+    fn moving_changes_only_the_affected_numeric_tokens() {
+        let input = "# 点\r\n  _x1 = ( -1e4 , +2.0 ) # 位置\r\n";
+        assert_eq!(
+            move_point(input, "_x1", 10000.0, 2.0).unwrap(),
+            "# 点\r\n  _x1 = ( 10000 , +2.0 ) # 位置\r\n"
+        );
+        assert!(move_point(input, "_x1", f64::INFINITY, 2.0).is_err());
+    }
+
+    #[test]
+    fn renaming_only_targets_the_declaration_and_references() {
+        let input = "triangle = (0,0) # triangle\ntriangle2=(1,1)\nt = triangle(triangle, triangle2,triangle)";
+        let expected = "P = (0,0) # triangle\ntriangle2=(1,1)\nt = triangle(P, triangle2,P)";
+        assert_eq!(rename(input, "triangle", "P").unwrap(), expected);
+        assert!(rename(input, "triangle", "t").is_err());
+        assert!(rename(input, "t", "x y").is_err());
+        assert!(move_point(input, "t", 0.0, 1.0).is_err());
+    }
+}

@@ -1,0 +1,10 @@
+[package]
+name = "graphtype"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+typeset = { git = "https://github.com/texbrains/TexType.git", rev = "4624cc4e3e95adb49c8b64b0ef3977501dcd86f7" }

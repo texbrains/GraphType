@@ -1,0 +1,49 @@
+cmake_minimum_required(VERSION 3.24)
+project(GraphType LANGUAGES CXX)
+
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Svg)
+find_program(CARGO cargo REQUIRED)
+include(CTest)
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Put the CLI and the desktop executable side by side on every platform.
+set(profile "$<IF:$<CONFIG:Debug>,debug,release>")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/rust/${profile}")
+add_custom_target(GraphTypeEngine
+    COMMAND "${CARGO}" build --locked --target-dir "${CMAKE_BINARY_DIR}/rust"
+            "$<$<NOT:$<CONFIG:Debug>>:--release>"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    COMMAND_EXPAND_LISTS VERBATIM
+)
+
+add_library(GraphTypeUi STATIC
+    ui/layout.cpp ui/files.cpp ui/theme.h
+    ui/canvas.cpp ui/canvas.h
+    ui/session.cpp ui/session.h
+    ui/studio.cpp ui/studio.h
+)
+target_compile_features(GraphTypeUi PUBLIC cxx_std_23)
+target_link_libraries(GraphTypeUi PUBLIC Qt6::Widgets Qt6::Svg)
+if(MSVC)
+    target_compile_options(GraphTypeUi PUBLIC /utf-8 /W4 /permissive-)
+else()
+    target_compile_options(GraphTypeUi PUBLIC -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(GraphTypeStudio WIN32 ui/main.cpp)
+target_link_libraries(GraphTypeStudio PRIVATE GraphTypeUi)
+add_dependencies(GraphTypeStudio GraphTypeEngine)
+
+if(BUILD_TESTING)
+    add_executable(GraphTypeSmoke ui/smoke.cpp)
+    target_link_libraries(GraphTypeSmoke PRIVATE GraphTypeUi)
+    add_dependencies(GraphTypeSmoke GraphTypeEngine)
+    add_test(NAME desktop COMMAND GraphTypeSmoke)
+    if(WIN32)
+        set_tests_properties(desktop PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+    elseif(NOT APPLE)
+        set_tests_properties(desktop PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
+endif()

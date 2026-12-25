@@ -1,0 +1,52 @@
+#pragma once
+
+#include "session.h"
+#include <QWidget>
+
+class Canvas;
+class QLabel;
+class QPlainTextEdit;
+class QPushButton;
+class QTreeWidget;
+
+class Studio final : public QWidget {
+public:
+    Studio();
+
+private:
+    void closeEvent(QCloseEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
+    bool submit(const QJsonObject &command, bool preview = false);
+    bool pending() const;
+    bool apply();
+    void updateControls();
+    void showNotice(const QString &message, bool problem = false);
+    void listObjects();
+    void addObject(const QString &prefix, const QString &expression);
+    void renameObject();
+    void chooseColor();
+
+    bool confirmClose();
+    bool write(const QString &path, const QByteArray &bytes);
+    void open();
+    bool save(bool copy);
+    void exportSvg();
+
+    Session session;
+    QJsonObject state;
+    QJsonObject saved;
+    QString path;
+    Canvas *canvas;
+    QPlainTextEdit *source;
+    QTreeWidget *objects;
+    QLabel *notice;
+    QLabel *summary;
+    QPushButton *applyButton;
+    QPushButton *restore;
+    QPushButton *fit;
+    QPushButton *undo;
+    QPushButton *redo;
+    QPushButton *color;
+    QPushButton *rename;
+    QPushButton *exportButton;
+};
