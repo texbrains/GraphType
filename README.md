@@ -24,6 +24,8 @@ c = circle(M, A)
 
 桌面端需要支持 C++23 的编译器、CMake 3.24 或更高版本、Qt 6.4 或更高版本的 Widgets 与 Svg 开发组件，以及稳定版 Rust 工具链。Windows 使用与 Qt 套件匹配的 MSVC 开发环境。首次构建会按 [Cargo.lock](Cargo.lock) 下载依赖，包含 [TexType 排版库](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset)。运行时无需启动 TexType。
 
+三平台 CI 使用 Qt 6.10.2。使用 macOS 26 SDK 时建议选用同一版本。Qt 6.8.3 的 [OpenGL 构建配置](https://github.com/qt/qtbase/blob/v6.8.3/cmake/FindWrapOpenGL.cmake)会在链接时寻找 AGL，[Qt 6.10.2](https://github.com/qt/qtbase/blob/v6.10.2/cmake/FindWrapOpenGL.cmake) 已移除这项依赖。
+
 在仓库根目录执行以下命令。如果 CMake 找不到 Qt，在配置命令末尾添加 `-DCMAKE_PREFIX_PATH=<Qt 套件目录>`。
 
 ```sh
