@@ -1,6 +1,6 @@
 //! Line-based geometry declarations. Edits target token spans in the original UTF-8 text.
 
-use crate::messages as msg;
+use crate::{messages as msg, Point};
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -190,13 +190,39 @@ fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
     Ok((lines, order))
 }
 
-/// Preserve source order for editing and dependency order for evaluation.
-pub fn compile(source: &str) -> Result<(Vec<Declaration>, Vec<usize>), String> {
+pub(crate) struct Program {
+    pub decls: Vec<Declaration>,
+    pub order: Vec<usize>,
+    pub locations: Vec<Location>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Location {
+    number: usize,
+    first: Range<usize>,
+    second: Range<usize>,
+}
+
+/// Every construct takes at least two arguments. For a free point these are
+/// the exact UTF-8 byte ranges to patch during a drag.
+pub fn compile(source: &str) -> Result<Program, String> {
     let (lines, order) = read(source)?;
-    Ok((
-        lines.into_iter().map(|line| line.declaration).collect(),
+    let (decls, locations) = lines
+        .into_iter()
+        .map(|line| {
+            let location = Location {
+                number: line.number,
+                first: line.arguments[0].clone(),
+                second: line.arguments[1].clone(),
+            };
+            (line.declaration, location)
+        })
+        .unzip();
+    Ok(Program {
+        decls,
         order,
-    ))
+        locations,
+    })
 }
 
 fn find<'a>(lines: &'a [Line], name: &str) -> Result<&'a Line, String> {
@@ -206,20 +232,53 @@ fn find<'a>(lines: &'a [Line], name: &str) -> Result<&'a Line, String> {
         .ok_or_else(|| msg::missing_object(name))
 }
 
-pub fn move_point(source: &str, name: &str, x: f64, y: f64) -> Result<String, String> {
-    let (lines, _) = read(source)?;
-    let line = find(&lines, name)?;
-    let Kind::Point(old_x, old_y) = line.declaration.kind else {
-        return Err(msg::line(line.number, msg::not_free(name)));
+fn shift(span: &mut Range<usize>, delta: isize) {
+    span.start = span.start.strict_add_signed(delta);
+    span.end = span.end.strict_add_signed(delta);
+}
+
+fn replace_coordinate(source: &mut String, span: &mut Range<usize>, old: f64, new: f64) -> isize {
+    if old == new {
+        return 0;
+    }
+    let text = new.to_string();
+    let delta = text.len() as isize - span.len() as isize;
+    source.replace_range(span.clone(), &text);
+    span.end = span.start + text.len();
+    delta
+}
+
+pub fn move_point(
+    source: &mut String,
+    locations: &mut [Location],
+    index: usize,
+    decl: &mut Declaration,
+    (x, y): Point,
+) -> Result<bool, String> {
+    let line = &mut locations[index];
+    let Kind::Point(old_x, old_y) = decl.kind else {
+        return Err(msg::line(line.number, msg::not_free(&decl.name)));
     };
-    let mut result = source.to_owned();
-    for (span, (old, new)) in line.arguments.iter().zip([(old_x, x), (old_y, y)]).rev() {
-        coordinate(new).map_err(|message| msg::line(line.number, message))?;
-        if old != new {
-            result.replace_range(span.clone(), &new.to_string());
+    if (old_x, old_y) == (x, y) {
+        return Ok(false);
+    }
+    for value in [x, y] {
+        coordinate(value).map_err(|message| msg::line(line.number, message))?;
+    }
+
+    // Patch right to left so both ranges refer to the original source.
+    let dy = replace_coordinate(source, &mut line.second, old_y, y);
+    let dx = replace_coordinate(source, &mut line.first, old_x, x);
+    shift(&mut line.second, dx);
+    let delta = dx + dy;
+    if delta != 0 {
+        for next in &mut locations[index + 1..] {
+            shift(&mut next.first, delta);
+            shift(&mut next.second, delta);
         }
     }
-    Ok(result)
+    decl.kind = Kind::Point(x, y);
+    Ok(true)
 }
 
 pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {
@@ -249,7 +308,21 @@ mod tests {
     use super::*;
 
     fn parse(source: &str) -> Result<Vec<Declaration>, String> {
-        compile(source).map(|(decls, _)| decls)
+        compile(source).map(|program| program.decls)
+    }
+
+    fn move_point(source: &str, name: &str, x: f64, y: f64) -> Result<String, String> {
+        let mut source = source.to_owned();
+        let mut program = compile(&source)?;
+        let index = program.decls.iter().position(|d| d.name == name).unwrap();
+        super::move_point(
+            &mut source,
+            &mut program.locations,
+            index,
+            &mut program.decls[index],
+            (x, y),
+        )?;
+        Ok(source)
     }
 
     #[test]

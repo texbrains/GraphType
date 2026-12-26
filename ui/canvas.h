@@ -1,9 +1,15 @@
 #pragma once
 
-#include <QJsonArray>
 #include <QJsonObject>
+#include <QPen>
+#include <QPixmap>
+#include <QPolygonF>
 #include <QSvgRenderer>
 #include <QWidget>
+
+#include <memory>
+#include <unordered_map>
+#include <vector>
 
 class Canvas final : public QWidget {
     Q_OBJECT
@@ -28,12 +34,38 @@ private:
     void mouseReleaseEvent(QMouseEvent *) override;
 
     QRectF sheet() const;
+    QRect markerBounds() const;
     QJsonObject hit(QPointF position) const;
     void sendMove(QPointF position, bool preview);
     void construct(const QJsonObject &point);
 
-    QSvgRenderer image;
-    QJsonArray points;
+    struct Ink {
+        QPen pen;
+        QBrush fill;
+        QPolygonF vertices;
+        double radius = 0;
+        std::unique_ptr<QSvgRenderer> renderer;
+        QPixmap label;
+        double labelZoom = 0;
+
+        bool readGeometry(const QJsonObject &body, int layer);
+    };
+
+    struct Fragment {
+        int layer;
+        qint64 order;
+        QRectF bounds;
+        QPointF offset;
+        QJsonObject point;
+        std::unique_ptr<Ink> ink;
+
+        bool read(const QJsonObject &item);
+        void paint(QPainter &painter, const QRectF &paper);
+    };
+
+    qint64 serial = -1;
+    std::unordered_map<qint64, Fragment> fragments;
+    std::vector<Fragment *> paintOrder;
     Tool tool = Tool::Select;
     QJsonObject first;
     QPointF center;

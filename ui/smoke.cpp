@@ -4,19 +4,120 @@
 #include "theme.h"
 #include "translations.h"
 
+#include <QElapsedTimer>
 #include <QFile>
+#include <QHash>
+#include <QJsonArray>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
+#include <QPaintEvent>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 
+#include <algorithm>
+#include <array>
+#include <cstdio>
+
 namespace {
 void check(bool passed, const char *message) {
     if (!passed)
         qFatal("%s", message);
+}
+
+QHash<QString, QJsonObject> points(const QJsonObject &frame) {
+    QHash<QString, QJsonObject> result;
+    for (const auto value : frame["upsert"].toArray()) {
+        const auto part = value.toObject();
+        if (part["layer"].toInt() == 2) {
+            const auto point = part["point"].toObject();
+            result.insert(point["name"].toString(), point);
+        }
+    }
+    return result;
+}
+
+QPoint location(const Canvas &canvas, const QJsonObject &point) {
+    return canvas.toWidget({point["px"].toDouble(), point["py"].toDouble()}).toPoint();
+}
+
+class PaintRecorder final : public QObject {
+public:
+    QRegion region;
+
+    bool eventFilter(QObject *, QEvent *event) override {
+        if (event->type() == QEvent::Paint)
+            region += static_cast<QPaintEvent *>(event)->region();
+        return false;
+    }
+};
+
+void checkCanvasUpdates() {
+    Session engine;
+    Canvas canvas(nullptr);
+    canvas.setAttribute(Qt::WA_DontShowOnScreen);
+    canvas.resize(940, 680);
+    canvas.show();
+    const QString line = "A=(0,0)\nB=(4,0)\ns=segment(A,B)";
+    const auto initial = engine.request({{"op", "apply"}, {"source", line + "\nC=(2,0)"}});
+    check(initial["reset"].toBool() && canvas.display(initial), "Missing initial canvas");
+    const auto original = canvas.grab().toImage();
+
+    auto noLabels = initial;
+    QJsonArray geometry;
+    for (const auto value : initial["upsert"].toArray()) {
+        if (value.toObject()["layer"].toInt() != 3)
+            geometry.append(value);
+    }
+    noLabels["upsert"] = geometry;
+    check(canvas.display(noLabels) && canvas.grab().toImage() != original, "Point labels are invisible");
+    check(canvas.display(initial), "Cannot restore full frame");
+
+    QJsonObject move{{"op", "move"}, {"name", "C"}, {"x", 3}, {"y", 0.5}, {"preview", true}};
+    const auto patch = engine.request(move);
+    bool reusedLabel = false;
+    for (const auto value : patch["upsert"].toArray()) {
+        const auto part = value.toObject();
+        if (part["layer"].toInt() == 3 && !part.contains("body"))
+            reusedLabel = true;
+    }
+    check(reusedLabel, "Moving a label should reuse its outline");
+    auto stale = patch;
+    stale["base"] = -1;
+    check(!canvas.display(stale) && canvas.grab().toImage() == original, "Stale update changed the canvas");
+
+    QApplication::processEvents();
+    PaintRecorder paints;
+    canvas.installEventFilter(&paints);
+    check(canvas.display(patch), "Cannot apply drag preview");
+    QApplication::processEvents();
+    canvas.removeEventFilter(&paints);
+    const auto initialPoints = points(initial);
+    check(paints.region.contains(location(canvas, initialPoints["C"]))
+              && paints.region.contains(location(canvas, points(patch)["C"]))
+              && !paints.region.contains(location(canvas, initialPoints["A"])),
+          "Point movement must repaint the old and new locations only");
+
+    const auto preview = canvas.grab().toImage();
+    move["preview"] = false;
+    check(preview != original && canvas.display(engine.request(move)) && canvas.grab().toImage() == preview,
+          "Drag release did not reuse the preview");
+    auto checkSnapshot = [&] {
+        const auto incremental = canvas.grab().toImage();
+        const auto snapshot = engine.request({{"op", "inspect"}});
+        check(snapshot["reset"].toBool() && canvas.display(snapshot)
+                  && canvas.grab().toImage() == incremental, "Incremental view differs from a full render");
+    };
+    checkSnapshot();
+    canvas.resize(1120, 770);
+    checkSnapshot();
+    const auto resized = canvas.grab().toImage();
+    const auto reduced = engine.request({{"op", "apply"}, {"source", line}});
+    check(!reduced["remove"].toArray().isEmpty() && canvas.display(reduced)
+              && canvas.grab().toImage() != resized, "Removing a point left stale ink");
+    checkSnapshot();
 }
 
 void ctrlEnter(QPlainTextEdit *editor) {
@@ -32,6 +133,51 @@ void mouse(Canvas *canvas, QEvent::Type type, QPointF position) {
     auto buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
     QMouseEvent event(type, position, canvas->mapToGlobal(position), button, buttons, Qt::NoModifier);
     QApplication::sendEvent(canvas, &event);
+}
+
+// Opt-in timing, with no machine-dependent pass threshold. Include Qt painting
+// and the child process round trip, excluding the window manager and display.
+void benchmarkDrag(QPlainTextEdit *editor, Canvas *canvas, bool fanOut) {
+    QStringList lines;
+    for (int i = 0; i < (fanOut ? 256 : 512); ++i) {
+        lines << QString("P%1=(%2,%3)").arg(i).arg(i % 20).arg(i / 20);
+        if (fanOut && i)
+            lines << QString("s%1=segment(P0,P%1)").arg(i);
+    }
+    const auto source = lines.join('\n');
+    editor->setPlainText(source);
+    ctrlEnter(editor);
+    check(canvas->isEnabled(), "Benchmark source failed");
+    Session reference;
+    const auto anchors = points(reference.request({{"op", "apply"}, {"source", source}}));
+    check(anchors.contains("P0"), "Missing benchmark handle");
+    const auto start = location(*canvas, anchors["P0"]);
+    mouse(canvas, QEvent::MouseButtonPress, start);
+    QApplication::processEvents();
+
+    PaintRecorder paints;
+    canvas->installEventFilter(&paints);
+    std::array<double, 100> times;
+    QPointF target;
+    for (int i = -5; i < int(times.size()); ++i) {
+        paints.region = {};
+        target = start + QPointF(24 + 2 * i, -16 - i);
+        QElapsedTimer timer;
+        timer.start();
+        mouse(canvas, QEvent::MouseMove, target);
+        QApplication::processEvents();
+        const auto elapsed = timer.nsecsElapsed();
+        check(!paints.region.isEmpty(), "Missing benchmark paint");
+        if (i >= 0)
+            times[i] = double(elapsed) / 1e6;
+    }
+    canvas->removeEventFilter(&paints);
+    mouse(canvas, QEvent::MouseButtonRelease, target);
+    check(editor->toPlainText() != source, "Benchmark drag did not commit");
+    std::sort(times.begin(), times.end());
+    std::printf("%s (100 frames, ms) median %.2f  p95 %.2f  max %.2f\n",
+                fanOut ? "255 dependent segments" : "512 labeled points",
+                (times[49] + times[50]) / 2, times[94], times.back());
 }
 }
 
@@ -51,6 +197,12 @@ int main(int argc, char **argv) {
         button->click();
     };
     QApplication::processEvents();
+    if (app.arguments().value(1) == "benchmark") {
+        benchmarkDrag(editor, canvas, false);
+        click("undo");
+        benchmarkDrag(editor, canvas, true);
+        return 0;
+    }
     const bool chinese = QLocale().language() == QLocale::Chinese;
     auto *blank = studio.findChild<QPushButton *>("new");
     check(blank && blank->text() == (chinese ? "新建" : "New"), "Incorrect button language");
@@ -106,10 +258,10 @@ int main(int argc, char **argv) {
 
     Session reference;
     const auto scene = reference.request({{"op", "apply"}, {"source", valid}});
-    const auto points = scene["points"].toArray();
-    check(points.size() == 4 && !points.last().toObject()["free"].toBool(), "Expected a midpoint");
-    const auto point = points.first().toObject();
-    const auto start = canvas->toWidget(QPointF(point["px"].toDouble(), point["py"].toDouble()));
+    const auto handles = points(scene);
+    check(handles.size() == 4 && handles.contains("M") && !handles["M"]["free"].toBool(),
+          "Expected three free points and a midpoint");
+    const QPointF start = location(*canvas, handles["P"]);
     mouse(canvas, QEvent::MouseButtonPress, start);
     mouse(canvas, QEvent::MouseMove, start + QPointF(36, -44));
     check(canvas->grab().toImage() != before, "Drag preview did not change the canvas");
@@ -150,5 +302,6 @@ int main(int argc, char **argv) {
     check(!studio.saveFile(file) && editor->toPlainText().endsWith("X=invalid"), "Invalid draft was lost");
     click("restore");
     check(studio.openFile(file) && editor->toPlainText() == saved, "Invalid draft overwrote the file");
+    checkCanvasUpdates();
     qInfo("GraphType UI smoke passed");
 }

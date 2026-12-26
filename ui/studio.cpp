@@ -13,7 +13,7 @@
 #include <QTreeWidget>
 
 bool Studio::pending() const {
-    return source->toPlainText() != state["source"].toString();
+    return source->toPlainText() != document["source"].toString();
 }
 
 bool Studio::apply() {
@@ -23,12 +23,15 @@ bool Studio::apply() {
 bool Studio::submit(const QJsonObject &command, bool preview) {
     const auto reply = session.request(command);
     if (!reply["ok"].toBool()) {
-        if (command["op"] == "move")
-            canvas->display(state);
+        if (command["op"] == "move" && !submit({{"op", "inspect"}}))
+            return false;
         showNotice(reply["error"].toString(), true);
         return false;
     }
     if (!canvas->display(reply)) {
+        // A missing delta invalidates the base for both graphics and document edits.
+        if (!reply["reset"].toBool())
+            return submit({{"op", "inspect"}});
         showNotice(tr("Could not display the generated SVG."), true);
         return false;
     }
@@ -40,21 +43,60 @@ bool Studio::submit(const QJsonObject &command, bool preview) {
         return true;
     }
 
-    state = reply;
-    const QSignalBlocker block(source);
-    auto cursor = source->textCursor();
-    const int position = cursor.position();
-    source->setPlainText(state["source"].toString());
-    cursor = source->textCursor();
-    cursor.setPosition(qMin(position, source->document()->characterCount() - 1));
-    source->setTextCursor(cursor);
-    listObjects();
+    updateDocument(reply);
     updateControls();
     return true;
 }
 
+void Studio::updateDocument(const QJsonObject &reply) {
+    canUndo = reply["canUndo"].toBool();
+    canRedo = reply["canRedo"].toBool();
+    diagnostics = reply["warnings"].toArray();
+    const bool reset = reply["reset"].toBool();
+    if (reset) {
+        document = reply["document"].toObject();
+    } else {
+        if (reply.contains("textEdit")) {
+            const auto patch = reply["textEdit"].toArray();
+            auto text = document["source"].toString();
+            text.replace(patch[0].toInteger(), patch[1].toInteger(), patch[2].toString());
+            document["source"] = text;
+        }
+        if (reply["frame"].isNull())
+            document.remove("frame");
+        else if (reply.contains("frame"))
+            document["frame"] = reply["frame"];
+        if (reply.contains("objects")) {
+            QJsonObject items;
+            for (const auto row : reply["objects"].toArray()) {
+                auto item = row.toObject();
+                const auto name = item.take("name").toString();
+                item.remove("kind");
+                items.insert(name, item);
+            }
+            document["objects"] = items;
+        }
+    }
+    if (reply.contains("objects"))
+        listObjects(reply["objects"].toArray());
+    if ((reset || reply.contains("textEdit")) && pending()) {
+        const QSignalBlocker block(source);
+        if (reset) {
+            source->setPlainText(document["source"].toString());
+        } else {
+            auto cursor = source->textCursor();
+            const auto patch = reply["textEdit"].toArray();
+            cursor.setPosition(patch[0].toInt());
+            cursor.setPosition(patch[0].toInt() + patch[1].toInt(), QTextCursor::KeepAnchor);
+            cursor.insertText(patch[2].toString());
+        }
+    }
+}
+
 void Studio::showNotice(const QString &message, bool problem) {
-    notice->setStyleSheet(problem ? "color: #a1441b" : "color: #53677b");
+    const auto style = problem ? "color: #a1441b" : "color: #53677b";
+    if (notice->styleSheet() != style)
+        notice->setStyleSheet(style);
     notice->setText(message);
 }
 
@@ -62,15 +104,15 @@ void Studio::updateControls() {
     bool draft = pending();
     auto filename = path.isEmpty() ? tr("Untitled") : QFileInfo(path).fileName();
     setWindowTitle(filename + "[*]   —   GraphType");
-    setWindowModified(draft || state["document"].toObject() != saved);
+    setWindowModified(draft || document != saved);
 
     canvas->setEnabled(!draft);
-    fit->setEnabled(!draft && !state["document"].toObject()["frame"].isUndefined());
+    fit->setEnabled(!draft && document.contains("frame"));
     restore->setEnabled(draft);
     applyButton->setEnabled(draft);
     exportButton->setEnabled(!draft);
-    undo->setEnabled(!draft && state["canUndo"].toBool());
-    redo->setEnabled(!draft && state["canRedo"].toBool());
+    undo->setEnabled(!draft && canUndo);
+    redo->setEnabled(!draft && canRedo);
     color->setEnabled(!draft && objects->currentItem());
     rename->setEnabled(color->isEnabled());
     const auto count = objects->topLevelItemCount();
@@ -80,7 +122,7 @@ void Studio::updateControls() {
         return;
     }
     QStringList warnings;
-    for (auto warning : state["warnings"].toArray())
+    for (auto warning : diagnostics)
         warnings << warning.toString();
     if (!warnings.isEmpty())
         showNotice(warnings.join("  ·  "), true);
@@ -89,7 +131,7 @@ void Studio::updateControls() {
 }
 
 void Studio::addObject(const QString &prefix, const QString &expression) {
-    const auto existing = state["document"].toObject()["objects"].toObject();
+    const auto existing = document["objects"].toObject();
     auto next = [&](int i) -> QString {
         if (prefix.isEmpty() && i < 26)
             return QChar('A' + i);
@@ -104,7 +146,7 @@ void Studio::addObject(const QString &prefix, const QString &expression) {
         objects->setCurrentItem(objects->findItems(name, Qt::MatchExactly).first());
 }
 
-void Studio::listObjects() {
+void Studio::listObjects(const QJsonArray &rows) {
     const QSignalBlocker block(objects);
     auto *current = objects->currentItem();
     auto id = current ? current->data(0, Qt::UserRole) : QVariant();
@@ -114,7 +156,7 @@ void Studio::listObjects() {
         {"circle", tr("Circle")}, {"segment", tr("Segment")}, {"incircle", tr("Incircle")},
         {"circumcircle", tr("Circumcircle")}
     };
-    for (auto entry : state["objects"].toArray()) {
+    for (auto entry : rows) {
         const auto object = entry.toObject();
         auto kind = object["kind"].toString();
         auto *item = new QTreeWidgetItem(objects, {object["name"].toString(), labels.value(kind, kind)});

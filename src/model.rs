@@ -1,6 +1,6 @@
 //! The saved drawing contains only editable input. Derived geometry and history live in memory.
 use crate::construction::Construction;
-use crate::syntax::{self, Declaration, Kind};
+use crate::syntax::{self, Declaration, Kind, Location, Program};
 use crate::{messages as msg, Frame};
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +25,7 @@ pub struct Scene {
     pub(crate) doc: Document,
     pub(crate) geometry: Construction,
     pub(crate) decls: Vec<Declaration>,
+    locations: Vec<Location>,
 }
 
 fn check_color(color: &str) -> Result<(), String> {
@@ -82,7 +83,11 @@ impl Scene {
         if let Some(frame) = doc.frame {
             frame.validate()?;
         }
-        let (decls, order) = syntax::compile(&doc.source)?;
+        let Program {
+            decls,
+            order,
+            locations,
+        } = syntax::compile(&doc.source)?;
         if decls.len() != doc.objects.len() {
             return Err(msg::inconsistent_objects().into());
         }
@@ -97,10 +102,11 @@ impl Scene {
                 return Err(msg::invalid_id(&d.name));
             }
         }
-        let geometry = Construction::evaluate(&decls, &order, None);
+        let geometry = Construction::evaluate(&decls, order, None);
         Ok(Self {
             doc,
             decls,
+            locations,
             geometry,
         })
     }
@@ -125,12 +131,22 @@ impl Scene {
                 return Ok(());
             }
             Edit::Move { name, x, y } => {
-                let text = syntax::move_point(&self.doc.source, &name, x, y)?;
-                if text == self.doc.source {
-                    return Ok(());
+                let index = self
+                    .geometry
+                    .index(&name)
+                    .ok_or_else(|| msg::missing_object(&name))?;
+                let frame = self.frame();
+                if syntax::move_point(
+                    &mut self.doc.source,
+                    &mut self.locations,
+                    index,
+                    &mut self.decls[index],
+                    (x, y),
+                )? {
+                    self.doc.frame = Some(frame);
+                    self.geometry.move_point(index, &self.decls);
                 }
-                self.doc.frame = Some(self.frame());
-                text
+                return Ok(());
             }
             Edit::Rename { name, to } => {
                 let text = syntax::rename(&self.doc.source, &name, &to)?;
@@ -157,7 +173,11 @@ impl Scene {
                 return Ok(());
             }
         };
-        let (decls, order) = syntax::compile(&source)?;
+        let Program {
+            decls,
+            order,
+            locations,
+        } = syntax::compile(&source)?;
         let old: BTreeMap<_, _> = self
             .decls
             .iter()
@@ -176,10 +196,11 @@ impl Scene {
             };
             objects.insert(d.name.clone(), item);
         }
-        self.geometry = Construction::evaluate(&decls, &order, Some(self));
+        self.geometry = Construction::evaluate(&decls, order, Some(self));
         self.doc.source = source;
         self.doc.objects = objects;
         self.decls = decls;
+        self.locations = locations;
         Ok(())
     }
 }

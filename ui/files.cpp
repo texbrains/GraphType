@@ -61,7 +61,7 @@ bool Studio::openFile(const QString &filename) {
     if (!submit({{"op", "open"}, {"document", doc.object()}}))
         return false;
     path = filename;
-    saved = state["document"].toObject();
+    saved = document;
     updateControls();
     return true;
 }
@@ -85,10 +85,10 @@ bool Studio::save(bool copy) {
 bool Studio::saveFile(const QString &filename) {
     if (filename.isEmpty() || !apply())
         return false;
-    if (!write(filename, QJsonDocument(state["document"].toObject()).toJson()))
+    if (!write(filename, QJsonDocument(document).toJson()))
         return false;
     path = filename;
-    saved = state["document"].toObject();
+    saved = document;
     updateControls();
     return true;
 }
@@ -105,7 +105,12 @@ bool Studio::exportFile(const QString &filename) {
         showNotice(tr("Choose a different file to avoid overwriting the drawing."), true);
         return false;
     }
-    if (!write(filename, state["svg"].toString().toUtf8()))
+    const auto output = session.request({{"op", "export"}});
+    if (!output["ok"].toBool()) {
+        showNotice(output["error"].toString(), true);
+        return false;
+    }
+    if (!write(filename, output["svg"].toString().toUtf8()))
         return false;
     showNotice(tr("Exported %1").arg(filename));
     return true;

@@ -14,6 +14,7 @@
 #include <QSplitter>
 #include <QPainter>
 #include <QRegularExpression>
+#include <QSvgRenderer>
 #include <QSyntaxHighlighter>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -199,7 +200,7 @@ Studio::Studio() {
     connect(blank, &QPushButton::clicked, this, [this, select] {
         if (confirmClose() && submit({{"op", "new"}})) {
             path.clear();
-            saved = state["document"].toObject();
+            saved = document;
             select->click();
         }
     });
@@ -214,7 +215,7 @@ Studio::Studio() {
     connect(redo, &QPushButton::clicked, this, [this] { submit({{"op", "redo"}}); });
     connect(applyButton, &QPushButton::clicked, this, &Studio::apply);
     connect(restore, &QPushButton::clicked, this, [this] {
-        source->setPlainText(state["source"].toString());
+        source->setPlainText(document["source"].toString());
     });
     connect(source, &QPlainTextEdit::textChanged, this, &Studio::updateControls);
     connect(color, &QPushButton::clicked, this, &Studio::chooseColor);
@@ -231,7 +232,7 @@ Studio::Studio() {
 
     setWindowTitle("GraphType");
     if (submit({{"op", "inspect"}})) {
-        saved = state["document"].toObject();
+        saved = document;
         updateControls();
     } else {
         split->setEnabled(false);

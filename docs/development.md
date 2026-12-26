@@ -1,6 +1,6 @@
 # Building GraphType
 
-The editor uses C++23 and Qt Widgets. Rust owns the document, construction dependencies, edit history and SVG rendering. Qt displays that same SVG on the canvas. The editor launches its own engine process and does not need the TexType application.
+The editor uses C++23 and Qt Widgets. Rust owns the document, construction dependencies, edit history and page layout. The canvas and SVG writer share the same positioned primitives. Qt paints geometry directly and caches vector labels at the current display resolution. The editor launches its own engine process and does not need the TexType application.
 
 ## Desktop
 
@@ -25,6 +25,12 @@ Paste [circles.txt](../examples/circles.txt) or [triangle.txt](../examples/trian
 Each line defines a point, midpoint, segment, circle, triangle, incircle or circumcircle. You can reference a point before its declaration. Use **Rename** to preserve identity and update references. A new name typed into the source creates a new object. If the source is invalid, the last valid picture stays visible and the draft remains editable.
 
 The [design book](README.md) describes future plotting, data analysis, simulation and publishing work. The current editor implements the geometry subset above.
+
+### Measure dragging
+
+Run `build/rust/release/GraphTypeSmoke benchmark --language en` from a Release build. The benchmark drives the editor through 100 mouse moves after five warm-up frames for each of two drawings. One has 512 labeled points laid out in a grid. The other has 255 segments sharing one endpoint. The benchmark includes the child process round trip, applying each delta and processing Qt paint events in a hidden window. It excludes initial layout, the compositor and monitor refresh. Compare the median, 95th percentile and maximum on the same machine at the same display scale.
+
+Normal desktop tests check that dragging repaints both the old and new locations, preserves neighboring ink and matches a fresh view after committing or removing an object. There is no hardware-dependent timing threshold.
 
 ## Core checks
 

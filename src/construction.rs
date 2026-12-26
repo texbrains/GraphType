@@ -1,7 +1,8 @@
 //! Geometric evaluation in world coordinates. Projection and typesetting never enter this layer.
 use crate::geometry::circles;
 use crate::{messages as msg, Circle, Declaration, Kind, Point, Scene};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
@@ -11,55 +12,103 @@ pub enum Shape {
     Circle(Circle),
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Default, PartialEq)]
 struct ResultShape {
     shape: Option<Shape>,
     warning: Option<&'static str>,
 }
 
+/// Indices refer to source order. Each outgoing edge holds the dependent's
+/// position in the evaluation order, so a shared descendant runs only once.
+#[derive(Default)]
+struct Plan {
+    indices: BTreeMap<String, usize>,
+    order: Vec<usize>,
+    dependents: Vec<Vec<usize>>,
+}
+
+impl Plan {
+    fn new(decls: &[Declaration], order: Vec<usize>) -> Self {
+        let indices: BTreeMap<_, _> = decls
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (d.name.clone(), i))
+            .collect();
+        let mut dependents = vec![Vec::new(); decls.len()];
+        for (rank, &index) in order.iter().enumerate() {
+            for parent in decls[index].kind.references() {
+                dependents[indices[parent]].push(rank);
+            }
+        }
+        Self {
+            indices,
+            order,
+            dependents,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
-pub(crate) struct Construction(BTreeMap<String, ResultShape>);
+pub(crate) struct Construction {
+    plan: Arc<Plan>,
+    results: Vec<ResultShape>,
+}
 
 impl Construction {
+    pub fn index(&self, name: &str) -> Option<usize> {
+        self.plan.indices.get(name).copied()
+    }
+
     pub fn shape(&self, name: &str) -> Option<Shape> {
-        self.0.get(name)?.shape
+        self.results[self.index(name)?].shape
     }
 
     pub fn warnings(&self) -> Vec<String> {
-        self.0
+        self.plan
+            .indices
             .iter()
-            .filter_map(|(name, v)| v.warning.map(|s| msg::warning(name, s)))
+            .filter_map(|(name, &index)| self.results[index].warning.map(|s| msg::warning(name, s)))
             .collect()
     }
 
-    pub fn evaluate(decls: &[Declaration], order: &[usize], previous: Option<&Scene>) -> Self {
-        let mut result = Self::default();
-        let old: BTreeMap<_, _> = previous
-            .iter()
-            .flat_map(|s| s.decls.iter())
-            .map(|d| (&d.name, &d.kind))
-            .collect();
-        for &index in order {
+    pub fn evaluate(decls: &[Declaration], order: Vec<usize>, previous: Option<&Scene>) -> Self {
+        let mut result = Self {
+            plan: Arc::new(Plan::new(decls, order)),
+            results: vec![ResultShape::default(); decls.len()],
+        };
+        for &index in &result.plan.order {
             let Declaration { name, kind } = &decls[index];
-            // Reuse independent branches, including those following an unchanged midpoint.
-            let cached = previous
-                .filter(|s| {
-                    old.get(name) == Some(&kind)
-                        && kind
-                            .references()
-                            .iter()
-                            .all(|n| s.shape(n) == result.shape(n))
-                })
-                .and_then(|s| s.geometry.0.get(name))
-                .copied();
-            let value = cached.unwrap_or_else(|| result.construct(kind));
-            result.0.insert(name.clone(), value);
+            let cached = previous.and_then(|s| {
+                let old = s.geometry.index(name)?;
+                (s.decls[old].kind == *kind
+                    && kind
+                        .references()
+                        .iter()
+                        .all(|n| s.shape(n) == result.shape(n)))
+                .then(|| s.geometry.results[old])
+            });
+            result.results[index] = cached.unwrap_or_else(|| result.construct(kind));
         }
         result
     }
 
+    /// Reuse the plan across drags. Stop propagating when a computed point
+    /// is unchanged, e.g. when rounding absorbs a tiny change in its parent.
+    pub fn move_point(&mut self, index: usize, decls: &[Declaration]) {
+        self.results[index] = self.construct(&decls[index].kind);
+        let mut pending: BTreeSet<usize> = self.plan.dependents[index].iter().copied().collect();
+        while let Some(rank) = pending.pop_first() {
+            let next = self.plan.order[rank];
+            let value = self.construct(&decls[next].kind);
+            if self.results[next] != value {
+                self.results[next] = value;
+                pending.extend(&self.plan.dependents[next]);
+            }
+        }
+    }
+
     fn construct(&self, kind: &Kind) -> ResultShape {
-        let point = |name: &String| match self.0[name].shape {
+        let point = |name: &String| match self.shape(name) {
             Some(Shape::Point(p)) => p,
             _ => unreachable!("compiled point dependency"),
         };

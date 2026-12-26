@@ -151,3 +151,99 @@ fn opening_rejects_mismatched_or_corrupt_native_objects() {
     invalid_color.objects.get_mut("A").unwrap().color = "#12345g".into();
     assert!(Scene::open(invalid_color).is_err());
 }
+
+fn move_to(name: &str, x: f64, y: f64) -> Edit {
+    Edit::Move {
+        name: name.into(),
+        x,
+        y,
+    }
+}
+
+fn check_recomputed(scene: &Scene) {
+    let reopened = Scene::open(scene.document().clone()).unwrap();
+    assert_eq!(scene.declarations(), reopened.declarations());
+    for d in reopened.declarations() {
+        assert_eq!(scene.shape(&d.name), reopened.shape(&d.name), "{}", d.name);
+    }
+}
+
+#[test]
+fn drag_updates_both_paths_to_a_shared_dependent_in_dependency_order() {
+    let mut editor = drawing(
+        "c=circle(M,N)\ns=segment(N,M)\nN=midpoint(U,V)\nU=midpoint(A,B)\nV=midpoint(A,U)\nM=midpoint(A,A)\nB=(8,4)\nA=(0,0)\nX=(1,3)\nY=midpoint(B,X)"
+    );
+    let untouched = editor.current().shape("Y");
+    for (x, y) in [(8., 4.), (-15.5, 1.25), (0., 0.)] {
+        let trial = editor
+            .edit(vec![move_to("A", x, y)], true, |draft, _| {
+                check_recomputed(draft);
+                Ok(draft.document().clone())
+            })
+            .unwrap();
+        commit(&mut editor, vec![move_to("A", x, y)]);
+        check_recomputed(editor.current());
+        assert_eq!(editor.current().document(), &trial);
+        assert_eq!(editor.current().shape("Y"), untouched);
+    }
+}
+
+#[test]
+fn repeated_moves_track_utf8_offsets_across_rename_history_and_failed_batches() {
+    let source = "# 坐标\r\nA = ( 1 , +2.0 ) # A\r\nM=midpoint(A,B)\r\nB=(3,4)\r\n";
+    let mut editor = drawing(source);
+    commit(
+        &mut editor,
+        vec![
+            move_to("A", -9999.25, 2.),
+            move_to("B", 101.5, -8.),
+            move_to("A", 0., 2.),
+        ],
+    );
+    let first = editor.current().document().clone();
+    assert_eq!(
+        first.source,
+        "# 坐标\r\nA = ( 0 , +2.0 ) # A\r\nM=midpoint(A,B)\r\nB=(101.5,-8)\r\n"
+    );
+    commit(
+        &mut editor,
+        vec![
+            Edit::Rename {
+                name: "A".into(),
+                to: "Origin".into(),
+            },
+            move_to("Origin", -1., 0.),
+            move_to("B", 1., 1.),
+        ],
+    );
+    let second = editor.current().document().clone();
+    assert_eq!(
+        second.source,
+        "# 坐标\r\nOrigin = ( -1 , 0 ) # A\r\nM=midpoint(Origin,B)\r\nB=(1,1)\r\n"
+    );
+    assert_eq!(first.objects["A"], second.objects["Origin"]);
+    editor.undo().unwrap();
+    assert_eq!(editor.current().document(), &first);
+    let failed = vec![move_to("A", 100., 200.), move_to("B", 3., f64::NAN)];
+    assert!(editor.edit(failed, false, |_, _| Ok(())).is_err());
+    assert_eq!(editor.current().document(), &first);
+    editor.redo().unwrap();
+    assert_eq!(editor.current().document(), &second);
+    commit(
+        &mut editor,
+        vec![move_to("Origin", 5.125, 7.), move_to("B", 3., 4.)],
+    );
+    check_recomputed(editor.current());
+    assert_eq!(
+        editor.current().shape("M"),
+        Some(Shape::Point((4.0625, 5.5)))
+    );
+    editor.undo().unwrap();
+    editor.undo().unwrap();
+    commit(
+        &mut editor,
+        vec![move_to("A", 1., 2.), move_to("B", 3., 4.)],
+    );
+    assert_eq!(editor.current().document().source, source);
+    check_recomputed(editor.current());
+}

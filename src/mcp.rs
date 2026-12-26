@@ -40,7 +40,7 @@ fn tools() -> Value {
 }
 
 fn call(session: &mut Session, name: &str, args: &Map<String, Value>) -> Result<String, String> {
-    let request = if name == "scene.apply" {
+    let batch = if name == "scene.apply" {
         if args.len() != 3
             || !args.get("revision").is_some_and(Value::is_u64)
             || !args.get("preview").is_some_and(Value::is_boolean)
@@ -51,24 +51,17 @@ fn call(session: &mut Session, name: &str, args: &Map<String, Value>) -> Result<
         {
             return Err(msg::batch_args().into());
         }
-        json!({"op":"batch","revision":args["revision"],"preview":args["preview"],"edits":args["edits"]})
+        Some(Value::Object(args.clone()))
     } else {
         if !args.is_empty() {
             return Err(msg::no_args(name));
         }
-        json!({"op":"inspect"})
+        if name == "render.preview" {
+            return session.export();
+        }
+        None
     };
-    let mut result = session.request(request)?;
-    let fields = result.as_object_mut().expect("session returns an object");
-    let svg = fields.remove("svg");
-    if name == "render.preview" {
-        return match svg {
-            Some(Value::String(text)) => Ok(text),
-            _ => Err(msg::no_svg().into()),
-        };
-    }
-    fields.remove("document");
-    Ok(result.to_string())
+    Ok(session.automate(batch)?.to_string())
 }
 
 fn error(id: &Value, code: i32, message: &str) -> Value {

@@ -1,5 +1,5 @@
-//! Thin JSON boundary for the Qt child process and MCP, with no file access.
-use graphtype::{messages as msg, render, Edit, Editor, Scene};
+//! Editing transactions shared by the desktop and MCP. Only desktop views have frame serials.
+use graphtype::{messages as msg, DisplayList, Edit, Editor, Scene};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -14,79 +14,202 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(msg::decode)
 }
 
-fn view(scene: &Scene) -> Result<Value, String> {
-    let picture = render(scene)?;
+fn objects(scene: &Scene) -> Value {
+    let rows = scene.declarations().iter().map(|d| {
+        let item = &scene.document().objects[&d.name];
+        json!({"id":item.id,"name":d.name,"kind":d.kind.appearance().0,"color":item.color})
+    });
+    Value::Array(rows.collect())
+}
+
+// Qt indexes QString by UTF-16 code unit. Split only at Unicode scalar boundaries.
+fn text_edit(before: &str, after: &str) -> Value {
+    let shared = before
+        .chars()
+        .zip(after.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum::<usize>();
+    let start = before[..shared].encode_utf16().count();
+    let (before, after) = (&before[shared..], &after[shared..]);
+    let suffix = before
+        .chars()
+        .rev()
+        .zip(after.chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum::<usize>();
+    json!([
+        start,
+        before[..before.len() - suffix].encode_utf16().count(),
+        &after[..after.len() - suffix]
+    ])
+}
+
+fn changes(scene: &Scene, before: &Scene) -> Value {
     let doc = scene.document();
-    let objects: Vec<_> = scene
-        .declarations()
+    let old = before.document();
+    let mut delta = json!({});
+    if doc.source != old.source {
+        delta["textEdit"] = text_edit(&old.source, &doc.source);
+    }
+    if doc.frame != old.frame {
+        delta["frame"] = json!(doc.frame);
+    }
+    if doc.objects != old.objects
+        || scene
+            .declarations()
+            .iter()
+            .map(|d| &d.name)
+            .ne(before.declarations().iter().map(|d| &d.name))
+    {
+        delta["objects"] = objects(scene);
+    }
+    delta
+}
+
+fn graphics(reply: &mut Value, list: &DisplayList, previous: Option<&DisplayList>) {
+    let mut updates = Vec::new();
+    for (key, node) in &list.nodes {
+        let old = previous.and_then(|last| last.nodes.get(key));
+        if old.is_some_and(|prior| node.unchanged(prior)) {
+            continue;
+        }
+        let mut item = json!({"key":key,"id":node.id,"layer":node.layer,"order":node.order,
+                             "offset":node.offset,"bounds":node.paint_bounds()});
+        if old.is_none_or(|prior| !node.same_ink(prior)) {
+            item["body"] = json!(node.body());
+        }
+        if let Some(point) = node.point() {
+            item["point"] = json!(point);
+        }
+        updates.push(item);
+    }
+    let removed = previous
         .iter()
-        .map(|d| {
-            let item = &doc.objects[&d.name];
-            json!({"id":item.id,"name":d.name,"kind":d.kind.appearance().0,"color":item.color})
-        })
-        .collect();
-    Ok(
-        json!({"ok":true,"source":doc.source,"document":doc,"points":picture.points,
-        "objects":objects,"warnings":picture.warnings,"scale":picture.frame.scale,
-        "center":picture.frame.center,"svg":picture.svg}),
-    )
+        .flat_map(|last| last.nodes.keys())
+        .filter(|key| !list.nodes.contains_key(key))
+        .map(|key| Value::from(*key));
+    reply["upsert"] = Value::Array(updates);
+    reply["remove"] = Value::Array(removed.collect());
+    reply["center"] = json!(list.frame.center);
+    reply["scale"] = list.frame.scale.into();
 }
 
 #[derive(Default)]
-pub struct Session(Editor);
+pub struct Session {
+    editor: Editor,
+    last: Option<DisplayList>,
+    serial: u64,
+}
 
 impl Session {
+    fn status(&self, result: &mut Value) {
+        result["ok"] = true.into();
+        result["revision"] = self.editor.revision().into();
+        result["canUndo"] = self.editor.can_undo().into();
+        result["canRedo"] = self.editor.can_redo().into();
+    }
+
+    pub fn export(&self) -> Result<String, String> {
+        Ok(DisplayList::build(self.editor.current(), self.last.as_ref())?.svg())
+    }
+
+    pub fn automate(&mut self, batch: Option<Value>) -> Result<Value, String> {
+        let describe = |scene: &Scene| {
+            let list = DisplayList::build(scene, None)?;
+            let mut marks: Vec<_> = list
+                .nodes
+                .values()
+                .filter(|n| n.point().is_some())
+                .collect();
+            marks.sort_unstable_by_key(|n| n.order);
+            let points: Vec<_> = marks.iter().filter_map(|n| n.point()).collect();
+            Ok(
+                json!({"source":scene.document().source,"objects":objects(scene),"points":points,
+                      "warnings":list.warnings,"center":list.frame.center,"scale":list.frame.scale}),
+            )
+        };
+        let mut result = if let Some(args) = batch {
+            let batch: Batch = decode(args)?;
+            if batch.revision != self.editor.revision() {
+                return Err(msg::stale().into());
+            }
+            self.editor
+                .edit(batch.edits, batch.preview, |draft, _| describe(draft))?
+        } else {
+            describe(self.editor.current())?
+        };
+        self.status(&mut result);
+        Ok(result)
+    }
+
     pub fn request(&mut self, mut request: Value) -> Result<Value, String> {
-        let editor = &mut self.0;
         let op = request["op"]
             .as_str()
             .ok_or_else(msg::missing_op)?
             .to_owned();
-        let mut result = match op.as_str() {
-            "inspect" => view(editor.current())?,
+        let reset = self.last.is_none() || matches!(op.as_str(), "inspect" | "open" | "new");
+        let previous = self.last.as_ref().filter(|_| !reset);
+        let preview = if op == "move" {
+            request
+                .as_object_mut()
+                .expect("op belongs to an object")
+                .remove("preview")
+                .map(decode)
+                .transpose()?
+                .unwrap_or(false)
+        } else {
+            false
+        };
+        let prepare = |draft: &Scene, before: &Scene| {
+            let list = DisplayList::build(draft, previous)?;
+            let delta = if preview || reset {
+                json!({})
+            } else {
+                changes(draft, before)
+            };
+            Ok((list, delta))
+        };
+        let editor = &mut self.editor;
+        let (next, mut result) = match op.as_str() {
+            "export" => return Ok(json!({"ok":true,"svg":self.export()?})),
+            "inspect" => (DisplayList::build(editor.current(), None)?, json!({})),
             "open" | "new" => {
-                let next = if op == "new" {
+                let scene = if op == "new" {
                     Scene::default()
                 } else {
                     Scene::open(decode(request["document"].take())?)?
                 };
-                let output = view(&next)?;
-                editor.open(next);
-                output
+                let list = DisplayList::build(&scene, None)?;
+                editor.open(scene);
+                (list, json!({}))
             }
             "undo" | "redo" => {
+                let before = editor.current().clone();
                 if op == "undo" {
                     editor.undo()?;
                 } else {
                     editor.redo()?;
                 }
-                view(editor.current())?
+                prepare(editor.current(), &before)?
             }
-            "batch" => {
-                let batch: Batch = decode(request)?;
-                if batch.revision != editor.revision() {
-                    return Err(msg::stale().into());
-                }
-                editor.edit(batch.edits, batch.preview, |draft, _| view(draft))?
-            }
-            _ => {
-                let preview = if op == "move" {
-                    request
-                        .as_object_mut()
-                        .expect("op belongs to an object")
-                        .remove("preview")
-                        .map(decode)
-                        .transpose()?
-                        .unwrap_or(false)
-                } else {
-                    false
-                };
-                editor.edit(vec![decode(request)?], preview, |draft, _| view(draft))?
-            }
+            _ => editor.edit(vec![decode::<Edit>(request)?], preview, prepare)?,
         };
-        result["revision"] = editor.revision().into();
-        result["canUndo"] = editor.can_undo().into();
-        result["canRedo"] = editor.can_redo().into();
+        if reset {
+            result["document"] = json!(editor.current().document());
+            result["objects"] = objects(editor.current());
+        }
+        if !preview {
+            result["warnings"] = json!(next.warnings);
+        }
+        self.status(&mut result);
+        graphics(&mut result, &next, previous);
+        result["reset"] = reset.into();
+        result["base"] = if reset { 0 } else { self.serial }.into();
+        self.serial += 1;
+        result["serial"] = self.serial.into();
+        self.last = Some(next);
         Ok(result)
     }
 }

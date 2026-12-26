@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::fmt::Display;
 use std::io::{BufRead, BufReader, Lines, Write};
 use std::process::{Child, ChildStdout, Command, Stdio};
@@ -34,6 +35,14 @@ impl Client {
         serde_json::from_str(&self.replies.next().expect("missing reply").unwrap()).unwrap()
     }
 
+    fn export(&mut self) -> String {
+        let output = self.request(json!({"op":"export"}));
+        assert_eq!(output["ok"], true);
+        let svg = output["svg"].as_str().unwrap();
+        assert!(svg.starts_with("<svg ") && svg.contains("<path ") && svg.ends_with("</svg>"));
+        svg.into()
+    }
+
     fn finish(mut self) {
         drop(self.child.stdin.take());
         assert!(self.replies.next().is_none());
@@ -43,30 +52,114 @@ impl Client {
 
 const SOURCE: &str = "# 线段与中点\nP_1=(0,0)\nP_2=(4,0)\nM=midpoint(P_1,P_2)\ns=segment(P_1,P_2)";
 
+fn points(frame: &Value) -> BTreeMap<&str, &Value> {
+    frame["upsert"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["layer"] == 2)
+        .map(|item| &item["point"])
+        .map(|p| (p["name"].as_str().unwrap(), p))
+        .collect()
+}
+
 #[test]
 fn session_recovers_from_bad_input_and_keeps_drag_previews_temporary() {
     let mut app = Client::start("--session", None);
     assert_eq!(app.request("{")["ok"], false);
     let original = app.request(json!({"op":"apply","source":SOURCE}));
-    assert_eq!(original["source"], SOURCE);
-    let points = original["points"].as_array().unwrap();
-    assert_eq!(points.len(), 3);
-    assert_eq!(points[0]["free"], true);
-    assert_eq!(points[1]["free"], true);
-    assert_eq!(points[2]["name"], "M");
-    assert_eq!(points[2]["free"], false);
-    let preview = app.request(json!({"op":"move","name":"P_2","x":3,"y":2,"preview":true}));
-    assert_eq!(preview["revision"], original["revision"]);
-    assert_eq!(preview["points"][0], original["points"][0]);
-    assert_eq!(preview["points"][1]["y"], 2.0);
-    assert_eq!(preview["points"][2]["x"], 1.5);
-    assert_eq!(preview["points"][2]["y"], 1.0);
-    assert_ne!(preview["svg"], original["svg"]);
+    assert_eq!(original["reset"], true);
+    assert_eq!(original["base"], 0);
+    assert_eq!(original["document"]["source"], SOURCE);
+    let handles = points(&original);
+    assert_eq!(handles.len(), 3);
+    assert_eq!(handles["P_1"]["free"], true);
+    assert_eq!(handles["P_2"]["free"], true);
+    assert_eq!(handles["M"]["free"], false);
+    let svg = app.export();
+    let mut base = original["serial"].as_u64().unwrap();
+    for x in [3, 2] {
+        let preview = app.request(json!({"op":"move","name":"P_2","x":x,"y":2,"preview":true}));
+        assert_eq!(preview["revision"], original["revision"]);
+        assert_eq!(preview["base"], base);
+        assert_eq!(preview["reset"], false);
+        for field in ["document", "objects", "warnings", "textEdit"] {
+            assert!(
+                preview.get(field).is_none(),
+                "unexpected {field} in preview"
+            );
+        }
+        let moved = points(&preview);
+        assert!(!moved.contains_key("P_1"));
+        assert_eq!(moved["P_2"]["y"], 2.0);
+        assert_eq!(moved["M"]["x"], f64::from(x) / 2.);
+        assert_eq!(moved["M"]["y"], 1.0);
+        assert_eq!(preview["serial"], base + 1);
+        base += 1;
+        assert_eq!(app.export(), svg);
+    }
     let invalid = app.request(json!({"op":"move","name":"M","x":0,"y":1}));
     assert_eq!(invalid["ok"], false);
     let current = app.request(json!({"op":"inspect"}));
+    assert_eq!(current["reset"], true);
     assert_eq!(current["document"], original["document"]);
     assert_eq!(current["revision"], original["revision"]);
+    assert_eq!(current["upsert"], original["upsert"]);
+    app.finish();
+}
+
+fn merge(parts: &mut BTreeMap<u64, Value>, frame: &Value) {
+    for key in frame["remove"].as_array().unwrap() {
+        assert!(parts.remove(&key.as_u64().unwrap()).is_some());
+    }
+    for item in frame["upsert"].as_array().unwrap() {
+        let mut item = item.clone();
+        let key = item["key"].as_u64().unwrap();
+        if item.get("body").is_none() {
+            item["body"] = parts[&key]["body"].clone();
+        }
+        parts.insert(key, item);
+    }
+}
+
+#[test]
+fn desktop_patches_reproduce_snapshots_and_use_utf16_text_positions() {
+    let mut app = Client::start("--session", None);
+    let source = format!("# 📐\n{SOURCE}");
+    let offset = source.split_once("4,0").unwrap().0.encode_utf16().count();
+    let original = app.request(json!({"op":"apply","source":source}));
+    let mut parts = BTreeMap::new();
+    merge(&mut parts, &original);
+    let initial = parts.clone();
+    let moved = app.request(json!({"op":"move","name":"P_2","x":3,"y":2}));
+    assert_eq!(moved["base"], original["serial"]);
+    assert_eq!(moved["textEdit"], json!([offset, 3, "3,2"]));
+    assert!(moved["frame"].is_object() && moved.get("objects").is_none());
+    assert_eq!(moved["warnings"], json!([]));
+    assert!(moved["upsert"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["layer"] == 3 && item.get("body").is_none()));
+    merge(&mut parts, &moved);
+    assert_ne!(parts, initial);
+    let snapshot = app.request(json!({"op":"inspect"}));
+    let mut complete = BTreeMap::new();
+    merge(&mut complete, &snapshot);
+    assert_eq!(parts, complete);
+
+    let undo = app.request(json!({"op":"undo"}));
+    assert_eq!(undo["base"], snapshot["serial"]);
+    assert_eq!(undo["textEdit"], json!([offset, 3, "4,0"]));
+    assert_eq!(undo.get("frame"), Some(&Value::Null));
+    merge(&mut parts, &undo);
+    assert_eq!(parts, initial);
+    let reduced = app.request(json!({"op":"apply","source":"P_1=(0,0)\nP_2=(4,0)"}));
+    assert_eq!(reduced["objects"].as_array().unwrap().len(), 2);
+    merge(&mut parts, &reduced);
+    complete.clear();
+    merge(&mut complete, &app.request(json!({"op":"inspect"})));
+    assert_eq!(parts, complete);
     app.finish();
 }
 
@@ -136,7 +229,7 @@ fn session_localizes_diagnostics_without_changing_the_drawing() {
     assert_eq!(en["warnings"], json!(["s: The two points coincide."]));
     assert_eq!(zh["warnings"], json!(["s：两点重合"]));
     assert_eq!(en["document"], zh["document"]);
-    assert_eq!(en["svg"], zh["svg"]);
+    assert_eq!(english.export(), chinese.export());
     english.finish();
     chinese.finish();
 }

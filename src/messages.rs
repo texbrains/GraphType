@@ -191,7 +191,6 @@ message!(
     "{name} takes no arguments.",
     "{name} 不接受参数"
 );
-message!(no_svg, "The drawing produced no SVG.", "图稿未生成 SVG");
 message!(unknown_tool, "Unknown tool", "未知工具");
 message!(invalid_request, "Invalid Request", "无效的请求");
 message!(invalid_params, "Invalid params", "无效的参数");

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "session.h"
+#include <QJsonArray>
 #include <QWidget>
 
 class Canvas;
@@ -26,7 +27,8 @@ private:
     bool apply();
     void updateControls();
     void showNotice(const QString &message, bool problem = false);
-    void listObjects();
+    void updateDocument(const QJsonObject &reply);
+    void listObjects(const QJsonArray &rows);
     void addObject(const QString &prefix, const QString &expression);
     void renameObject();
     void chooseColor();
@@ -38,7 +40,10 @@ private:
     void exportSvg();
 
     Session session;
-    QJsonObject state;
+    QJsonObject document;
+    QJsonArray diagnostics;
+    bool canUndo = false;
+    bool canRedo = false;
     QJsonObject saved;
     QString path;
     Canvas *canvas;
