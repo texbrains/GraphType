@@ -2,6 +2,9 @@
 #include "canvas.h"
 
 #include <QButtonGroup>
+#include <QComboBox>
+#include <QLocale>
+#include <QSettings>
 #include <QFontDatabase>
 #include <QShortcut>
 #include <QHeaderView>
@@ -9,12 +12,35 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSplitter>
+#include <QPainter>
+#include <QRegularExpression>
+#include <QSyntaxHighlighter>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
 namespace {
-QPushButton *button(QHBoxLayout *row, QString text, QKeySequence key = {}) {
+class DrawingHighlighter final : public QSyntaxHighlighter {
+public:
+    using QSyntaxHighlighter::QSyntaxHighlighter;
+
+private:
+    void highlightBlock(const QString &line) override {
+        static const QRegularExpression tokens(
+            R"(#.*|[a-zA-Z_]\w*(?=\s*\()|(?<!\w)[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)");
+        auto matches = tokens.globalMatch(line);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const auto first = match.capturedView().front();
+            const auto color = first == '#' ? "#687b8c" : first.isLetter() || first == '_'
+                ? "#08786b" : "#95471f";
+            setFormat(match.capturedStart(), match.capturedLength(), QColor(color));
+        }
+    }
+};
+
+QPushButton *button(QHBoxLayout *row, const QString &id, const QString &text, QKeySequence key = {}) {
     auto *b = new QPushButton(text);
+    b->setObjectName(id);
     if (!key.isEmpty()) {
         b->setShortcut(key);
         b->setToolTip(key.toString(QKeySequence::NativeText));
@@ -42,17 +68,42 @@ Studio::Studio() {
     bar->setContentsMargins(20, 13, 20, 13);
     bar->setSpacing(8);
     layout->addLayout(bar);
-    label(bar, "GraphType", "brand");
-    auto *blank = button(bar, "新建", QKeySequence::New);
-    auto *load = button(bar, "打开", QKeySequence::Open);
-    auto *store = button(bar, "保存", QKeySequence::Save);
-    auto *copy = button(bar, "另存为", QKeySequence("Ctrl+Shift+S"));
+    auto *brand = label(bar, {}, "brand");
+    brand->setAccessibleName("GraphType");
+    QSvgRenderer logo(QStringLiteral(":/wordmark.svg"));
+    const QSize size(138, 28);
+    QPixmap mark(size * devicePixelRatioF());
+    mark.setDevicePixelRatio(devicePixelRatioF());
+    mark.fill(Qt::transparent);
+    QPainter painter(&mark);
+    logo.render(&painter, QRectF({}, size));
+    painter.end();
+    brand->setPixmap(mark);
+    auto *blank = button(bar, "new", tr("New"), QKeySequence::New);
+    auto *load = button(bar, "open", tr("Open"), QKeySequence::Open);
+    auto *store = button(bar, "save", tr("Save"), QKeySequence::Save);
+    auto *copy = button(bar, "saveAs", tr("Save as"), QKeySequence("Ctrl+Shift+S"));
     bar->addSpacing(12);
-    undo = button(bar, "撤销", QKeySequence::Undo);
-    redo = button(bar, "重做", QKeySequence::Redo);
+    undo = button(bar, "undo", tr("Undo"), QKeySequence::Undo);
+    redo = button(bar, "redo", tr("Redo"), QKeySequence::Redo);
     bar->addStretch();
-    exportButton = button(bar, "导出 SVG", QKeySequence("Ctrl+E"));
-    exportButton->setObjectName("primary");
+    auto *language = new QComboBox;
+    language->addItem("English", "en");
+    language->addItem("简体中文", "zh_CN");
+    language->setCurrentIndex(QLocale().language() == QLocale::Chinese ? 1 : 0);
+    language->setAccessibleName(tr("Language"));
+    language->setToolTip(tr("Choose the language for the next launch."));
+    bar->addWidget(language);
+    connect(language, &QComboBox::activated, this, [this, language] {
+        QSettings settings;
+        settings.setValue("language", language->currentData());
+        settings.sync();
+        if (settings.status() != QSettings::NoError)
+            showNotice(tr("Could not save your language preference."), true);
+        else
+            showNotice(tr("GraphType will use %1 the next time it starts.").arg(language->currentText()));
+    });
+    exportButton = button(bar, "export", tr("Export SVG"), QKeySequence("Ctrl+E"));
     auto *line = new QFrame;
     line->setObjectName("rule");
     line->setFixedHeight(1);
@@ -66,32 +117,33 @@ Studio::Studio() {
     side->setContentsMargins(18, 16, 18, 14);
     side->setSpacing(10);
     auto *title = new QHBoxLayout;
-    label(title, "绘图源码", "heading");
+    label(title, tr("Drawing source"), "heading");
     title->addStretch();
-    label(title, QKeySequence("Ctrl+Return").toString(QKeySequence::NativeText) + " 应用", "summary");
+    const auto shortcut = QKeySequence("Ctrl+Return").toString(QKeySequence::NativeText);
+    label(title, tr("Apply with %1").arg(shortcut), "summary");
     side->addLayout(title);
     source = new QPlainTextEdit;
     auto mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     mono.setFamilies({"Cascadia Mono", "Menlo", "DejaVu Sans Mono", "Consolas", mono.family()});
     source->setFont(mono);
+    new DrawingHighlighter(source->document());
     source->setPlaceholderText("A = (0, 0)\nB = (4, 0)\nM = midpoint(A, B)\ns = segment(A, B)\nc = circle(M, A)");
     source->setLineWrapMode(QPlainTextEdit::NoWrap);
     source->installEventFilter(this);
     side->addWidget(source, 5);
     auto *edit = new QHBoxLayout;
-    restore = button(edit, "还原源码");
+    restore = button(edit, "restore", tr("Revert source"));
     edit->addStretch();
-    applyButton = button(edit, "应用修改");
-    applyButton->setObjectName("primary");
+    applyButton = button(edit, "apply", tr("Apply changes"));
     side->addLayout(edit);
     side->addSpacing(8);
 
     auto *objectTitle = new QHBoxLayout;
-    label(objectTitle, "几何对象", "heading");
+    label(objectTitle, tr("Objects"), "heading");
     objectTitle->addStretch();
-    color = button(objectTitle, "颜色");
-    rename = button(objectTitle, "重命名");
-    rename->setToolTip("同步更新引用，并保留对象样式");
+    color = button(objectTitle, "color", tr("Color"));
+    rename = button(objectTitle, "rename", tr("Rename"));
+    rename->setToolTip(tr("Update all references and keep the object's style."));
     side->addLayout(objectTitle);
     objects = new QTreeWidget;
     objects->setColumnCount(2);
@@ -111,23 +163,23 @@ Studio::Studio() {
     tools->setSpacing(6);
     auto *group = new QButtonGroup(this);
     canvas = new Canvas(workspace);
-    auto tool = [&](const QString &name, Canvas::Tool mode) {
-        auto *action = button(tools, name);
+    auto tool = [&](const QString &id, const QString &name, Canvas::Tool mode) {
+        auto *action = button(tools, id, name);
         group->addButton(action);
         action->setCheckable(true);
         connect(action, &QPushButton::clicked, this, [this, mode] { canvas->setTool(mode); });
         return action;
     };
-    auto *select = tool("选择", Canvas::Tool::Select);
+    auto *select = tool("select", tr("Select"), Canvas::Tool::Select);
     select->setChecked(true);
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     connect(escape, &QShortcut::activated, select, &QPushButton::click);
-    tool("点", Canvas::Tool::Point);
-    tool("线段", Canvas::Tool::Segment);
-    tool("中点", Canvas::Tool::Midpoint);
-    tool("圆", Canvas::Tool::Circle);
+    tool("point", tr("Point"), Canvas::Tool::Point);
+    tool("segment", tr("Segment"), Canvas::Tool::Segment);
+    tool("midpoint", tr("Midpoint"), Canvas::Tool::Midpoint);
+    tool("circle", tr("Circle"), Canvas::Tool::Circle);
     tools->addStretch();
-    fit = button(tools, "适配画布");
+    fit = button(tools, "fit", tr("Fit to canvas"));
     drawing->addLayout(tools);
     drawing->addWidget(canvas, 1);
     split->addWidget(workspace);
@@ -137,7 +189,7 @@ Studio::Studio() {
 
     auto *status = new QHBoxLayout;
     status->setContentsMargins(18, 9, 18, 9);
-    notice = label(status, {}, "summary");
+    notice = label(status, {}, "notice");
     notice->setTextFormat(Qt::PlainText);
     notice->setWordWrap(true);
     status->setStretch(0, 1);

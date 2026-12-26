@@ -1,7 +1,7 @@
 //! The saved drawing contains only editable input. Derived geometry and history live in memory.
 use crate::construction::Construction;
 use crate::syntax::{self, Declaration, Kind};
-use crate::Frame;
+use crate::{messages as msg, Frame};
 use serde::{Deserialize, Serialize};
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -34,7 +34,7 @@ fn check_color(color: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err("颜色应为 #RRGGBB".into())
+        Err(msg::invalid_color().into())
     }
 }
 
@@ -84,17 +84,17 @@ impl Scene {
         }
         let (decls, order) = syntax::compile(&doc.source)?;
         if decls.len() != doc.objects.len() {
-            return Err("对象列表与源码不一致".into());
+            return Err(msg::inconsistent_objects().into());
         }
         let mut seen = HashSet::new();
         for d in &decls {
             let item = doc
                 .objects
                 .get(&d.name)
-                .ok_or_else(|| format!("缺少对象 {}", d.name))?;
+                .ok_or_else(|| msg::missing_object(&d.name))?;
             check_color(&item.color)?;
             if item.id == 0 || !seen.insert(item.id) {
-                return Err(format!("对象 {} 的标识无效或重复", d.name));
+                return Err(msg::invalid_id(&d.name));
             }
         }
         let geometry = Construction::evaluate(&decls, &order, None);
@@ -152,7 +152,7 @@ impl Scene {
                 self.doc
                     .objects
                     .get_mut(&name)
-                    .ok_or_else(|| format!("找不到对象 {name}"))?
+                    .ok_or_else(|| msg::missing_object(&name))?
                     .color = color;
                 return Ok(());
             }
@@ -168,7 +168,7 @@ impl Scene {
             let item = if old.get(&d.name) == Some(&std::mem::discriminant(&d.kind)) {
                 self.doc.objects[&d.name].clone()
             } else {
-                *last_id = last_id.checked_add(1).ok_or("对象标识已用尽")?;
+                *last_id = last_id.checked_add(1).ok_or_else(msg::no_ids)?;
                 Item {
                     id: *last_id,
                     color: d.kind.appearance().1.into(),
@@ -249,13 +249,13 @@ impl Editor {
         Ok(result)
     }
     pub fn undo(&mut self) -> Result<(), String> {
-        let before = self.undo.pop_back().ok_or("没有可撤销的修改")?;
+        let before = self.undo.pop_back().ok_or_else(msg::no_undo)?;
         self.redo.push(std::mem::replace(&mut self.current, before));
         self.revision += 1;
         Ok(())
     }
     pub fn redo(&mut self) -> Result<(), String> {
-        let after = self.redo.pop().ok_or("没有可重做的修改")?;
+        let after = self.redo.pop().ok_or_else(msg::no_redo)?;
         self.undo
             .push_back(std::mem::replace(&mut self.current, after));
         self.revision += 1;

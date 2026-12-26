@@ -1,6 +1,6 @@
 //! World-space constructions, a fixed camera while dragging, and a single SVG for preview and export.
 
-use crate::{Frame, Point, Scene, Shape};
+use crate::{messages as msg, Frame, Point, Scene, Shape};
 use typeset::render::{render_engine_svg, EngineSvgOptions};
 
 pub struct Picture {
@@ -96,7 +96,7 @@ pub fn render(scene: &Scene) -> Result<Picture, String> {
         let (x, y) = project(circle.center);
         let r = circle.radius * frame.scale;
         if !x.is_finite() || !y.is_finite() || !r.is_finite() {
-            return Err(format!("无法投影圆 {name}，请重新取景"));
+            return Err(msg::circle_projection(name));
         }
         let color = &scene.doc.objects[name].color;
         svg.push_str(&format!(
@@ -137,7 +137,7 @@ pub fn render(scene: &Scene) -> Result<Picture, String> {
         };
         let (px, py) = project((x, y));
         if !px.is_finite() || !py.is_finite() {
-            return Err(format!("无法投影点 {name}，请重新取景"));
+            return Err(msg::point_projection(name));
         }
         let color = &scene.doc.objects[name].color;
         svg.push_str(&format!(

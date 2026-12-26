@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="428" height="88" viewBox="0 0 428 88" role="img" aria-label="GraphType">
+  <title>GraphType</title>
+  <style>
+    @media (prefers-color-scheme: dark) {
+      #graph { stroke: #e3f2f6; }
+      #type, #arc { stroke: #52cabe; }
+    }
+  </style>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#67bfb4" stroke-width="3.5" d="M15 61 40 42 62 18M40 42l21 22"/>
+    <path id="arc" stroke="#108678" stroke-width="9" d="M40 42h31a31 31 0 1 1-19-28.59"/>
+    <circle fill="#163f52" cx="40" cy="42" r="6.5"/>
+    <circle fill="#ee8044" cx="62" cy="18" r="7.2"/>
+    <g stroke-width="6.7">
+      <path id="graph" stroke="#18394b" d="M129 25a21 21 0 1 0 2 31V42h-15
+        M144 33v28m0-14q1-14 13-14
+        M191 33v28m0-14a14 14 0 1 1 0-.01
+        M204 33v41m0-27a14 14 0 1 0 0-.01
+        M244 19v42m0-15c0-18 24-18 24-2v17"/>
+      <path id="type" stroke="#108678" d="M278 21h34m-17 0v40
+        M314 33l13 28m13-28-15 34q-3 8-12 7
+        M350 33v41m0-27a14 14 0 1 0 0-.01
+        M391 46h26c0-18-27-19-27 1 0 14 15 18 25 10"/>
+    </g>
+  </g>
+</svg>

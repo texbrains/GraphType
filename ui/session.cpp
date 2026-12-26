@@ -1,6 +1,5 @@
 #include "session.h"
 
-#include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QJsonDocument>
 
@@ -27,18 +26,19 @@ QJsonObject Session::request(const QJsonObject &message) {
         return {{"ok", false}, {"error", error + " " + QString::fromUtf8(process.readAllStandardError())}};
     };
     if (!process.waitForStarted(3000))
-        return fail("无法启动绘图引擎，请检查 GraphType 目录中的 graphtype 程序。" + process.errorString());
+        return fail(tr("Could not start the drawing engine. Check the GraphType folder. %1")
+                        .arg(process.errorString()));
     const auto line = QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
     if (process.write(line) != line.size())
-        return fail("发送命令失败。" + process.errorString());
+        return fail(tr("Could not send the command. %1").arg(process.errorString()));
 
     QDeadlineTimer deadline(5000);
     while (!process.canReadLine()) {
         if (!process.waitForReadyRead(int(deadline.remainingTime())))
-            return fail("绘图引擎无响应。" + process.errorString());
+            return fail(tr("The drawing engine is not responding. %1").arg(process.errorString()));
     }
     const auto response = QJsonDocument::fromJson(process.readLine()).object();
     if (!response["ok"].isBool())
-        return fail("绘图引擎返回了无法读取的数据。");
+        return fail(tr("The drawing engine returned an invalid response."));
     return response;
 }

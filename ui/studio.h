@@ -10,6 +10,8 @@ class QPushButton;
 class QTreeWidget;
 
 class Studio final : public QWidget {
+    Q_OBJECT
+
 public:
     Studio();
     bool openFile(const QString &filename);

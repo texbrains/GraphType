@@ -1,6 +1,6 @@
 //! Geometric evaluation in world coordinates. Projection and typesetting never enter this layer.
 use crate::geometry::circles;
-use crate::{Circle, Declaration, Kind, Point, Scene};
+use crate::{messages as msg, Circle, Declaration, Kind, Point, Scene};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,7 +28,7 @@ impl Construction {
     pub fn warnings(&self) -> Vec<String> {
         self.0
             .iter()
-            .filter_map(|(name, v)| v.warning.map(|s| format!("{name}：{s}")))
+            .filter_map(|(name, v)| v.warning.map(|s| msg::warning(name, s)))
             .collect()
     }
 
@@ -73,7 +73,7 @@ impl Construction {
             Kind::Segment(names) | Kind::Circle(names) => {
                 let [a, b] = names.each_ref().map(point);
                 if a == b {
-                    warning = Some("两点重合");
+                    warning = Some(msg::coincident());
                     None
                 } else if matches!(kind, Kind::Segment(_)) {
                     Some(Shape::Segment([a, b]))
@@ -88,7 +88,7 @@ impl Construction {
                 let corners = names.each_ref().map(point);
                 let pair = circles(corners);
                 if pair.is_none() {
-                    warning = Some("顶点重合、共线或接近共线");
+                    warning = Some(msg::degenerate());
                 }
                 match kind {
                     Kind::Triangle(_) => Some(Shape::Triangle(corners)),

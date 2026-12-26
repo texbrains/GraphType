@@ -29,7 +29,7 @@ bool Studio::submit(const QJsonObject &command, bool preview) {
         return false;
     }
     if (!canvas->display(reply)) {
-        showNotice("无法显示引擎生成的 SVG。", true);
+        showNotice(tr("Could not display the generated SVG."), true);
         return false;
     }
 
@@ -60,7 +60,7 @@ void Studio::showNotice(const QString &message, bool problem) {
 
 void Studio::updateControls() {
     bool draft = pending();
-    auto filename = path.isEmpty() ? QString("未命名") : QFileInfo(path).fileName();
+    auto filename = path.isEmpty() ? tr("Untitled") : QFileInfo(path).fileName();
     setWindowTitle(filename + "[*]   —   GraphType");
     setWindowModified(draft || state["document"].toObject() != saved);
 
@@ -73,9 +73,10 @@ void Studio::updateControls() {
     redo->setEnabled(!draft && state["canRedo"].toBool());
     color->setEnabled(!draft && objects->currentItem());
     rename->setEnabled(color->isEnabled());
-    summary->setText(QString("%1 个对象").arg(objects->topLevelItemCount()));
+    const auto count = objects->topLevelItemCount();
+    summary->setText(count == 1 ? tr("1 object") : tr("%n objects", nullptr, count));
     if (draft) {
-        showNotice("源码尚未应用。画布保留上次结果，请先应用修改。", true);
+        showNotice(tr("Apply your source changes to update the canvas."), true);
         return;
     }
     QStringList warnings;
@@ -108,9 +109,11 @@ void Studio::listObjects() {
     auto *current = objects->currentItem();
     auto id = current ? current->data(0, Qt::UserRole) : QVariant();
     objects->clear();
-    const QHash<QString, QString> labels{{"point", "自由点"}, {"triangle", "三角形"},
-                                        {"midpoint", "中点"}, {"circle", "圆"}, {"segment", "线段"},
-                                        {"incircle", "内切圆"}, {"circumcircle", "外接圆"}};
+    const QHash<QString, QString> labels{
+        {"point", tr("Free point")}, {"triangle", tr("Triangle")}, {"midpoint", tr("Midpoint")},
+        {"circle", tr("Circle")}, {"segment", tr("Segment")}, {"incircle", tr("Incircle")},
+        {"circumcircle", tr("Circumcircle")}
+    };
     for (auto entry : state["objects"].toArray()) {
         const auto object = entry.toObject();
         auto kind = object["kind"].toString();
@@ -138,7 +141,8 @@ void Studio::listObjects() {
 void Studio::renameObject() {
     const auto name = objects->currentItem()->text(0);
     bool ok;
-    const auto replacement = QInputDialog::getText(this, "重命名对象", "新名称（同步更新全部引用）",
+    const auto replacement = QInputDialog::getText(this, tr("Rename object"),
+                                                    tr("New name for this object and all references"),
                                                     QLineEdit::Normal, name, &ok);
     if (ok && replacement != name)
         submit({{"op", "rename"}, {"name", name}, {"to", replacement}});
@@ -147,7 +151,7 @@ void Studio::renameObject() {
 void Studio::chooseColor() {
     auto *item = objects->currentItem();
     const auto original = item->data(0, Qt::UserRole + 1).value<QColor>();
-    const auto shade = QColorDialog::getColor(original, this, "对象颜色");
+    const auto shade = QColorDialog::getColor(original, this, tr("Object color"));
     if (shade.isValid() && shade != original)
         submit({{"op", "style"}, {"name", item->text(0)}, {"color", shade.name()}});
 }

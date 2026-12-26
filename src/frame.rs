@@ -1,5 +1,5 @@
 //! The world-space center and scale of the drawing on its page.
-use crate::{Circle, Kind, Point, Scene, Shape};
+use crate::{messages as msg, Circle, Kind, Point, Scene, Shape};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -12,7 +12,7 @@ impl Frame {
     pub(crate) fn validate(self) -> Result<(), String> {
         let (x, y) = self.center;
         if !x.is_finite() || !y.is_finite() || !self.scale.is_finite() || self.scale <= 0.0 {
-            return Err("取景范围无效，请检查中心和坐标间距".into());
+            return Err(msg::invalid_frame().into());
         }
         Ok(())
     }

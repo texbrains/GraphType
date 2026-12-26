@@ -1,0 +1,8 @@
+A = (0, 0)
+B = (4, 2)
+M = midpoint(A, B)
+diameter = segment(A, B)
+outer = circle(M, A)
+
+N = midpoint(M, B)
+inner = circle(N, B)

@@ -9,8 +9,13 @@ struct Client {
 }
 
 impl Client {
-    fn start(mode: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_graphtype"))
+    fn start(mode: &str, language: Option<&str>) -> Self {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_graphtype"));
+        match language {
+            Some(locale) => command.env("GRAPHTYPE_LANGUAGE", locale),
+            None => command.env_remove("GRAPHTYPE_LANGUAGE"),
+        };
+        let mut child = command
             .arg(mode)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -40,7 +45,7 @@ const SOURCE: &str = "# 线段与中点\nP_1=(0,0)\nP_2=(4,0)\nM=midpoint(P_1,P_
 
 #[test]
 fn session_recovers_from_bad_input_and_keeps_drag_previews_temporary() {
-    let mut app = Client::start("--session");
+    let mut app = Client::start("--session", None);
     assert_eq!(app.request("{")["ok"], false);
     let original = app.request(json!({"op":"apply","source":SOURCE}));
     assert_eq!(original["source"], SOURCE);
@@ -67,7 +72,7 @@ fn session_recovers_from_bad_input_and_keeps_drag_previews_temporary() {
 
 #[test]
 fn mcp_negotiates_tools_and_renders_only_the_accepted_revision() {
-    let mut app = Client::start("--mcp");
+    let mut app = Client::start("--mcp", None);
     let init = app.request(json!({
         "jsonrpc":"2.0", "id":1, "method":"initialize",
         "params":{"protocolVersion":"2025-11-25","capabilities":{},
@@ -113,4 +118,44 @@ fn mcp_negotiates_tools_and_renders_only_the_accepted_revision() {
         assert_eq!(svg.matches(&format!("id=\"{id}\"")).count(), 1);
     }
     app.finish();
+}
+
+#[test]
+fn session_localizes_diagnostics_without_changing_the_drawing() {
+    let mut english = Client::start("--session", None);
+    let mut chinese = Client::start("--session", Some("zh_CN"));
+    let invalid = json!({"op":"apply","source":"A=(1,2)\ns=segment(A,B)"});
+    assert_eq!(
+        english.request(&invalid)["error"],
+        "Line 2: Undefined name “B”."
+    );
+    assert_eq!(chinese.request(&invalid)["error"], "第 2 行：未定义“B”");
+    let source = json!({"op":"apply","source":"# 线段\nA=(0,0)\ns=segment(A,A)"});
+    let en = english.request(&source);
+    let zh = chinese.request(&source);
+    assert_eq!(en["warnings"], json!(["s: The two points coincide."]));
+    assert_eq!(zh["warnings"], json!(["s：两点重合"]));
+    assert_eq!(en["document"], zh["document"]);
+    assert_eq!(en["svg"], zh["svg"]);
+    english.finish();
+    chinese.finish();
+}
+
+#[test]
+fn mcp_localizes_descriptions_and_preserves_tool_identifiers() {
+    for (locale, expected) in [
+        (None, "Read the SVG source of the current drawing."),
+        (Some("zh_CN"), "读取当前图稿的 SVG 源码。"),
+    ] {
+        let mut client = Client::start("--mcp", locale);
+        let list = client.request(json!({"jsonrpc":"2.0","method":"tools/list","id":1}));
+        let preview = list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "render.preview")
+            .unwrap();
+        assert_eq!(preview["description"], expected);
+        client.finish();
+    }
 }

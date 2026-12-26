@@ -2,6 +2,7 @@
 mod construction;
 mod frame;
 mod geometry;
+pub mod messages;
 mod model;
 mod render;
 mod syntax;

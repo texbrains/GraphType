@@ -1,6 +1,7 @@
 //! MCP stdio, 2025-11-25 handshake. The session owns all edits and transactions.
 
 use crate::session::Session;
+use graphtype::messages as msg;
 use serde_json::{json, Map, Value};
 
 fn tools() -> Value {
@@ -20,8 +21,8 @@ fn tools() -> Value {
                "required":required})
     };
     json!({"tools":[
-        {"name":"scene.inspect", "description":"读取当前图稿的源码、版本、对象和诊断。","inputSchema":empty},
-        {"name":"scene.apply", "description":"按当前修订号整批改图。preview 为 true 时只试算。apply 替换全文，append 追加声明，fit 适配画布。每行一个声明，如 A=(0,0)、B=(4,0)、M=midpoint(A,B)、s=segment(A,B)、c=circle(M,A)。triangle、incircle、circumcircle 接受三个点名。颜色用 #RRGGBB。",
+        {"name":"scene.inspect", "description":msg::inspect(),"inputSchema":empty},
+        {"name":"scene.apply", "description":msg::apply(),
          "inputSchema":{"type":"object","additionalProperties":false,
             "required":["revision","preview","edits"],
             "properties":{
@@ -34,7 +35,7 @@ fn tools() -> Value {
                 ]}}
             }
         }},
-        {"name":"render.preview","description":"读取当前图稿的 SVG 源码。","inputSchema":empty}
+        {"name":"render.preview","description":msg::preview(),"inputSchema":empty}
     ]})
 }
 
@@ -48,12 +49,12 @@ fn call(session: &mut Session, name: &str, args: &Map<String, Value>) -> Result<
                 .and_then(Value::as_array)
                 .is_none_or(Vec::is_empty)
         {
-            return Err("需要非负整数 revision、布尔值 preview 和非空数组 edits".into());
+            return Err(msg::batch_args().into());
         }
         json!({"op":"batch","revision":args["revision"],"preview":args["preview"],"edits":args["edits"]})
     } else {
         if !args.is_empty() {
-            return Err(format!("{name} 不接受参数"));
+            return Err(msg::no_args(name));
         }
         json!({"op":"inspect"})
     };
@@ -63,7 +64,7 @@ fn call(session: &mut Session, name: &str, args: &Map<String, Value>) -> Result<
     if name == "render.preview" {
         return match svg {
             Some(Value::String(text)) => Ok(text),
-            _ => Err("图稿未生成 SVG".into()),
+            _ => Err(msg::no_svg().into()),
         };
     }
     fields.remove("document");
@@ -75,7 +76,7 @@ fn error(id: &Value, code: i32, message: &str) -> Value {
 }
 
 pub fn respond(session: &mut Session, message: Value) -> Option<Value> {
-    let invalid = || Some(error(&Value::Null, -32600, "Invalid Request"));
+    let invalid = || Some(error(&Value::Null, -32600, msg::invalid_request()));
     let Some(method) = message["method"].as_str() else {
         return invalid();
     };
@@ -87,7 +88,7 @@ pub fn respond(session: &mut Session, message: Value) -> Option<Value> {
     if !(id.is_string() || id.is_i64() || id.is_u64()) {
         return invalid();
     }
-    let bad_params = || Some(error(id, -32602, "Invalid params"));
+    let bad_params = || Some(error(id, -32602, msg::invalid_params()));
     if message.get("params").is_some_and(|p| !p.is_object()) {
         return bad_params();
     }
@@ -111,7 +112,7 @@ pub fn respond(session: &mut Session, message: Value) -> Option<Value> {
                 return bad_params();
             };
             if !matches!(name, "scene.inspect" | "scene.apply" | "render.preview") {
-                return Some(error(id, -32602, "Unknown tool"));
+                return Some(error(id, -32602, msg::unknown_tool()));
             }
             let empty = Map::new();
             let args = match params.get("arguments") {
@@ -125,7 +126,7 @@ pub fn respond(session: &mut Session, message: Value) -> Option<Value> {
             };
             json!({"content":[{"type":"text","text":text}],"isError":is_error})
         }
-        _ => return Some(error(id, -32601, "Method not found")),
+        _ => return Some(error(id, -32601, msg::unknown_method())),
     };
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }

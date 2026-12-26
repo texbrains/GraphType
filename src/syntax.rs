@@ -1,5 +1,6 @@
 //! Line-based geometry declarations. Edits target token spans in the original UTF-8 text.
 
+use crate::messages as msg;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -43,7 +44,7 @@ struct Line {
 
 fn identifier(text: &str) -> Result<(), String> {
     if !(1..=64).contains(&text.len()) {
-        return Err("名称长度必须为 1 到 64 个 ASCII 字符".into());
+        return Err(msg::name_length().into());
     }
     let mut bytes = text.bytes();
     if matches!(bytes.next(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'_'))
@@ -51,7 +52,7 @@ fn identifier(text: &str) -> Result<(), String> {
     {
         Ok(())
     } else {
-        Err(format!("无效的名称“{text}”"))
+        Err(msg::invalid_name(text))
     }
 }
 
@@ -59,7 +60,7 @@ fn coordinate(value: f64) -> Result<f64, String> {
     if value.abs() <= 10_000.0 {
         Ok(value)
     } else {
-        Err("坐标必须为 -10000 到 10000 之间的有限数".into())
+        Err(msg::coordinate_range().into())
     }
 }
 
@@ -68,7 +69,7 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
     let mut take = |delimiter: char| {
         let (token, _) = source[start..code.end]
             .split_once(delimiter)
-            .ok_or_else(|| format!("缺少“{delimiter}”"))?;
+            .ok_or_else(|| msg::missing(delimiter))?;
         let end = start + token.len();
         let left = end - token.trim_start().len();
         start = end + delimiter.len_utf8();
@@ -83,12 +84,12 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
     }
     arguments.push(take(')')?);
     if !source[start..code.end].trim().is_empty() {
-        return Err("右括号后有多余内容".into());
+        return Err(msg::trailing_text().into());
     }
     let arg = |i: usize| &source[arguments[i].clone()];
     let kind = if function.is_empty() {
         let value =
-            |text: &str| coordinate(text.parse().map_err(|_| format!("无效的坐标“{text}”"))?);
+            |text: &str| coordinate(text.parse().map_err(|_| msg::invalid_coordinate(text))?);
         Kind::Point(value(arg(0))?, value(arg(1))?)
     } else {
         let point = |index| {
@@ -105,7 +106,7 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
             "triangle" => Kind::Triangle([a, b, point(2)?]),
             "incircle" => Kind::Incircle([a, b, point(2)?]),
             "circumcircle" => Kind::Circumcircle([a, b, point(2)?]),
-            _ => return Err(format!("未知构造“{function}”")),
+            _ => return Err(msg::unknown_construction(function)),
         }
     };
     Ok(Line {
@@ -134,7 +135,7 @@ fn resolve(
     path.push(index);
     for name in line.declaration.kind.references() {
         let Some(&next) = names.get(name.as_str()) else {
-            return Err(format!("第 {} 行：未定义“{name}”", line.number));
+            return Err(msg::line(line.number, msg::undefined(name)));
         };
         if let Some(first) = path.iter().position(|&i| i == next) {
             path.push(next);
@@ -143,10 +144,10 @@ fn resolve(
                 .map(|&i| lines[i].declaration.name.as_str())
                 .collect::<Vec<_>>()
                 .join(" -> ");
-            return Err(format!("第 {} 行：循环依赖 {cycle}", line.number));
+            return Err(msg::line(line.number, msg::cycle(cycle)));
         }
         if !lines[next].declaration.kind.is_point() {
-            return Err(format!("第 {} 行：“{name}”不是点", line.number));
+            return Err(msg::line(line.number, msg::not_point(name)));
         }
         resolve(next, lines, names, done, path, order)?;
     }
@@ -169,13 +170,13 @@ fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
         }
         let number = index + 1;
         if lines.len() == 512 {
-            return Err(format!("第 {number} 行：图稿最多包含 512 条声明"));
+            return Err(msg::line(number, msg::declaration_limit()));
         }
         let line = read_line(source, start..start + code.len(), number)
-            .map_err(|message| format!("第 {number} 行：{message}"))?;
+            .map_err(|message| msg::line(number, message))?;
         let name = &source[line.name.clone()];
         if names.insert(name, lines.len()).is_some() {
-            return Err(format!("第 {number} 行：名称“{name}”重复"));
+            return Err(msg::line(number, msg::duplicate_name(name)));
         }
         lines.push(line);
     }
@@ -202,18 +203,18 @@ fn find<'a>(lines: &'a [Line], name: &str) -> Result<&'a Line, String> {
     lines
         .iter()
         .find(|line| line.declaration.name == name)
-        .ok_or_else(|| format!("找不到对象“{name}”"))
+        .ok_or_else(|| msg::missing_object(name))
 }
 
 pub fn move_point(source: &str, name: &str, x: f64, y: f64) -> Result<String, String> {
     let (lines, _) = read(source)?;
     let line = find(&lines, name)?;
     let Kind::Point(old_x, old_y) = line.declaration.kind else {
-        return Err(format!("第 {} 行：“{name}”不是自由点", line.number));
+        return Err(msg::line(line.number, msg::not_free(name)));
     };
     let mut result = source.to_owned();
     for (span, (old, new)) in line.arguments.iter().zip([(old_x, x), (old_y, y)]).rev() {
-        coordinate(new).map_err(|message| format!("第 {} 行：{message}", line.number))?;
+        coordinate(new).map_err(|message| msg::line(line.number, message))?;
         if old != new {
             result.replace_range(span.clone(), &new.to_string());
         }
@@ -224,9 +225,9 @@ pub fn move_point(source: &str, name: &str, x: f64, y: f64) -> Result<String, St
 pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {
     let (lines, _) = read(source)?;
     let target = find(&lines, from)?;
-    identifier(to).map_err(|message| format!("第 {} 行：{message}", target.number))?;
+    identifier(to).map_err(|message| msg::line(target.number, message))?;
     if from != to && lines.iter().any(|line| line.declaration.name == to) {
-        return Err(format!("第 {} 行：名称“{to}”重复", target.number));
+        return Err(msg::line(target.number, msg::duplicate_name(to)));
     }
     let mut result = String::with_capacity(source.len());
     let mut start = 0;
@@ -282,7 +283,7 @@ mod tests {
             "X=other(A,A,B)",
         ] {
             let error = parse(&format!("A=(1,1)\n# 注释\nB=(0,0)\n{line}")).unwrap_err();
-            assert!(error.contains("第 4 行"), "{error}");
+            assert!(error.contains("Line 4:"), "{error}");
         }
     }
 
@@ -304,13 +305,13 @@ mod tests {
         let input = "s=segment(A,M)\nA=(0,0)\nM=midpoint(A,N)\n# comment\nN=midpoint(M,A)";
         let error = parse(input).unwrap_err();
         assert!(
-            error.contains("第 5 行") && error.contains("M -> N -> M"),
+            error.contains("Line 5:") && error.contains("M -> N -> M"),
             "{error}"
         );
         assert!(parse("A=midpoint(A,A)").unwrap_err().contains("A -> A"));
         assert!(parse("A=(0,0)\ns=segment(A,A)\nM=midpoint(A,s)")
             .unwrap_err()
-            .contains("第 3 行"));
+            .contains("Line 3:"));
     }
 
     #[test]

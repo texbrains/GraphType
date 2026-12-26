@@ -1,5 +1,5 @@
 //! Thin JSON boundary for the Qt child process and MCP, with no file access.
-use graphtype::{render, Edit, Editor, Scene};
+use graphtype::{messages as msg, render, Edit, Editor, Scene};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -11,7 +11,7 @@ struct Batch {
 }
 
 fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
-    serde_json::from_value(value).map_err(|e| format!("无法读取图稿或命令：{e}"))
+    serde_json::from_value(value).map_err(msg::decode)
 }
 
 fn view(scene: &Scene) -> Result<Value, String> {
@@ -38,7 +38,10 @@ pub struct Session(Editor);
 impl Session {
     pub fn request(&mut self, mut request: Value) -> Result<Value, String> {
         let editor = &mut self.0;
-        let op = request["op"].as_str().ok_or("缺少操作名")?.to_owned();
+        let op = request["op"]
+            .as_str()
+            .ok_or_else(msg::missing_op)?
+            .to_owned();
         let mut result = match op.as_str() {
             "inspect" => view(editor.current())?,
             "open" | "new" => {
@@ -62,7 +65,7 @@ impl Session {
             "batch" => {
                 let batch: Batch = decode(request)?;
                 if batch.revision != editor.revision() {
-                    return Err("图稿已改变，请重新读取后再编辑".into());
+                    return Err(msg::stale().into());
                 }
                 editor.edit(batch.edits, batch.preview, |draft, _| view(draft))?
             }

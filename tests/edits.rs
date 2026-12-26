@@ -99,9 +99,9 @@ fn failed_batch_and_failed_presentation_leave_the_redo_branch_intact() {
     let result = editor.edit(vec![apply("X=(2,3)")], false, |draft, original| {
         assert_eq!(draft.shape("X"), Some(Shape::Point((2.0, 3.0))));
         assert!(original.declarations().is_empty());
-        Err::<(), _>("无法显示".to_string())
+        Err::<(), _>("Cannot display the drawing.".to_string())
     });
-    assert_eq!(result.unwrap_err(), "无法显示");
+    assert_eq!(result.unwrap_err(), "Cannot display the drawing.");
     assert_eq!(editor.revision(), revision);
     assert!(editor.current().declarations().is_empty());
     assert!(!editor.can_undo());

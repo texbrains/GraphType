@@ -1,7 +1,11 @@
 cmake_minimum_required(VERSION 3.24)
 project(GraphType LANGUAGES CXX)
 
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets Svg)
+find_package(Qt6 6.12...<6.13 REQUIRED COMPONENTS Widgets Svg LinguistTools)
+message(STATUS "GraphType desktop Qt ${Qt6_VERSION}")
+if(DEFINED GRAPHTYPE_CI_QT AND NOT Qt6_VERSION VERSION_EQUAL GRAPHTYPE_CI_QT)
+    message(FATAL_ERROR "CI requires Qt ${GRAPHTYPE_CI_QT}, found ${Qt6_VERSION}")
+endif()
 find_program(CARGO cargo REQUIRED)
 include(CTest)
 set(CMAKE_AUTOMOC ON)
@@ -18,11 +22,20 @@ add_custom_target(GraphTypeEngine
 )
 
 add_library(GraphTypeUi STATIC
-    ui/layout.cpp ui/files.cpp ui/theme.h
+    ui/layout.cpp ui/files.cpp ui/theme.h ui/translations.h
     ui/canvas.cpp ui/canvas.h
     ui/session.cpp ui/session.h
     ui/studio.cpp ui/studio.h
 )
+qt_add_lrelease(GraphTypeUi
+    TS_FILES ui/i18n/graphtype_zh_CN.ts
+    QM_FILES_OUTPUT_VARIABLE catalogs)
+qt_add_resources(GraphTypeUi "graphtype_languages"
+    PREFIX "/i18n" BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${catalogs})
+
+qt_add_resources(GraphTypeUi "graphtype_brand"
+    PREFIX "/" BASE "ui" FILES ui/wordmark.svg ui/down.svg)
+
 target_compile_features(GraphTypeUi PUBLIC cxx_std_23)
 target_link_libraries(GraphTypeUi PUBLIC Qt6::Widgets Qt6::Svg)
 if(MSVC)
@@ -39,11 +52,12 @@ if(BUILD_TESTING)
     add_executable(GraphTypeSmoke ui/smoke.cpp)
     target_link_libraries(GraphTypeSmoke PRIVATE GraphTypeUi)
     add_dependencies(GraphTypeSmoke GraphTypeEngine)
-    add_test(NAME desktop COMMAND GraphTypeSmoke)
+    add_test(NAME desktop COMMAND GraphTypeSmoke --language en)
+    add_test(NAME desktop_zh COMMAND GraphTypeSmoke --language zh_CN)
     if(WIN32)
-        set_tests_properties(desktop PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(desktop desktop_zh PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
     elseif(NOT APPLE)
-        set_tests_properties(desktop PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+        set_tests_properties(desktop desktop_zh PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     endif()
 endif()

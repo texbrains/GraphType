@@ -1,6 +1,7 @@
 mod mcp;
 mod session;
 
+use graphtype::messages as msg;
 use serde_json::{json, Value};
 use session::Session;
 use std::io::{self, BufRead, Write};
@@ -14,6 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::process::exit(2);
         }
     };
+    msg::init_from_env();
     let mut session = Session::default();
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {
@@ -26,9 +28,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .unwrap_or_else(|error| json!({"ok":false,"error":error})),
             ),
             Err(_) if protocol => Some(
-                json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error"}}),
+                json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":msg::parse_error()}}),
             ),
-            Err(error) => Some(json!({"ok":false,"error":error.to_string()})),
+            Err(error) => Some(json!({"ok":false,"error":msg::decode(error)})),
         };
         if let Some(value) = response {
             serde_json::to_writer(&mut out, &value)?;

@@ -81,13 +81,13 @@ void Canvas::setTool(Tool next) {
 
 QString Canvas::instruction() const {
     switch (tool) {
-    case Tool::Select: return "拖动自由点可调整构造。选择「点」在画布上创建自由点。";
-    case Tool::Point: return "单击画布放置自由点。按 Esc 返回选择工具。";
+    case Tool::Select: return tr("Drag a free point to adjust the drawing. Choose Point to add one.");
+    case Tool::Point: return tr("Click to place a point. Press Esc to return to Select.");
     case Tool::Segment:
     case Tool::Midpoint:
-        return first.isEmpty() ? "选择第一个点。" : "选择第二个点。按 Esc 取消。";
+        return first.isEmpty() ? tr("Select the first point.") : tr("Select the second point. Press Esc to cancel.");
     case Tool::Circle:
-        return first.isEmpty() ? "选择圆心。" : "选择圆上的点。按 Esc 取消。";
+        return first.isEmpty() ? tr("Select the center.") : tr("Select a point on the circle. Press Esc to cancel.");
     }
     Q_UNREACHABLE();
 }
