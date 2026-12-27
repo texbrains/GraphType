@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="../../ui/wordmark.svg" width="300" alt="GraphType">
+<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
 
-**과학·공학용 벡터 드로잉**
+**과학·공학용 벡터 드로잉** &ensp;·&ensp; <sub><a href="https://texbrains.com/">TeXBrains</a> 개발</sub>
 
 <h3>점 하나를 움직이면 연결된 도형이 함께 바뀝니다.</h3>
 
 <a href="#build">빌드</a>&emsp;·&emsp;<a href="../../examples/">예제</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">설계 문서(중국어)</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
-[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-14766d)](../../LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
 [![Qt 6.12 LTS](https://img.shields.io/badge/Qt-6.12_LTS-218760)](../../CMakeLists.txt)
 [![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-334d67)](../development.md)
 
@@ -38,7 +38,7 @@
 </tr>
 </table>
 
-아래 선언을 소스 창에 붙여 넣고 **Apply changes**를 선택하세요. **Objects**에서 안쪽 원을 선택하면 색을 바꿀 수 있습니다.
+오른쪽 패널에서 **Source** 탭을 열고 아래 선언을 붙여 넣은 뒤 **Apply changes**를 선택하세요. 안쪽 원의 테두리를 클릭하면 색을 바꿀 수 있습니다. **Locate source**를 선택하면 해당 선언으로 이동합니다.
 
 ```text
 A = (0, 0)
@@ -51,15 +51,15 @@ N = midpoint(M, B)
 inner = circle(N, B)
 ```
 
-그림을 다시 편집할 수 있도록 JSON으로 저장하거나 SVG로 내보낼 수 있습니다. MCP 서버는 별도의 세션에서 실행됩니다.
+**File → Save**를 선택하면 나중에 다시 편집할 수 있도록 그림을 JSON으로 저장합니다. SVG로 내보낼 수도 있습니다. MCP 서버는 별도의 세션에서 실행됩니다.
 
 <a id="build"></a>
 
 ## 소스에서 빌드하기
 
-GraphType은 개발 초기 단계입니다. 데스크톱 버전은 영어와 중국어 간체를 지원합니다. 도구 모음에서 언어를 선택한 뒤 편집기를 다시 시작하세요.
+GraphType은 개발 초기 단계입니다. 데스크톱 버전은 영어와 중국어 간체를 지원합니다. 지구본 아이콘을 클릭해 언어를 선택한 뒤 편집기를 다시 시작하세요.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

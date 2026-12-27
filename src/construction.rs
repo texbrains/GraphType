@@ -77,7 +77,7 @@ impl Construction {
             results: vec![ResultShape::default(); decls.len()],
         };
         for &index in &result.plan.order {
-            let Declaration { name, kind } = &decls[index];
+            let Declaration { name, kind, .. } = &decls[index];
             let cached = previous.and_then(|s| {
                 let old = s.geometry.index(name)?;
                 (s.decls[old].kind == *kind

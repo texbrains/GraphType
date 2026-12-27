@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="../../ui/wordmark.svg" width="300" alt="GraphType">
+<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
 
-**Vetenskaplig vektorgrafik**
+**Vetenskaplig vektorgrafik** &ensp;·&ensp; <sub>av <a href="https://texbrains.com/">TeXBrains</a></sub>
 
 <h3>Flytta en punkt. Hela konstruktionen följer med.</h3>
 
 <a href="#build">Bygg</a>&emsp;·&emsp;<a href="../../examples/">Exempel</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">Designanteckningar (på kinesiska)</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
-[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-14766d)](../../LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
 [![Qt 6.12 LTS](https://img.shields.io/badge/Qt-6.12_LTS-218760)](../../CMakeLists.txt)
 [![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-334d67)](../development.md)
 
@@ -38,7 +38,7 @@ Lägg till den inre cirkeln. Dra i B eller ändra punktens koordinater. Båda ci
 </tr>
 </table>
 
-Klistra in deklarationerna i källkodsfönstret och välj **Apply changes**. Välj den inre cirkeln i **Objects** för att ändra färg.
+Öppna fliken **Source** i panelen till höger, klistra in deklarationerna nedan och välj **Apply changes**. Klicka på den inre cirkelns kontur för att ändra färg. Med **Locate source** går du till cirkelns deklaration.
 
 ```text
 A = (0, 0)
@@ -51,15 +51,15 @@ N = midpoint(M, B)
 inner = circle(N, B)
 ```
 
-Spara ritningarna som JSON för att kunna redigera dem senare eller exportera dem som SVG. MCP-servern körs i en egen session.
+Välj **File → Save** för att spara ritningen som en redigerbar JSON-fil. Du kan också exportera den som SVG. MCP-servern körs i en egen session.
 
 <a id="build"></a>
 
 ## Bygg från källkoden
 
-GraphType är i ett tidigt utvecklingsskede. Skrivbordsappen finns på engelska och förenklad kinesiska. Välj språk i verktygsfältet och starta om redigeraren.
+GraphType är i ett tidigt utvecklingsskede. Skrivbordsappen finns på engelska och förenklad kinesiska. Klicka på jordglobsikonen, välj språk och starta om redigeraren.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

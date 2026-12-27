@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="../../ui/wordmark.svg" width="300" alt="GraphType">
+<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
 
-**Desenho vetorial científico**
+**Desenho vetorial científico** &ensp;·&ensp; <sub>por <a href="https://texbrains.com/">TeXBrains</a></sub>
 
 <h3>Mova um ponto. Toda a construção se ajusta.</h3>
 
 <a href="#build">Compilação</a>&emsp;·&emsp;<a href="../../examples/">Exemplos</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">Notas de projeto (em chinês)</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
-[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-14766d)](../../LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
 [![Qt 6.12 LTS](https://img.shields.io/badge/Qt-6.12_LTS-218760)](../../CMakeLists.txt)
 [![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-334d67)](../development.md)
 
@@ -38,7 +38,7 @@ Adicione a circunferência interna. Arraste B ou altere suas coordenadas. As dua
 </tr>
 </table>
 
-Cole as declarações abaixo no painel de código e selecione **Apply changes**. Para alterar a cor da circunferência interna, selecione-a em **Objects**.
+Abra a aba **Source** no painel à direita, cole as declarações abaixo e selecione **Apply changes**. Clique na circunferência interna para mudar a cor. Selecione **Locate source** para ir à declaração correspondente.
 
 ```text
 A = (0, 0)
@@ -51,15 +51,15 @@ N = midpoint(M, B)
 inner = circle(N, B)
 ```
 
-Salve os desenhos em JSON para continuar editando ou exporte-os em SVG. O servidor MCP é executado em uma sessão própria.
+Use **File → Save** para salvar o desenho em JSON e continuar editando depois. Você também pode exportá-lo em SVG. O servidor MCP é executado em uma sessão própria.
 
 <a id="build"></a>
 
 ## Compilar a partir do código-fonte
 
-O GraphType está em fase inicial de desenvolvimento. A interface do aplicativo está disponível em inglês e chinês simplificado. Escolha o idioma na barra de ferramentas e reinicie o editor.
+O GraphType está em fase inicial de desenvolvimento. A interface do aplicativo está disponível em inglês e chinês simplificado. Clique no ícone do globo, escolha o idioma e reinicie o editor.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

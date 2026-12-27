@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="../../ui/wordmark.svg" width="300" alt="GraphType">
+<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
 
-**Dessin vectoriel scientifique**
+**Dessin vectoriel scientifique** &ensp;·&ensp; <sub>par <a href="https://texbrains.com/">TeXBrains</a></sub>
 
 <h3>Déplacez un point. Toute la construction suit.</h3>
 
 <a href="#build">Compilation</a>&emsp;·&emsp;<a href="../../examples/">Exemples</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">Notes de conception (en chinois)</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
-[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-14766d)](../../LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
 [![Qt 6.12 LTS](https://img.shields.io/badge/Qt-6.12_LTS-218760)](../../CMakeLists.txt)
 [![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-334d67)](../development.md)
 
@@ -38,7 +38,7 @@ Ajoutez le cercle intérieur. Faites glisser B ou modifiez ses coordonnées. Les
 </tr>
 </table>
 
-Collez les déclarations ci-dessous dans le volet de code et choisissez **Apply changes**. Pour changer la couleur du cercle intérieur, sélectionnez-le dans **Objects**.
+Ouvrez l’onglet **Source** du volet de droite, collez les déclarations ci-dessous et cliquez sur **Apply changes**. Cliquez sur le contour du cercle intérieur pour changer sa couleur. **Locate source** vous amène à sa déclaration.
 
 ```text
 A = (0, 0)
@@ -51,15 +51,15 @@ N = midpoint(M, B)
 inner = circle(N, B)
 ```
 
-Enregistrez vos dessins au format JSON pour les modifier plus tard ou exportez-les en SVG. Le serveur MCP fonctionne dans sa propre session.
+Choisissez **File → Save** pour enregistrer le dessin au format JSON et pouvoir le modifier plus tard. Vous pouvez aussi l’exporter en SVG. Le serveur MCP fonctionne dans sa propre session.
 
 <a id="build"></a>
 
 ## Compiler à partir des sources
 
-GraphType en est au début de son développement. L’interface de bureau est disponible en anglais et en chinois simplifié. Choisissez la langue dans la barre d’outils, puis redémarrez l’éditeur.
+GraphType en est au début de son développement. L’interface de bureau est disponible en anglais et en chinois simplifié. Cliquez sur l’icône du globe, choisissez la langue, puis redémarrez l’éditeur.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

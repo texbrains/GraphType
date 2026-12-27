@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QJsonObject>
+#include <QList>
 #include <QPen>
 #include <QPixmap>
 #include <QPolygonF>
@@ -17,6 +18,8 @@ public:
     enum class Tool { Select, Point, Segment, Midpoint, Circle };
     explicit Canvas(QWidget *parent);
     void setTool(Tool next);
+    void setSelection(qint64 id, const QList<qint64> &inputs);
+    void setHover(qint64 id);
     QString instruction() const;
     QPointF toWidget(QPointF px) const;
     bool display(const QJsonObject &scene);
@@ -24,7 +27,9 @@ public:
 signals:
     void toolChanged();
     void add(const QString &prefix, const QString &expression);
-    void selected(const QString &name);
+    void selected(qint64 id);
+    void hoverChanged(qint64 id);
+    void contextRequested(qint64 id, QPoint globalPosition);
     void moved(const QString &name, double x, double y, bool preview);
 
 private:
@@ -32,12 +37,12 @@ private:
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
+    void leaveEvent(QEvent *) override;
+    void changeEvent(QEvent *) override;
+    void contextMenuEvent(QContextMenuEvent *) override;
 
     QRectF sheet() const;
-    QRect markerBounds() const;
-    QJsonObject hit(QPointF position) const;
     void sendMove(QPointF position, bool preview);
-    void construct(const QJsonObject &point);
 
     struct Ink {
         QPen pen;
@@ -49,9 +54,14 @@ private:
         double labelZoom = 0;
 
         bool readGeometry(const QJsonObject &body, int layer);
+        void draw(QPainter &painter) const;
+        double outlineDistance(QPointF p) const;
     };
 
+    enum class Highlight { Off, Selected, Input };
+
     struct Fragment {
+        qint64 id;
         int layer;
         qint64 order;
         QRectF bounds;
@@ -60,14 +70,24 @@ private:
         std::unique_ptr<Ink> ink;
 
         bool read(const QJsonObject &item);
-        void paint(QPainter &painter, const QRectF &paper);
+        void paint(QPainter &painter, const QRectF &paper, Highlight highlight, bool hovered);
     };
 
+    const Fragment *hit(QPointF position, Tool mode) const;
+    void construct(const Fragment &part);
+    Highlight highlight(const Fragment &part) const;
+    QRegion selectionBounds() const;
+
+    QBrush desk;
     qint64 serial = -1;
     std::unordered_map<qint64, Fragment> fragments;
     std::vector<Fragment *> paintOrder;
     Tool tool = Tool::Select;
-    QJsonObject first;
+    qint64 selectedId = 0;
+    qint64 hoverId = 0;
+    QList<qint64> inputIds;
+    qint64 firstId = 0;
+    QString firstName;
     QPointF center;
     double scale = 0;
     QJsonObject anchor;

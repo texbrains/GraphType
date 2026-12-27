@@ -1,5 +1,5 @@
 //! Editing transactions shared by the desktop and MCP. Only desktop views have frame serials.
-use graphtype::{messages as msg, DisplayList, Edit, Editor, Scene};
+use graphtype::{messages as msg, DisplayList, Edit, Editor, Scene, Shape};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -14,10 +14,36 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(msg::decode)
 }
 
-fn objects(scene: &Scene) -> Value {
+fn measure(shape: Option<Shape>) -> Value {
+    match shape {
+        Some(Shape::Point(point)) => json!(point),
+        Some(Shape::Circle(circle)) => circle.radius.into(),
+        Some(Shape::Segment([a, b])) => (b.0 - a.0).hypot(b.1 - a.1).into(),
+        Some(Shape::Triangle([a, b, c])) => {
+            let cross = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
+            (cross.abs() / 2.0).into()
+        }
+        None => Value::Null,
+    }
+}
+
+fn objects(scene: &Scene, desktop: bool) -> Value {
+    let items = &scene.document().objects;
     let rows = scene.declarations().iter().map(|d| {
-        let item = &scene.document().objects[&d.name];
-        json!({"id":item.id,"name":d.name,"kind":d.kind.appearance().0,"color":item.color})
+        let item = &items[&d.name];
+        let mut row =
+            json!({"id":item.id,"name":d.name,"kind":d.kind.appearance().0,"color":item.color});
+        if desktop {
+            row["line"] = d.line.into();
+            row["inputs"] = d
+                .kind
+                .references()
+                .iter()
+                .map(|name| items[name].id)
+                .collect();
+            row["measure"] = measure(scene.shape(&d.name));
+        }
+        row
     });
     Value::Array(rows.collect())
 }
@@ -50,7 +76,8 @@ fn changes(scene: &Scene, before: &Scene) -> Value {
     let doc = scene.document();
     let old = before.document();
     let mut delta = json!({});
-    if doc.source != old.source {
+    let source_changed = doc.source != old.source;
+    if source_changed {
         delta["textEdit"] = text_edit(&old.source, &doc.source);
     }
     if doc.frame != old.frame {
@@ -60,10 +87,25 @@ fn changes(scene: &Scene, before: &Scene) -> Value {
         || scene
             .declarations()
             .iter()
-            .map(|d| &d.name)
-            .ne(before.declarations().iter().map(|d| &d.name))
+            .zip(before.declarations())
+            .any(|(a, b)| {
+                a.name != b.name || a.line != b.line || a.kind.references() != b.kind.references()
+            })
     {
-        delta["objects"] = objects(scene);
+        delta["objects"] = objects(scene, true);
+    } else if source_changed {
+        // Compare committed world geometry, even if the last preview already
+        // drew the final positions. A moving object can retain its measurement.
+        for d in scene.declarations() {
+            let now = scene.shape(&d.name);
+            let was = before.shape(&d.name);
+            if now != was {
+                let value = measure(now);
+                if value != measure(was) {
+                    delta["measurements"][doc.objects[&d.name].id.to_string()] = value;
+                }
+            }
+        }
     }
     delta
 }
@@ -126,7 +168,7 @@ impl Session {
             marks.sort_unstable_by_key(|n| n.order);
             let points: Vec<_> = marks.iter().filter_map(|n| n.point()).collect();
             Ok(
-                json!({"source":scene.document().source,"objects":objects(scene),"points":points,
+                json!({"source":scene.document().source,"objects":objects(scene,false),"points":points,
                       "warnings":list.warnings,"center":list.frame.center,"scale":list.frame.scale}),
             )
         };
@@ -198,7 +240,7 @@ impl Session {
         };
         if reset {
             result["document"] = json!(editor.current().document());
-            result["objects"] = objects(editor.current());
+            result["objects"] = objects(editor.current(), true);
         }
         if !preview {
             result["warnings"] = json!(next.warnings);

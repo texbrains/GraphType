@@ -1,16 +1,12 @@
 #include "studio.h"
 #include "canvas.h"
+#include "inspector.h"
 
-#include <QColorDialog>
 #include <QFileInfo>
-#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
-#include <QPainter>
 #include <QPlainTextEdit>
-#include <QPushButton>
 #include <QSignalBlocker>
-#include <QTreeWidget>
 
 bool Studio::pending() const {
     return source->toPlainText() != document["source"].toString();
@@ -48,18 +44,16 @@ void Studio::dispatch() {
     if (active || (dragging && moves.empty()))
         return;
     if (idle()) {
-        source->setReadOnly(false);
+        panel->setBusy(false);
+        updateCommands();
         canvas->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-        applyButton->setEnabled(pending());
-        restore->setEnabled(applyButton->isEnabled());
         return;
     }
 
     active = true;
     if (!source->isReadOnly()) {
-        source->setReadOnly(true);
-        applyButton->setEnabled(false);
-        restore->setEnabled(false);
+        panel->setBusy(true);
+        updateCommands();
     }
     auto finish = [this] {
         active = false;
@@ -112,7 +106,7 @@ void Studio::edit(const QJsonObject &command, Completion done) {
                            .arg(x, 0, 'f', 3).arg(y, 0, 'f', 3));
             emit previewApplied(x, y);
         } else {
-            updateDocument(reply);
+            updateDocument(reply, command["op"] == "open" || command["op"] == "new");
             updateControls();
         }
         // QWidget::update schedules painting. Start the next request now,
@@ -121,7 +115,7 @@ void Studio::edit(const QJsonObject &command, Completion done) {
     });
 }
 
-void Studio::updateDocument(const QJsonObject &reply) {
+void Studio::updateDocument(const QJsonObject &reply, bool newDocument) {
     canUndo = reply["canUndo"].toBool();
     canRedo = reply["canRedo"].toBool();
     diagnostics = reply["warnings"].toArray();
@@ -142,16 +136,13 @@ void Studio::updateDocument(const QJsonObject &reply) {
         if (reply.contains("objects")) {
             QJsonObject items;
             for (const auto row : reply["objects"].toArray()) {
-                auto item = row.toObject();
-                const auto name = item.take("name").toString();
-                item.remove("kind");
-                items.insert(name, item);
+                const auto item = row.toObject();
+                items.insert(item["name"].toString(),
+                             QJsonObject{{"id", item["id"]}, {"color", item["color"]}});
             }
             document["objects"] = items;
         }
     }
-    if (reply.contains("objects"))
-        listObjects(reply["objects"].toArray());
     if ((reset || reply.contains("textEdit")) && pending()) {
         const QSignalBlocker block(source);
         if (reset) {
@@ -164,10 +155,18 @@ void Studio::updateDocument(const QJsonObject &reply) {
             cursor.insertText(patch[2].toString());
         }
     }
+    if (reset || reply.contains("textEdit"))
+        source->document()->clearUndoRedoStacks();
+    panel->updateScene(reply, newDocument);
+    if (newDocument) {
+        commands.select->setChecked(true);
+        canvas->setTool(Canvas::Tool::Select);
+        canvas->setFocus();
+    }
 }
 
 void Studio::showNotice(const QString &message, bool problem) {
-    const auto style = problem ? "color: #a1441b" : "color: #53677b";
+    const auto style = problem ? "color: #a3381d" : "color: #585f70";
     if (notice->styleSheet() != style)
         notice->setStyleSheet(style);
     notice->setText(message);
@@ -178,17 +177,16 @@ void Studio::updateControls() {
     auto filename = path.isEmpty() ? tr("Untitled") : QFileInfo(path).fileName();
     setWindowTitle(filename + "[*]   —   GraphType");
     setWindowModified(draft || document != saved);
+    title->setToolTip(filename);
+    title->setText(title->fontMetrics().elidedText(filename, Qt::ElideMiddle, 210)
+                   + (isWindowModified() ? "  •" : ""));
 
     canvas->setEnabled(!draft);
-    fit->setEnabled(!draft && document.contains("frame"));
-    restore->setEnabled(draft && !active);
-    applyButton->setEnabled(draft && !active);
-    exportButton->setEnabled(!draft);
-    undo->setEnabled(!draft && canUndo);
-    redo->setEnabled(!draft && canRedo);
-    color->setEnabled(!draft && objects->currentItem());
-    rename->setEnabled(color->isEnabled());
-    const auto count = objects->topLevelItemCount();
+    panel->setDraft(draft);
+    if (draft)
+        panel->show();
+    updateCommands();
+    const auto count = int(document["objects"].toObject().size());
     summary->setText(count == 1 ? tr("1 object") : tr("%n objects", nullptr, count));
     if (draft) {
         showNotice(tr("Apply your source changes to update the canvas."), true);
@@ -217,74 +215,31 @@ void Studio::addObject(const QString &prefix, const QString &expression) {
     const auto name = next(i);
     submit({{"op", "append"}, {"source", name + " = " + expression}}, [this, name](bool ok) {
         if (ok)
-            objects->setCurrentItem(objects->findItems(name, Qt::MatchExactly).first());
+            panel->select(document["objects"].toObject().value(name).toObject().value("id").toInteger());
     });
 }
 
-void Studio::listObjects(const QJsonArray &rows) {
-    const QSignalBlocker block(objects);
-    auto *current = objects->currentItem();
-    auto id = current ? current->data(0, Qt::UserRole) : QVariant();
-    objects->clear();
-    const QHash<QString, QString> labels{
-        {"point", tr("Free point")}, {"triangle", tr("Triangle")}, {"midpoint", tr("Midpoint")},
-        {"circle", tr("Circle")}, {"segment", tr("Segment")}, {"incircle", tr("Incircle")},
-        {"circumcircle", tr("Circumcircle")}
-    };
-    for (auto entry : rows) {
-        const auto object = entry.toObject();
-        auto kind = object["kind"].toString();
-        auto *item = new QTreeWidgetItem(objects, {object["name"].toString(), labels.value(kind, kind)});
-        item->setData(0, Qt::UserRole, object["id"].toVariant());
-        QColor value(object["color"].toString());
-        item->setData(0, Qt::UserRole + 1, value);
-        item->setForeground(1, QColor("#62748b"));
-        QPixmap icon(32, 32);
-        icon.fill(Qt::transparent);
-        QPainter brush(&icon);
-        brush.setRenderHint(QPainter::Antialiasing);
-        brush.setPen(Qt::NoPen);
-        brush.setBrush(value);
-        brush.drawEllipse(QRect(4, 4, 24, 24));
-        brush.end();
-        item->setIcon(0, QIcon(icon));
-        if (item->data(0, Qt::UserRole) == id)
-            objects->setCurrentItem(item);
-    }
-    if (!objects->currentItem())
-        objects->setCurrentItem(objects->topLevelItem(0));
-}
-
-void Studio::renameObject() {
-    const auto name = objects->currentItem()->text(0);
-    bool ok;
-    const auto replacement = QInputDialog::getText(this, tr("Rename object"),
-                                                    tr("New name for this object and all references"),
-                                                    QLineEdit::Normal, name, &ok);
-    if (ok && replacement != name)
-        submit({{"op", "rename"}, {"name", name}, {"to", replacement}});
-}
-
-void Studio::chooseColor() {
-    auto *item = objects->currentItem();
-    const auto original = item->data(0, Qt::UserRole + 1).value<QColor>();
-    const auto name = item->text(0);
-    const auto shade = QColorDialog::getColor(original, this, tr("Object color"));
-    if (shade.isValid() && shade != original)
-        submit({{"op", "style"}, {"name", name}, {"color", shade.name()}});
-}
-
-// With a draft, Ctrl+Z belongs to the text editor. Otherwise it changes the whole figure.
+// QPlainTextEdit accepts these keys before Qt dispatches window shortcuts.
 bool Studio::eventFilter(QObject *watched, QEvent *event) {
-    if (watched == source && event->type() == QEvent::KeyPress) {
-        auto *key = static_cast<QKeyEvent *>(event);
-        if (key->modifiers().testFlag(Qt::ControlModifier) &&
-            (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)) {
-            applyButton->click();
+    if (watched == source && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        // A text undo can exactly restore the applied source. Keep its redo local
+        // until another edit is committed, even though the draft flag has cleared.
+        if (key->matches(QKeySequence::Redo) && source->document()->isRedoAvailable()) {
+            if (event->type() == QEvent::ShortcutOverride) {
+                event->accept();
+                return true;
+            }
+            return false;
+        }
+        if (event->type() != QEvent::KeyPress)
+            return false;
+        if (commands.apply->shortcuts().contains(QKeySequence(key->keyCombination()))) {
+            commands.apply->trigger();
             return true;
         }
-        if (!pending() && (key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo))) {
-            (key->matches(QKeySequence::Undo) ? undo : redo)->click();
+        if (!panel->hasDraft() && (key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo))) {
+            (key->matches(QKeySequence::Undo) ? commands.undo : commands.redo)->trigger();
             return true;
         }
     }

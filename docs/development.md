@@ -4,7 +4,7 @@ The editor uses C++23 and Qt Widgets. Rust owns the document, construction depen
 
 ## Desktop
 
-Install stable Rust with Cargo, Git, CMake 3.24 or later, a C++23 compiler and a [Qt 6.12 LTS](https://www.qt.io/blog/qt-6.12-released) desktop kit with Widgets, Svg and LinguistTools. Use a compiler matching the Qt binaries. On Windows, use an x64 MSVC developer shell with the MSVC kit. On macOS, install Xcode and its command line tools. On Linux, install the development libraries required by the Qt desktop kit.
+Install stable Rust with Cargo, Git, CMake 3.24 or later, a C++23 compiler and a [Qt 6.12 LTS](https://www.qt.io/blog/qt-6.12-released) desktop kit with Widgets, Svg and LinguistTools. The default test build also uses Qt Test for keyboard input. Use a compiler matching the Qt binaries. On Windows, use an x64 MSVC developer shell with the MSVC kit. On macOS, install Xcode and its command line tools. On Linux, install the development libraries required by the Qt desktop kit.
 
 Local builds accept 6.12.x. [CI](../.github/workflows/check.yml) installs Qt 6.12.1 and checks the detected version on Windows, macOS and Linux. A normal build compiles the Simplified Chinese translation using Qt Linguist. Run from the repository root.
 
@@ -20,9 +20,13 @@ Run `GraphTypeStudio` from `build/rust/release/`. On Windows the filename ends i
 
 ### Try the editor
 
-Paste [circles.txt](../examples/circles.txt) or [triangle.txt](../examples/triangle.txt) into **Drawing source** and choose **Apply changes**. Drag a free point to update its dependents. One undo reverts the drag. Choose **Fit to canvas** to recalculate the view after moving or adding points. Save as JSON to retain object IDs, colors, source and framing. SVG preserves the appearance for publication.
+Open the **Source** tab, paste [circles.txt](../examples/circles.txt) or [triangle.txt](../examples/triangle.txt) and choose **Apply changes**. Drag a free point to update its dependents. One undo reverts the drag. Choose **Fit to canvas** to recalculate the view after moving or adding points. Use **File → Save** to retain object IDs, colors, source and framing in JSON. SVG preserves the appearance for publication.
 
-Each line defines a point, midpoint, segment, circle, triangle, incircle or circumcircle. You can reference a point before its declaration. Use **Rename** to preserve identity and update references. A new name typed into the source creates a new object. If the source is invalid, the last valid picture stays visible and the draft remains editable.
+Select a point or outline, or pick a row in **Objects**. Follow the input buttons to the points that define the object. The panel shows the last committed measurement in drawing units. **Locate source** moves the cursor to the declaration. Clicking a declaration selects its object. Drafts pause this link until you apply or revert them.
+
+Hover over a shape, object row or input to preview it and read its measurement. Right-click an object to rename it, change its color or jump to its declaration. Right-click empty canvas space for tools and view options. **File → Keyboard shortcuts** lists the platform bindings. With the canvas focused, press **V**, **P**, **L**, **M** or **C** for a tool, **Esc** to return to Select and **F** to fit the drawing. **F2** renames the selection and **F4** opens its source.
+
+Each line defines a point, midpoint, segment, circle, triangle, incircle or circumcircle. You can reference a point before its declaration. Use **Rename object** to preserve identity and update references. A new name typed into the source creates a new object. If the source is invalid, the last valid picture stays visible and the draft remains editable.
 
 The [design book](README.md) describes future plotting, data analysis, simulation and publishing work. The current editor implements the geometry subset above.
 
@@ -69,7 +73,7 @@ Set the client's command to the absolute path of the built `graphtype` executabl
 
 ## Languages
 
-English is the source language and the initial default. The toolbar saves a preference for the next launch. Use `--language en` or `--language zh_CN` for one desktop session. Set `GRAPHTYPE_LANGUAGE=zh_CN` for a standalone engine or MCP process. Language selection affects messages and tool descriptions. Source tokens, JSON fields, tool names and the drawing stay unchanged.
+English is the source language and the initial default. The globe menu saves a preference for the next launch. Use `--language en` or `--language zh_CN` for one desktop session. Set `GRAPHTYPE_LANGUAGE=zh_CN` for a standalone engine or MCP process. Language selection affects messages and tool descriptions. Source tokens, JSON fields, tool names and the drawing stay unchanged.
 
 Use `tr()` for Qt text. To refresh the Simplified Chinese catalog, run the Qt kit's translation tool from the repository root, edit the resulting file with Qt Linguist and rebuild.
 

@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="../../ui/wordmark.svg" width="300" alt="GraphType">
+<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
 
-**科学技術向けベクター作図**
+**科学技術向けベクター作図** &ensp;·&ensp; <sub><a href="https://texbrains.com/">TeXBrains</a> が開発</sub>
 
 <h3>点を動かすと、図形全体が連動します。</h3>
 
 <a href="#build">ビルド</a>&emsp;·&emsp;<a href="../../examples/">作図例</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">設計ノート（中国語）</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
-[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-14766d)](../../LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
 [![Qt 6.12 LTS](https://img.shields.io/badge/Qt-6.12_LTS-218760)](../../CMakeLists.txt)
 [![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-334d67)](../development.md)
 
@@ -38,7 +38,7 @@
 </tr>
 </table>
 
-以下の宣言をソース欄に貼り付けて **Apply changes** を選びます。**Objects** で内側の円を選ぶと色を変更できます。
+右側のパネルで **Source** タブを開き、以下の宣言を貼り付けて **Apply changes** を選びます。内側の円の輪郭をクリックすると色を変更できます。**Locate source** で該当する宣言に移動できます。
 
 ```text
 A = (0, 0)
@@ -51,15 +51,15 @@ N = midpoint(M, B)
 inner = circle(N, B)
 ```
 
-再編集できる図を JSON で保存したり、SVG で書き出したりできます。MCP サーバーは独立したセッションで動作します。
+**File → Save** で図を再編集できる JSON 形式で保存できます。SVG への書き出しにも対応しています。MCP サーバーは独立したセッションで動作します。
 
 <a id="build"></a>
 
 ## ソースからビルド
 
-GraphType は開発初期の段階です。デスクトップ版の表示言語は英語と簡体字中国語です。ツールバーで言語を選び、エディターを再起動してください。
+GraphType は開発初期の段階です。デスクトップ版の表示言語は英語と簡体字中国語です。地球儀のアイコンをクリックして言語を選び、エディターを再起動してください。
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

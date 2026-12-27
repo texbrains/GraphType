@@ -57,7 +57,7 @@ void Studio::newDrawing() {
         if (ok) {
             path.clear();
             saved = document;
-            selectTool->click();
+            updateControls();
         }
     });
 }

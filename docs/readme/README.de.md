@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="../../ui/wordmark.svg" width="300" alt="GraphType">
+<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
 
-**Wissenschaftliche Vektorgrafik**
+**Wissenschaftliche Vektorgrafik** &ensp;·&ensp; <sub>von <a href="https://texbrains.com/">TeXBrains</a></sub>
 
 <h3>Verschiebe einen Punkt. Die gesamte Konstruktion passt sich an.</h3>
 
 <a href="#build">Kompilieren</a>&emsp;·&emsp;<a href="../../examples/">Beispiele</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">Entwurfsnotizen (Chinesisch)</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
-[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-14766d)](../../LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
 [![Qt 6.12 LTS](https://img.shields.io/badge/Qt-6.12_LTS-218760)](../../CMakeLists.txt)
 [![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-334d67)](../development.md)
 
@@ -38,7 +38,7 @@ Ergänze den inneren Kreis und ziehe B oder ändere seine Koordinaten. Beide Kre
 </tr>
 </table>
 
-Füge die folgenden Deklarationen in den Quelltextbereich ein und wähle **Apply changes**. Wähle den inneren Kreis unter **Objects**, um seine Farbe zu ändern.
+Öffne rechts den Tab **Source**, füge die folgenden Deklarationen ein und wähle **Apply changes**. Klicke auf die Linie des inneren Kreises, um seine Farbe zu ändern. Mit **Locate source** springst du zu seiner Deklaration.
 
 ```text
 A = (0, 0)
@@ -51,15 +51,15 @@ N = midpoint(M, B)
 inner = circle(N, B)
 ```
 
-Speichere bearbeitbare Zeichnungen als JSON oder exportiere sie als SVG. Der MCP-Server läuft in einer eigenen Sitzung.
+Mit **File → Save** speicherst du die Zeichnung als bearbeitbare JSON-Datei. Du kannst sie auch als SVG exportieren. Der MCP-Server läuft in einer eigenen Sitzung.
 
 <a id="build"></a>
 
 ## Aus dem Quellcode kompilieren
 
-GraphType befindet sich in einer frühen Entwicklungsphase. Die Desktop-Oberfläche ist auf Englisch und in vereinfachtem Chinesisch verfügbar. Wähle die Sprache in der Werkzeugleiste und starte den Editor neu.
+GraphType befindet sich in einer frühen Entwicklungsphase. Die Desktop-Oberfläche ist auf Englisch und in vereinfachtem Chinesisch verfügbar. Klicke auf das Globussymbol, wähle die Sprache und starte den Editor neu.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

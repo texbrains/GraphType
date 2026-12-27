@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="../../ui/wordmark.svg" width="300" alt="GraphType">
+<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
 
-**科研向量繪圖**
+**科研向量繪圖** &ensp;·&ensp; <sub><a href="https://texbrains.com/">TeXBrains</a> 出品</sub>
 
 <h3>移動一個點，整幅圖隨之更新。</h3>
 
 <a href="#build">建置</a>&emsp;·&emsp;<a href="../../examples/">範例</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">設計文件（中文）</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
-[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-14766d)](../../LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
 [![Qt 6.12 LTS](https://img.shields.io/badge/Qt-6.12_LTS-218760)](../../CMakeLists.txt)
 [![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-334d67)](../development.md)
 
@@ -38,7 +38,7 @@
 </tr>
 </table>
 
-將下列宣告貼到原始碼區，選取 **Apply changes**。在 **Objects** 選取小圓即可變更顏色。
+在右側面板開啟 **Source** 分頁，貼上下列宣告，再按 **Apply changes**。按一下小圓的圓周即可變更顏色，按 **Locate source** 可跳到對應的宣告。
 
 ```text
 A = (0, 0)
@@ -51,15 +51,15 @@ N = midpoint(M, B)
 inner = circle(N, B)
 ```
 
-將圖稿儲存為 JSON，方便日後編輯，也可以匯出為 SVG。MCP 伺服器在獨立的工作階段中執行。
+選取 **File → Save** 即可將圖稿儲存為可編輯的 JSON，也可以匯出 SVG。MCP 伺服器在獨立的工作階段中執行。
 
 <a id="build"></a>
 
 ## 從原始碼建置
 
-GraphType 仍在開發初期。桌面版介面支援英文與簡體中文。在工具列選擇語言後，請重新啟動編輯器。
+GraphType 仍在開發初期。桌面版介面支援英文與簡體中文。按一下地球圖示，選擇語言後重新啟動編輯器。
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

@@ -42,13 +42,13 @@ fn check_color(color: &str) -> Result<(), String> {
 impl Kind {
     pub fn appearance(&self) -> (&'static str, &'static str) {
         match self {
-            Self::Midpoint(_) => ("midpoint", "#8557b0"),
-            Self::Segment(_) => ("segment", "#526982"),
-            Self::Circle(_) => ("circle", "#16897e"),
-            Self::Point(..) => ("point", "#24384f"),
-            Self::Triangle(_) => ("triangle", "#263f5c"),
-            Self::Incircle(_) => ("incircle", "#dc6a39"),
-            Self::Circumcircle(_) => ("circumcircle", "#16897e"),
+            Self::Midpoint(_) => ("midpoint", "#8756c5"),
+            Self::Segment(_) => ("segment", "#59657d"),
+            Self::Circle(_) => ("circle", "#3565ed"),
+            Self::Point(..) => ("point", "#252d41"),
+            Self::Triangle(_) => ("triangle", "#252d41"),
+            Self::Incircle(_) => ("incircle", "#e36545"),
+            Self::Circumcircle(_) => ("circumcircle", "#3565ed"),
         }
     }
 }

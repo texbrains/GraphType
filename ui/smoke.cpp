@@ -4,12 +4,15 @@
 #include "theme.h"
 #include "translations.h"
 
+#include <QAbstractButton>
+#include <QAction>
 #include <QFile>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLocale>
 #include <QPaintEvent>
 #include <QPushButton>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 
@@ -91,7 +94,6 @@ void checkCanvasUpdates() {
     checkSnapshot();
 }
 
-
 bool fileAction(Studio &studio, void (Studio::*action)(const QString &, Studio::Completion),
                 const QString &path) {
     std::optional<bool> result;
@@ -100,6 +102,101 @@ bool fileAction(Studio &studio, void (Studio::*action)(const QString &, Studio::
     check(result.has_value(), "File operation did not complete");
     return *result;
 }
+
+void checkInspector(Studio &studio, const QJsonObject &scene, const QString &screenshot,
+                    const auto &place, const auto &click) {
+    auto *canvas = studio.findChild<Canvas *>();
+    auto *editor = studio.findChild<QPlainTextEdit *>();
+    auto *objects = studio.findChild<QTreeWidget *>();
+    auto *tabs = studio.findChild<QTabWidget *>();
+    const bool chinese = QLocale().language() == QLocale::Chinese;
+    const auto handles = points(scene);
+    const auto valid = editor->toPlainText();
+    auto page = [&](const QString &name) {
+        return QPointF(handles[name]["px"].toDouble(), handles[name]["py"].toDouble());
+    };
+    auto selected = [&] {
+        return objects->currentItem() ? objects->currentItem()->text(0) : QString();
+    };
+    auto *measure = studio.findChild<QLabel *>("measure");
+    tabs->setCurrentIndex(0);
+    place((page("R") + page("M")) / 2);
+    check(selected() == "s" && measure && measure->text() == "3.16228", "Segment selection or length failed");
+    click("locate");
+    check(tabs->currentIndex() == 1 && editor->textCursor().blockNumber() == 7, "Wrong segment declaration");
+    place((page("P") + page("R")) / 2);
+    check(selected() == "t", "Cannot select triangle edge");
+    place({40, 40});
+    check(selected().isEmpty() && editor->extraSelections().isEmpty(), "Empty space did not clear selection");
+    const auto inner = scene["objects"].toArray().at(6).toObject().value("id").toInteger();
+    QPointF rim;
+    for (const auto value : scene["upsert"].toArray()) {
+        const auto part = value.toObject();
+        if (part["id"].toInteger() == inner && part["layer"].toInt() == 0) {
+            const auto circle = part["body"].toObject()["circle"].toArray();
+            rim = {circle.at(0).toDouble() + circle.at(2).toDouble(), circle.at(1).toDouble()};
+        }
+    }
+    place(rim);
+    check(selected() == "inner" && editor->extraSelections().size() == 1
+              && editor->extraSelections().first().cursor.blockNumber() == 8
+              && editor->textCursor().blockNumber() == 7, "Circle selection must highlight without moving the cursor");
+    const auto position = editor->cursorRect().center();
+    mouse(editor->viewport(), QEvent::MouseButtonPress, position);
+    mouse(editor->viewport(), QEvent::MouseButtonRelease, position);
+    check(selected() == "s", "Clicking the existing cursor position must reselect its declaration");
+    place(rim);
+    click("locate");
+    if (chinese)
+        tabs->setCurrentIndex(0);
+    QApplication::processEvents();
+    const auto links = studio.findChildren<QPushButton *>("input");
+    for (auto *link : links) {
+        const auto center = link->mapTo(&studio, link->rect().center());
+        check(link->isEnabled() && studio.childAt(center) == link, "An input button is obscured");
+    }
+    if (!screenshot.isEmpty() && !screenshot.startsWith("--"))
+        check(studio.grab().save(screenshot), "Cannot save preview");
+
+    const auto initialColor = canvas->grab().toImage();
+    const auto swatches = studio.findChildren<QPushButton *>("swatch");
+    check(swatches.size() >= 4, "Missing preset colors");
+    swatches.at(3)->click();
+    check(!swatches.at(0)->isEnabled(), "A pending operation must lock property edits");
+    waitIdle(studio);
+    check(canvas->grab().toImage() != initialColor && selected() == "inner" && editor->toPlainText() == valid,
+          "Recoloring must preserve the declaration and selection");
+    QTemporaryDir output;
+    QFile svg(output.filePath("styled.svg"));
+    check(output.isValid() && fileAction(studio, &Studio::exportFile, svg.fileName()) && svg.open(QIODevice::ReadOnly),
+          "Cannot export the recolored circle");
+    const auto color = swatches.at(3)->property("shade").value<QColor>();
+    check(svg.readAll().contains("stroke=\"" + color.name().toLatin1() + "\""), "SVG lost the selected stroke");
+    click("undo");
+    check(canvas->grab().toImage() == initialColor, "Undo did not restore circle color");
+    for (int i = 0; i < links.size(); ++i) {
+        links.at(i)->click();
+        check(selected() == QString("PQR").mid(i, 1), "Cannot follow an input to its point");
+        place(rim);
+    }
+
+    tabs->setCurrentIndex(1);
+    click("sidebar");
+    check(!tabs->isVisible(), "Cannot hide the sidebar");
+    click("sidebar");
+    check(tabs->isVisible() && selected() == "inner", "Restoring the sidebar lost the selection");
+    auto changed = valid;
+    changed.replace("P = (0, 0)", "P = (-1, 0)").replace("R = (1, 3)", "R = (1, 4)");
+    editor->setPlainText(changed);
+    click("apply");
+    objects->setCurrentItem(objects->topLevelItem(1));
+    click("undo");
+    check(editor->toPlainText() == valid && selected() == "Q" && editor->extraSelections().size() == 1
+              && editor->extraSelections().first().cursor.blockNumber() == 2,
+          "Undo across declarations detached the highlight from its line");
+    place(page("P"));
+    check(selected() == "P", "Point must take priority over overlapping outlines");
+}
 }
 
 int main(int argc, char **argv) {
@@ -107,13 +204,16 @@ int main(int argc, char **argv) {
     configureApplication(app);
     Translations translations(app);
     Studio studio;
-    studio.setAttribute(Qt::WA_DontShowOnScreen);
+    // The offscreen platform needs a mapped virtual window to dispatch keyboard shortcuts.
+    studio.setAttribute(Qt::WA_DontShowOnScreen, app.platformName() != "offscreen");
     studio.show();
+    check(!studio.windowIcon().pixmap(32).isNull(), "Cannot display the application icon");
     auto *editor = studio.findChild<QPlainTextEdit *>();
     auto *canvas = studio.findChild<Canvas *>();
     auto *objects = studio.findChild<QTreeWidget *>();
+    auto *tabs = studio.findChild<QTabWidget *>();
     auto click = [&](const QString &id) {
-        auto *button = studio.findChild<QPushButton *>(id);
+        auto *button = studio.findChild<QAbstractButton *>(id);
         check(button && button->isEnabled(), "Button unavailable");
         button->click();
         waitIdle(studio);
@@ -124,8 +224,9 @@ int main(int argc, char **argv) {
         return 0;
     }
     const bool chinese = QLocale().language() == QLocale::Chinese;
-    auto *blank = studio.findChild<QPushButton *>("new");
-    check(blank && blank->text() == (chinese ? "新建" : "New"), "Incorrect button language");
+    auto *blank = studio.findChild<QAction *>("new");
+    check(blank && blank->isEnabled() && blank->text() == (chinese ? "新建" : "New"), "Incorrect menu language");
+    check(tabs && tabs->tabText(1) == (chinese ? "源码" : "Source"), "Incorrect source tab language");
     check(canvas->isEnabled() && editor->toPlainText().isEmpty(), "Expected a blank document");
     auto place = [&](QPointF page) {
         const auto position = canvas->toWidget(page);
@@ -148,12 +249,18 @@ int main(int argc, char **argv) {
     place(a);
     check(objects->topLevelItemCount() == 5 && editor->toPlainText().contains("circle(M, A)"),
           "Cannot construct a circle from a derived center");
+    const auto links = studio.findChildren<QPushButton *>("input");
+    check(links.size() == 3 && links[0]->text() == (chinese ? "圆心 M" : "Center M")
+              && links[1]->text() == (chinese ? "经过 A" : "Through A") && !links[2]->isVisible(),
+          "Circle properties must distinguish the center and the point on the circle");
     click("fit");
     for (int i = 0; i < 6; ++i)
         click("undo");
     check(!studio.isWindowModified() && editor->toPlainText().isEmpty(), "Undo to blank failed");
-    click("new");
+    blank->trigger();
+    waitIdle(studio);
 
+    tabs->setCurrentIndex(1);
     editor->setFocus();
     const QString valid = "# Median and circles\nP = (0, 0)\nQ = (4, 0)\nR = (1, 3)\nM = midpoint(P, Q)\n\n"
                           "t = triangle(P, Q, R)\ns = segment(R, M)\n"
@@ -163,10 +270,17 @@ int main(int argc, char **argv) {
     ctrlEnter(editor);
     waitIdle(studio);
     check(canvas->isEnabled() && objects->topLevelItemCount() == 8, "Ctrl+Enter did not apply");
-    if (app.arguments().size() > 1 && !app.arguments().at(1).startsWith("--"))
-        check(studio.grab().save(app.arguments().at(1)), "Cannot save preview");
+    Session reference;
+    const auto scene = request(reference, {{"op", "apply"}, {"source", valid}});
+    const auto handles = points(scene);
+    check(handles.size() == 4 && handles.contains("M") && !handles["M"]["free"].toBool(),
+          "Expected three free points and a midpoint");
+    checkInspector(studio, scene, app.arguments().value(1), place, click);
+    checkInteractions(studio, scene);
     const auto before = canvas->grab().toImage();
     editor->appendPlainText("X = (1,");
+    check(editor->extraSelections().isEmpty() && !tabs->isTabEnabled(0) && !links[0]->isEnabled(),
+          "A draft must suspend declaration tracking and property editing");
     const auto invalid = editor->toPlainText();
     ctrlEnter(editor);
     waitIdle(studio);
@@ -179,22 +293,20 @@ int main(int argc, char **argv) {
     click("restore");
     check(canvas->isEnabled() && editor->toPlainText() == valid, "Restore failed");
 
-    Session reference;
-    const auto scene = request(reference, {{"op", "apply"}, {"source", valid}});
-    const auto handles = points(scene);
-    check(handles.size() == 4 && handles.contains("M") && !handles["M"]["free"].toBool(),
-          "Expected three free points and a midpoint");
     const QPointF start = location(*canvas, handles["P"]);
     mouse(canvas, QEvent::MouseButtonPress, start);
     mouse(canvas, QEvent::MouseMove, start + QPointF(36, -44));
     waitIdle(studio);
     check(canvas->grab().toImage() != before, "Drag preview did not change the canvas");
+    for (const auto id : {"open", "export", "shortcuts", "sidebar"})
+        check(!studio.findChild<QAction *>(id)->isEnabled(), "A command could interrupt the drag before release");
     mouse(canvas, QEvent::MouseMove, start + QPointF(60, -54));
     waitIdle(studio);
     const auto preview = canvas->grab().toImage();
     mouse(canvas, QEvent::MouseButtonRelease, start + QPointF(60, -54));
     waitIdle(studio);
     check(canvas->grab().toImage() == preview, "Release changed the drag framing");
+    check(studio.findChild<QAction *>("export")->isEnabled(), "Release did not restore export");
     const auto moved = editor->toPlainText();
     check(moved != valid, "Drag did not update source");
     click("undo");
@@ -269,7 +381,8 @@ int main(int argc, char **argv) {
     };
     const auto exported = read(svg);
     check(exported.startsWith("<svg ") && exported.contains("<path "), "Missing vector labels");
-    click("new");
+    blank->trigger();
+    waitIdle(studio);
     check(fileAction(studio, &Studio::openFile, file) && editor->toPlainText() == saved, "Reopening lost source");
     check(fileAction(studio, &Studio::exportFile, svg) && read(svg) == exported, "Reopening changed the SVG");
     check(!fileAction(studio, &Studio::openFile, svg) && editor->toPlainText() == saved, "Invalid input replaced the drawing");

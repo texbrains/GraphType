@@ -83,7 +83,13 @@ fn session_recovers_from_bad_input_and_keeps_drag_previews_temporary() {
         assert_eq!(preview["revision"], original["revision"]);
         assert_eq!(preview["base"], base);
         assert_eq!(preview["reset"], false);
-        for field in ["document", "objects", "warnings", "textEdit"] {
+        for field in [
+            "document",
+            "objects",
+            "measurements",
+            "warnings",
+            "textEdit",
+        ] {
             assert!(
                 preview.get(field).is_none(),
                 "unexpected {field} in preview"
@@ -105,6 +111,59 @@ fn session_recovers_from_bad_input_and_keeps_drag_previews_temporary() {
     assert_eq!(current["document"], original["document"]);
     assert_eq!(current["revision"], original["revision"]);
     assert_eq!(current["upsert"], original["upsert"]);
+    app.finish();
+}
+
+#[test]
+fn inspector_tracks_declaration_lines_and_ordered_inputs_independently_of_geometry() {
+    let mut app = Client::start("--session", None);
+    let source = "s=segment(B,A)\nA=(0,0)\nB=(3,4)\nM=midpoint(A,B)\nc=circle(M,B)";
+    let initial = app.request(json!({"op":"apply","source":source}));
+    let rows = &initial["objects"];
+    let (a, b) = (&rows[1]["id"], &rows[2]["id"]);
+    assert_eq!(rows[0]["line"], 1);
+    assert_eq!(rows[0]["inputs"], json!([b, a]));
+    assert_eq!(rows[0]["measure"], 5.0);
+    assert_eq!(rows[1]["inputs"], json!([]));
+    assert_eq!(rows[3]["measure"], json!([1.5, 2.0]));
+    assert_eq!(rows[4]["measure"], 2.5);
+
+    let source = format!("# 线段\n\n{source}");
+    let shifted = app.request(json!({"op":"apply","source":source}));
+    assert_eq!(shifted["objects"][0]["line"], 3);
+    assert_eq!(shifted["objects"][4]["line"], 7);
+    let reversed = app.request(json!({"op":"apply","source":source.replace("B,A", "A,B")}));
+    assert_eq!(reversed["objects"][0]["id"], rows[0]["id"]);
+    assert_eq!(reversed["objects"][0]["inputs"], json!([a, b]));
+    app.finish();
+}
+
+#[test]
+fn inspector_commits_only_changed_values_including_undefined_and_restored_radii() {
+    let mut app = Client::start("--session", None);
+    let source = "A=(0,0)\nB=(4,0)\nC=(0,3)\nt=triangle(A,C,B)\ni=incircle(A,B,C)\no=circumcircle(A,B,C)\ns=segment(A,C)";
+    let initial = app.request(json!({"op":"apply","source":source}));
+    let rows = &initial["objects"];
+    assert_eq!(rows[3]["measure"], 6.0);
+    let inner = rows[4]["measure"].as_f64().unwrap();
+    let outer = rows[5]["measure"].as_f64().unwrap();
+    assert!((inner - 1.0).abs() < 1e-14 && (outer - 2.5).abs() < 1e-14);
+    let key = |i: usize| rows[i]["id"].to_string();
+
+    // AC rotates without changing length. The circles become undefined.
+    let mut drag = json!({"op":"move","name":"C","x":3,"y":0,"preview":true});
+    assert!(app.request(&drag).get("measurements").is_none());
+    drag["preview"] = false.into();
+    let commit = app.request(&drag);
+    assert_eq!(
+        commit["measurements"],
+        json!({(key(2)): [3.0, 0.0], (key(3)): 0.0, (key(4)): null, (key(5)): null})
+    );
+    let undo = app.request(json!({"op":"undo"}));
+    assert_eq!(
+        undo["measurements"],
+        json!({(key(2)): [0.0, 3.0], (key(3)): 6.0, (key(4)): inner, (key(5)): outer})
+    );
     app.finish();
 }
 

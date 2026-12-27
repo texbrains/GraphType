@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="../../ui/wordmark.svg" width="300" alt="GraphType">
+<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
 
-**Disegno vettoriale scientifico**
+**Disegno vettoriale scientifico** &ensp;·&ensp; <sub>di <a href="https://texbrains.com/">TeXBrains</a></sub>
 
 <h3>Sposta un punto. L’intera costruzione si adatta.</h3>
 
 <a href="#build">Compilazione</a>&emsp;·&emsp;<a href="../../examples/">Esempi</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">Note di progettazione (in cinese)</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
-[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-14766d)](../../LICENSE)
+[![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
 [![Qt 6.12 LTS](https://img.shields.io/badge/Qt-6.12_LTS-218760)](../../CMakeLists.txt)
 [![Windows, macOS, Linux](https://img.shields.io/badge/Windows_%C2%B7_macOS_%C2%B7_Linux-334d67)](../development.md)
 
@@ -38,7 +38,7 @@ Aggiungi la circonferenza interna. Trascina B o modificane le coordinate. Le due
 </tr>
 </table>
 
-Incolla queste dichiarazioni nel pannello del codice e seleziona **Apply changes**. Per cambiare il colore della circonferenza interna, selezionala in **Objects**.
+Apri la scheda **Source** nel pannello di destra, incolla le dichiarazioni qui sotto e seleziona **Apply changes**. Fai clic sulla circonferenza interna per cambiarne il colore. Con **Locate source** passi alla dichiarazione corrispondente.
 
 ```text
 A = (0, 0)
@@ -51,15 +51,15 @@ N = midpoint(M, B)
 inner = circle(N, B)
 ```
 
-Salva i disegni in JSON per poterli modificare in seguito oppure esportali in SVG. Il server MCP viene eseguito in una sessione dedicata.
+Con **File → Save** salvi il disegno in JSON per poterlo modificare in seguito. Puoi anche esportarlo in SVG. Il server MCP viene eseguito in una sessione dedicata.
 
 <a id="build"></a>
 
 ## Compilare dai sorgenti
 
-GraphType è ancora nelle prime fasi di sviluppo. L’interfaccia desktop è disponibile in inglese e cinese semplificato. Scegli la lingua nella barra degli strumenti e riavvia l’editor.
+GraphType è ancora nelle prime fasi di sviluppo. L’interfaccia desktop è disponibile in inglese e cinese semplificato. Fai clic sull’icona del globo, scegli la lingua e riavvia l’editor.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release

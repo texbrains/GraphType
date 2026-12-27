@@ -1,16 +1,17 @@
 #pragma once
 
 #include "session.h"
+#include <QAction>
 #include <QJsonArray>
 #include <QWidget>
 #include <deque>
 #include <functional>
 
 class Canvas;
+class Inspector;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
-class QTreeWidget;
 
 class Studio final : public QWidget {
     Q_OBJECT
@@ -43,12 +44,16 @@ private:
     bool pending() const;
     void apply();
     void updateControls();
+    void createCommands();
+    void updateCommands();
+    static void bindButton(QPushButton *button, QAction *command);
+    void showContextMenu(qint64 id, QPoint globalPosition);
+    void showShortcuts();
     void showNotice(const QString &message, bool problem = false);
-    void updateDocument(const QJsonObject &reply);
-    void listObjects(const QJsonArray &rows);
+    void updateDocument(const QJsonObject &reply, bool newDocument);
+    QWidget *createHeader();
+    QWidget *createTools();
     void addObject(const QString &prefix, const QString &expression);
-    void renameObject();
-    void chooseColor();
 
     void confirmClose(Completion done);
     void newDrawing();
@@ -74,17 +79,16 @@ private:
     QJsonObject saved;
     QString path;
     Canvas *canvas;
+    Inspector *panel;
     QPlainTextEdit *source;
-    QTreeWidget *objects;
+    QLabel *title;
     QLabel *notice;
     QLabel *summary;
-    QPushButton *selectTool;
-    QPushButton *applyButton;
-    QPushButton *restore;
-    QPushButton *fit;
-    QPushButton *undo;
-    QPushButton *redo;
-    QPushButton *color;
-    QPushButton *rename;
-    QPushButton *exportButton;
+    struct Commands {
+        QAction *newFile, *open, *save, *saveAs, *exportSvg;
+        QAction *undo, *redo, *sidebar, *fit, *shortcuts;
+        QAction *rename, *color, *locate, *apply, *restore;
+        QAction *select, *cancel;
+        QList<QAction *> tools;
+    } commands;
 };

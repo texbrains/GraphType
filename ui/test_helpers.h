@@ -64,9 +64,11 @@ inline void ctrlEnter(QPlainTextEdit *editor) {
     QApplication::processEvents();
 }
 
-inline void mouse(Canvas *canvas, QEvent::Type type, QPointF position) {
+inline void mouse(QWidget *target, QEvent::Type type, QPointF position) {
     auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
     auto buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
-    QMouseEvent event(type, position, canvas->mapToGlobal(position), button, buttons, Qt::NoModifier);
-    QApplication::sendEvent(canvas, &event);
+    QMouseEvent event(type, position, target->mapToGlobal(position), button, buttons, Qt::NoModifier);
+    QApplication::sendEvent(target, &event);
 }
+
+void checkInteractions(Studio &studio, const QJsonObject &scene);

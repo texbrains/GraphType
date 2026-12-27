@@ -8,6 +8,8 @@ use std::ops::Range;
 pub struct Declaration {
     pub name: String,
     pub kind: Kind,
+    /// One-based source line, including blank lines and comments.
+    pub line: usize,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,7 +38,6 @@ impl Kind {
 }
 
 struct Line {
-    number: usize,
     declaration: Declaration,
     name: Range<usize>,
     arguments: Vec<Range<usize>>,
@@ -110,10 +111,10 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
         }
     };
     Ok(Line {
-        number,
         declaration: Declaration {
             name: source[name.clone()].into(),
             kind,
+            line: number,
         },
         name,
         arguments,
@@ -131,11 +132,11 @@ fn resolve(
     if done[index] {
         return Ok(());
     }
-    let line = &lines[index];
+    let decl = &lines[index].declaration;
     path.push(index);
-    for name in line.declaration.kind.references() {
+    for name in decl.kind.references() {
         let Some(&next) = names.get(name.as_str()) else {
-            return Err(msg::line(line.number, msg::undefined(name)));
+            return Err(msg::line(decl.line, msg::undefined(name)));
         };
         if let Some(first) = path.iter().position(|&i| i == next) {
             path.push(next);
@@ -144,10 +145,10 @@ fn resolve(
                 .map(|&i| lines[i].declaration.name.as_str())
                 .collect::<Vec<_>>()
                 .join(" -> ");
-            return Err(msg::line(line.number, msg::cycle(cycle)));
+            return Err(msg::line(decl.line, msg::cycle(cycle)));
         }
         if !lines[next].declaration.kind.is_point() {
-            return Err(msg::line(line.number, msg::not_point(name)));
+            return Err(msg::line(decl.line, msg::not_point(name)));
         }
         resolve(next, lines, names, done, path, order)?;
     }
@@ -198,7 +199,6 @@ pub(crate) struct Program {
 
 #[derive(Clone)]
 pub(crate) struct Location {
-    number: usize,
     first: Range<usize>,
     second: Range<usize>,
 }
@@ -211,7 +211,6 @@ pub fn compile(source: &str) -> Result<Program, String> {
         .into_iter()
         .map(|line| {
             let location = Location {
-                number: line.number,
                 first: line.arguments[0].clone(),
                 second: line.arguments[1].clone(),
             };
@@ -257,13 +256,13 @@ pub fn move_point(
 ) -> Result<bool, String> {
     let line = &mut locations[index];
     let Kind::Point(old_x, old_y) = decl.kind else {
-        return Err(msg::line(line.number, msg::not_free(&decl.name)));
+        return Err(msg::line(decl.line, msg::not_free(&decl.name)));
     };
     if (old_x, old_y) == (x, y) {
         return Ok(false);
     }
     for value in [x, y] {
-        coordinate(value).map_err(|message| msg::line(line.number, message))?;
+        coordinate(value).map_err(|message| msg::line(decl.line, message))?;
     }
 
     // Patch right to left so both ranges refer to the original source.
@@ -283,10 +282,10 @@ pub fn move_point(
 
 pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {
     let (lines, _) = read(source)?;
-    let target = find(&lines, from)?;
-    identifier(to).map_err(|message| msg::line(target.number, message))?;
+    let target = find(&lines, from)?.declaration.line;
+    identifier(to).map_err(|message| msg::line(target, message))?;
     if from != to && lines.iter().any(|line| line.declaration.name == to) {
-        return Err(msg::line(target.number, msg::duplicate_name(to)));
+        return Err(msg::line(target, msg::duplicate_name(to)));
     }
     let mut result = String::with_capacity(source.len());
     let mut start = 0;

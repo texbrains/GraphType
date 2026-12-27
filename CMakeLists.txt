@@ -22,7 +22,9 @@ add_custom_target(GraphTypeEngine
 )
 
 add_library(GraphTypeUi STATIC
-    ui/layout.cpp ui/files.cpp ui/theme.h ui/translations.h
+    ui/layout.cpp ui/commands.cpp ui/files.cpp ui/theme.h ui/translations.h
+    ui/icons.cpp ui/icons.h ui/inspector.cpp ui/inspector.h
+    ui/source_editor.cpp ui/source_editor.h
     ui/canvas.cpp ui/canvas.h
     ui/session.cpp ui/session.h
     ui/studio.cpp ui/studio.h
@@ -34,7 +36,7 @@ qt_add_resources(GraphTypeUi "graphtype_languages"
     PREFIX "/i18n" BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${catalogs})
 
 qt_add_resources(GraphTypeUi "graphtype_brand"
-    PREFIX "/" BASE "ui" FILES ui/wordmark.svg ui/down.svg)
+    PREFIX "/" BASE "ui" FILES ui/texbrains.svg ui/wordmark.svg ui/down.svg)
 
 target_compile_features(GraphTypeUi PUBLIC cxx_std_23)
 target_link_libraries(GraphTypeUi PUBLIC Qt6::Widgets Qt6::Svg)
@@ -49,15 +51,17 @@ target_link_libraries(GraphTypeStudio PRIVATE GraphTypeUi)
 add_dependencies(GraphTypeStudio GraphTypeEngine)
 
 if(BUILD_TESTING)
-    add_executable(GraphTypeSmoke ui/smoke.cpp ui/benchmark.cpp ui/benchmark.h ui/test_helpers.h)
-    target_link_libraries(GraphTypeSmoke PRIVATE GraphTypeUi)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(GraphTypeSmoke
+        ui/smoke.cpp ui/interaction_tests.cpp ui/benchmark.cpp ui/benchmark.h ui/test_helpers.h)
+    target_link_libraries(GraphTypeSmoke PRIVATE GraphTypeUi Qt6::Test)
     add_dependencies(GraphTypeSmoke GraphTypeEngine)
     add_test(NAME desktop COMMAND GraphTypeSmoke --language en)
     add_test(NAME desktop_zh COMMAND GraphTypeSmoke --language zh_CN)
+    # Keep keyboard and popup focus inside the test process on unattended runners.
+    set_tests_properties(desktop desktop_zh PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     if(WIN32)
         set_tests_properties(desktop desktop_zh PROPERTIES ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-    elseif(NOT APPLE)
-        set_tests_properties(desktop desktop_zh PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_QPA_FONTDIR=set:$ENV{WINDIR}/Fonts")
     endif()
 endif()

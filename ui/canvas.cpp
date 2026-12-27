@@ -1,6 +1,7 @@
 #include "canvas.h"
 
 #include <QApplication>
+#include <QContextMenuEvent>
 #include <QJsonArray>
 #include <QLineF>
 #include <QMouseEvent>
@@ -9,19 +10,19 @@
 #include <QRegion>
 
 #include <algorithm>
+#include <cmath>
 #include <tuple>
 
 namespace {
-QPointF positionOf(const QJsonObject &point) {
-    return {point["px"].toDouble(), point["py"].toDouble()};
-}
+constexpr int halo = 5; // Logical pixels independent of page zoom.
 
 // Clip in page coordinates before converting large, off-page constructions to integers.
-QRect inkRect(const QRectF &paper, const QRectF &bounds) {
-    const auto clipped = bounds.intersected(QRectF(0, 0, 900, 640));
+QRect inkRect(const QRectF &paper, const QRectF &bounds, bool highlighted) {
+    const double zoom = paper.width() / 900;
+    const double pad = highlighted ? halo / zoom : 0;
+    const auto clipped = bounds.adjusted(-pad, -pad, pad, pad).intersected(QRectF(0, 0, 900, 640));
     if (clipped.isEmpty())
         return {};
-    const double zoom = paper.width() / 900;
     const QRectF ink(paper.topLeft() + clipped.topLeft() * zoom, clipped.size() * zoom);
     return ink.toAlignedRect().adjusted(-2, -2, 2, 2);
 }
@@ -34,7 +35,15 @@ bool coordinates(const QJsonArray &values, qsizetype size) {
 
 Canvas::Canvas(QWidget *parent) : QWidget(parent) {
     setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(350, 300);
+    QPixmap tile(16, 16);
+    tile.fill(QColor("#f4f5f8"));
+    QPainter dots(&tile);
+    dots.setPen(QColor("#d6dbe5"));
+    dots.drawPoint(8, 8);
+    dots.end();
+    desk.setTexture(tile);
 }
 
 bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
@@ -67,13 +76,38 @@ bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
     return radius >= 0;
 }
 
+void Canvas::Ink::draw(QPainter &painter) const {
+    if (vertices.size() == 1)
+        painter.drawEllipse(vertices.front(), radius, radius);
+    else if (vertices.size() == 2)
+        painter.drawLine(vertices[0], vertices[1]);
+    else
+        painter.drawPolygon(vertices);
+}
+
+double Canvas::Ink::outlineDistance(QPointF p) const {
+    if (vertices.size() == 1)
+        return std::abs(QLineF(p, vertices.front()).length() - radius);
+    auto edge = [p](QPointF a, QPointF b) {
+        const auto ab = b - a;
+        const double squared = QPointF::dotProduct(ab, ab);
+        const double t = squared == 0 ? 0 : std::clamp(QPointF::dotProduct(p - a, ab) / squared, 0., 1.);
+        return QLineF(p, a + ab * t).length();
+    };
+    const double first = edge(vertices[0], vertices[1]);
+    if (vertices.size() == 2)
+        return first;
+    return std::min({first, edge(vertices[1], vertices[2]), edge(vertices[2], vertices[0])});
+}
+
 bool Canvas::Fragment::read(const QJsonObject &item) {
     const auto box = item["bounds"].toArray();
     const auto shift = item["offset"].toArray();
+    id = item["id"].toInteger();
     layer = item["layer"].toInt(-1);
     order = item["order"].toInteger(-1);
     point = item["point"].toObject();
-    if (!coordinates(box, 4) || !coordinates(shift, 2) || layer < 0 || layer > 3 || order < 0
+    if (id <= 0 || !coordinates(box, 4) || !coordinates(shift, 2) || layer < 0 || layer > 3 || order < 0
         || (layer == 2) != !point.isEmpty())
         return false;
     bounds = QRectF(QPointF(box[0].toDouble(), box[1].toDouble()),
@@ -92,22 +126,43 @@ bool Canvas::Fragment::read(const QJsonObject &item) {
         R"(width="900" height="640" viewBox="0 0 900 640">)" + body + "</svg>");
 }
 
-void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper) {
+void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, Highlight highlight, bool hovered) {
+    const double zoom = paper.width() / 900;
     if (layer != 3) {
+        // Keep the selection and construction rings visible over the hover wash.
+        if (hovered) {
+            if (layer == 2) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(QColor(50, 101, 237, 60));
+                const auto radius = ink->radius + halo / zoom;
+                painter.drawEllipse(ink->vertices.front(), radius, radius);
+            } else {
+                painter.setBrush(Qt::NoBrush);
+                painter.setPen(QPen(QColor(50, 101, 237, 33), ink->pen.widthF() + 6 / zoom,
+                                    Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                ink->draw(painter);
+            }
+        }
+        if (highlight != Highlight::Off) {
+            painter.setBrush(Qt::NoBrush);
+            if (layer == 2) {
+                const bool selected = highlight == Highlight::Selected;
+                const auto ring = ink->radius + (selected ? 3.5 : 2.5) / zoom;
+                painter.setPen(QPen(QColor(50, 101, 237, selected ? 255 : 165), (selected ? 2 : 1.5) / zoom));
+                painter.drawEllipse(ink->vertices.front(), ring, ring);
+            } else {
+                painter.setPen(QPen(QColor(50, 101, 237, 48), ink->pen.widthF() + 8 / zoom,
+                                    Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                ink->draw(painter);
+            }
+        }
         painter.setPen(ink->pen);
         painter.setBrush(ink->fill);
-        const auto &vertices = ink->vertices;
-        if (vertices.size() == 1)
-            painter.drawEllipse(vertices.front(), ink->radius, ink->radius);
-        else if (vertices.size() == 2)
-            painter.drawLine(vertices[0], vertices[1]);
-        else
-            painter.drawPolygon(vertices);
+        ink->draw(painter);
         return;
     }
     // Keep labels at the device resolution of this view. A move only changes
     // their origin. Resizing or moving between screens rerasterizes the SVG.
-    const double zoom = paper.width() / 900;
     const double ratio = painter.device()->devicePixelRatioF();
     const QPointF pad(2, 2);
     auto &label = ink->label;
@@ -147,7 +202,8 @@ bool Canvas::display(const QJsonObject &scene) {
             return false;
         if (!it->second.ink) {
             const auto old = fragments.find(key);
-            if (reset || old == fragments.end() || old->second.layer != it->second.layer)
+            if (reset || old == fragments.end() || old->second.layer != it->second.layer
+                || old->second.id != it->second.id)
                 return false;
         }
     }
@@ -157,12 +213,17 @@ bool Canvas::display(const QJsonObject &scene) {
             return false;
     }
 
+    setHover(0);
     const auto paper = sheet();
-    QRegion dirty{markerBounds()};
+    QRegion dirty;
+    if (firstId) {
+        dirty = selectionBounds();
+        firstId = 0;
+    }
     // Dense label changes can produce thousands of slivers. Keep the clip
     // simple once the region becomes more expensive than drawing its gaps.
-    auto invalidate = [&](const QRectF &bounds) {
-        dirty += inkRect(paper, bounds);
+    auto invalidate = [&](const Fragment &part) {
+        dirty += inkRect(paper, part.bounds, highlight(part) != Highlight::Off);
         if (dirty.rectCount() > 32)
             dirty = QRegion(dirty.boundingRect());
     };
@@ -174,18 +235,18 @@ bool Canvas::display(const QJsonObject &scene) {
         for (const auto value : removed) {
             auto old = fragments.extract(value.toInteger());
             if (!old.empty())
-                invalidate(old.mapped().bounds);
+                invalidate(old.mapped());
         }
         for (auto &[key, next] : changes) {
             auto [it, inserted] = fragments.try_emplace(key);
             auto &current = it->second;
             if (!inserted) {
-                invalidate(current.bounds);
+                invalidate(current);
                 if (!next.ink)
                     next.ink = std::move(current.ink);
             }
             reorder |= inserted || current.layer != next.layer || current.order != next.order;
-            invalidate(next.bounds);
+            invalidate(next);
             current = std::move(next);
         }
     }
@@ -204,7 +265,6 @@ bool Canvas::display(const QJsonObject &scene) {
     serial = nextSerial;
     scale = nextScale;
     center = {focus[0].toDouble(), focus[1].toDouble()};
-    first = {};
     if (!dirty.isEmpty())
         update(dirty);
     return true;
@@ -218,19 +278,61 @@ QRectF Canvas::sheet() const {
     return paper;
 }
 
-QRect Canvas::markerBounds() const {
-    if (first.isEmpty())
-        return {};
-    return QRectF(toWidget(positionOf(first)) - QPointF(13, 13), QSizeF(26, 26)).toAlignedRect();
+Canvas::Highlight Canvas::highlight(const Fragment &part) const {
+    if (part.layer == 3)
+        return Highlight::Off;
+    if (part.id == selectedId || part.id == firstId)
+        return Highlight::Selected;
+    return part.layer == 2 && inputIds.contains(part.id) ? Highlight::Input : Highlight::Off;
+}
+
+QRegion Canvas::selectionBounds() const {
+    QRegion bounds;
+    const auto paper = sheet();
+    for (const auto *part : paintOrder) {
+        if (highlight(*part) != Highlight::Off)
+            bounds += inkRect(paper, part->bounds, true);
+    }
+    return bounds;
+}
+
+void Canvas::setSelection(qint64 id, const QList<qint64> &inputs) {
+    if (selectedId == id && inputIds == inputs)
+        return;
+    const auto old = selectionBounds();
+    selectedId = id;
+    inputIds = inputs;
+    update(old | selectionBounds());
+}
+
+void Canvas::setHover(qint64 id) {
+    if (!isEnabled() || !anchor.isEmpty())
+        id = 0;
+    if (id == hoverId)
+        return;
+    const auto paper = sheet();
+    QRegion dirty;
+    for (const auto *part : paintOrder) {
+        if (part->layer == 3)
+            break;
+        if (part->id == hoverId || part->id == id)
+            dirty += inkRect(paper, part->bounds, true);
+    }
+    hoverId = id;
+    update(dirty);
+    emit hoverChanged(id);
 }
 
 void Canvas::paintEvent(QPaintEvent *event) {
     QPainter painter(this);
     const auto &dirty = event->region();
     painter.setClipRegion(dirty);
-    painter.fillRect(rect(), QColor("#edf1f5"));
     const QRectF paper = sheet();
-    painter.fillRect(paper.translated(0, 3), QColor("#dfe5ec"));
+    if (!paper.contains(dirty.boundingRect())) {
+        painter.fillRect(rect(), desk);
+        painter.fillRect(paper.adjusted(-1, 0, 1, 4), QColor(24, 35, 60, 8));
+        painter.fillRect(paper.translated(0, 2), QColor(24, 35, 60, 12));
+    }
     painter.fillRect(paper, Qt::white);
 
     // Unchanged ink can still lie above or below a moved or deleted fragment.
@@ -241,23 +343,18 @@ void Canvas::paintEvent(QPaintEvent *event) {
     painter.scale(paper.width() / 900, paper.width() / 900);
     bool labels = false;
     for (auto *part : paintOrder) {
-        if (!dirty.intersects(inkRect(paper, part->bounds)))
+        const auto mark = highlight(*part);
+        const bool hovered = part->id == hoverId && part->layer != 3;
+        if (!dirty.intersects(inkRect(paper, part->bounds, hovered || mark != Highlight::Off)))
             continue;
         if (part->layer == 3 && !labels) {
             painter.resetTransform();
             labels = true;
         }
-        part->paint(painter, paper);
+        part->paint(painter, paper, mark, hovered);
     }
     painter.restore();
-    if (!first.isEmpty() && dirty.intersects(markerBounds())) {
-        painter.save();
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(QColor("#16897e"), 2));
-        painter.drawEllipse(toWidget(positionOf(first)), 11, 11);
-        painter.restore();
-    }
-    painter.setPen(QColor("#d6dee8"));
+    painter.setPen(QColor("#dde1e8"));
     painter.drawRect(paper);
 }
 
@@ -266,61 +363,75 @@ QPointF Canvas::toWidget(QPointF px) const {
     return paper.topLeft() + px * (paper.width() / 900);
 }
 
-QJsonObject Canvas::hit(QPointF position) const {
-    QJsonObject nearest;
-    double radius = 12;
+const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
     const auto paper = sheet();
+    if (mode == Tool::Point || !paper.contains(position))
+        return nullptr;
     const double zoom = paper.width() / 900;
+    const auto p = (position - paper.topLeft()) / zoom;
+    const Fragment *point = nullptr;
+    const Fragment *outline = nullptr;
+    double pointDistance = 12 / zoom;
+    double outlineDistance = 6 / zoom;
     for (const auto *part : paintOrder) {
-        if (part->point.isEmpty())
-            continue;
-        const auto &point = part->point;
-        const auto location = paper.topLeft() + positionOf(point) * zoom;
-        const double distance = QLineF(position, location).length();
-        if (distance <= radius) {
-            radius = distance;
-            nearest = point;
+        if (part->layer == 3)
+            break;
+        const auto &ink = *part->ink;
+        if (part->layer == 2) {
+            const double distance = QLineF(p, ink.vertices.front()).length();
+            if (distance <= pointDistance) {
+                pointDistance = distance;
+                point = part;
+            }
+        } else if (mode == Tool::Select) {
+            const double distance = ink.outlineDistance(p);
+            if (distance <= outlineDistance) {
+                outlineDistance = distance;
+                outline = part;
+            }
         }
     }
-    return nearest;
+    // A point on a stroke must remain draggable even if the stroke is closer.
+    return point ? point : outline;
 }
 
 void Canvas::setTool(Tool next) {
+    setHover(0);
     tool = next;
-    if (!first.isEmpty())
-        update(markerBounds());
-    first = {};
+    if (firstId) {
+        update(selectionBounds());
+        firstId = 0;
+    }
     unsetCursor();
     emit toolChanged();
 }
 
 QString Canvas::instruction() const {
     switch (tool) {
-    case Tool::Select: return tr("Drag a free point to adjust the drawing. Choose Point to add one.");
+    case Tool::Select: return tr("Select an outline or a point. Drag a free point to move it.");
     case Tool::Point: return tr("Click to place a point. Press Esc to return to Select.");
     case Tool::Segment:
     case Tool::Midpoint:
-        return first.isEmpty() ? tr("Select the first point.") : tr("Select the second point. Press Esc to cancel.");
+        return !firstId ? tr("Select the first point.") : tr("Select the second point. Press Esc to cancel.");
     case Tool::Circle:
-        return first.isEmpty() ? tr("Select the center.") : tr("Select a point on the circle. Press Esc to cancel.");
+        return !firstId ? tr("Select the center.") : tr("Select a point on the circle. Press Esc to cancel.");
     }
     Q_UNREACHABLE();
 }
 
-void Canvas::construct(const QJsonObject &point) {
-    if (point.isEmpty())
-        return;
-    const auto name = point["name"].toString();
-    emit selected(name);
-    if (first.isEmpty()) {
-        first = point;
-        update(markerBounds());
+void Canvas::construct(const Fragment &part) {
+    const auto name = part.point["name"].toString();
+    emit selected(part.id);
+    if (!firstId) {
+        firstId = part.id;
+        firstName = name;
+        update(inkRect(sheet(), part.bounds, true));
         emit toolChanged();
         return;
     }
-    if (first["name"] == name)
+    if (firstId == part.id)
         return;
-    const auto args = QString("(%1, %2)").arg(first["name"].toString(), name);
+    const auto args = QString("(%1, %2)").arg(firstName, name);
     if (tool == Tool::Circle)
         emit add("c", "circle" + args);
     else if (tool == Tool::Segment)
@@ -330,33 +441,34 @@ void Canvas::construct(const QJsonObject &point) {
 }
 
 void Canvas::mousePressEvent(QMouseEvent *event) {
+    setHover(0);
     if (event->button() != Qt::LeftButton)
         return;
     origin = event->position();
     const auto paper = sheet();
-    if (!paper.contains(origin))
+    if (!paper.contains(origin)) {
+        if (tool == Tool::Select)
+            emit selected(0);
         return;
+    }
     if (tool == Tool::Point) {
         const auto offset = (origin - paper.center()) * (900.0 / paper.width() / scale);
         emit add({}, QString("(%1, %2)").arg(center.x() + offset.x(), 0, 'g', 12)
                                         .arg(center.y() - offset.y(), 0, 'g', 12));
         return;
     }
-    const auto point = hit(origin);
+    const auto *part = hit(origin, tool);
     if (tool != Tool::Select) {
-        construct(point);
+        if (part)
+            construct(*part);
         return;
     }
-    if (point.isEmpty())
-        return;
-    if (!point["free"].toBool()) {
-        emit selected(point["name"].toString());
-        return;
+    if (part && part->point["free"].toBool()) {
+        anchor = part->point;
+        pixelsPerUnit = scale * paper.width() / 900;
+        setCursor(Qt::ClosedHandCursor);
     }
-    anchor = point;
-    pixelsPerUnit = scale * sheet().width() / 900;
-    setCursor(Qt::ClosedHandCursor);
-    emit selected(anchor["name"].toString());
+    emit selected(part ? part->id : 0);
 }
 
 void Canvas::sendMove(QPointF position, bool preview) {
@@ -367,10 +479,13 @@ void Canvas::sendMove(QPointF position, bool preview) {
 
 void Canvas::mouseMoveEvent(QMouseEvent *event) {
     if (anchor.isEmpty()) {
-        if (tool == Tool::Select)
-            setCursor(hit(event->position())["free"].toBool() ? Qt::OpenHandCursor : Qt::ArrowCursor);
-        else
-            setCursor(Qt::CrossCursor);
+        const auto *part = hit(event->position(), tool);
+        setHover(part ? part->id : 0);
+        if (tool == Tool::Select) {
+            setCursor(!part ? Qt::ArrowCursor : part->point["free"].toBool() ? Qt::OpenHandCursor
+                                                                             : Qt::PointingHandCursor);
+        } else
+            setCursor(part ? Qt::PointingHandCursor : Qt::CrossCursor);
         return;
     }
     if (!dragging && (event->position() - origin).manhattanLength() < QApplication::startDragDistance())
@@ -387,4 +502,40 @@ void Canvas::mouseReleaseEvent(QMouseEvent *event) {
     dragging = false;
     anchor = {};
     unsetCursor();
+}
+
+void Canvas::leaveEvent(QEvent *event) {
+    setHover(0);
+    if (anchor.isEmpty())
+        unsetCursor();
+    QWidget::leaveEvent(event);
+}
+
+void Canvas::changeEvent(QEvent *event) {
+    if (event->type() == QEvent::EnabledChange && !isEnabled()) {
+        setHover(0);
+        unsetCursor();
+    }
+    QWidget::changeEvent(event);
+}
+
+void Canvas::contextMenuEvent(QContextMenuEvent *event) {
+    if (!isEnabled() || !anchor.isEmpty())
+        return;
+    setHover(0);
+    if (event->reason() == QContextMenuEvent::Keyboard) {
+        auto target = rect().center();
+        for (const auto *part : paintOrder) {
+            if (part->id == selectedId && part->layer != 3) {
+                const auto visible = inkRect(sheet(), part->bounds, false);
+                if (!visible.isEmpty())
+                    target = visible.center();
+                break;
+            }
+        }
+        emit contextRequested(selectedId, mapToGlobal(target));
+    } else {
+        const auto *part = hit(event->pos(), Tool::Select);
+        emit contextRequested(part ? part->id : 0, event->globalPos());
+    }
 }
