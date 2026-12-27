@@ -1,0 +1,72 @@
+#pragma once
+
+#include "canvas.h"
+#include "studio.h"
+
+#include <QApplication>
+#include <QDeadlineTimer>
+#include <QThread>
+#include <QHash>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QPlainTextEdit>
+
+#include <optional>
+#include <utility>
+
+inline void check(bool passed, const char *message) {
+    if (!passed)
+        qFatal("%s", message);
+}
+
+inline void waitFor(auto done, const char *message) {
+    QDeadlineTimer deadline(10000);
+    while (!done()) {
+        check(!deadline.hasExpired(), message);
+        QCoreApplication::processEvents();
+        QThread::yieldCurrentThread();
+    }
+}
+
+inline void waitIdle(const Studio &studio) {
+    waitFor([&] { return studio.idle(); }, "Editor did not finish its request");
+    QApplication::processEvents();
+}
+
+inline QJsonObject request(Session &session, const QJsonObject &command) {
+    std::optional<QJsonObject> reply;
+    session.request(command, [&](QJsonObject value) { reply = std::move(value); });
+    waitFor([&] { return reply.has_value(); }, "Missing reference engine reply");
+    return *reply;
+}
+
+inline QHash<QString, QJsonObject> points(const QJsonObject &frame) {
+    QHash<QString, QJsonObject> result;
+    for (const auto value : frame["upsert"].toArray()) {
+        const auto part = value.toObject();
+        if (part["layer"].toInt() == 2) {
+            const auto point = part["point"].toObject();
+            result.insert(point["name"].toString(), point);
+        }
+    }
+    return result;
+}
+
+inline QPoint location(const Canvas &canvas, const QJsonObject &point) {
+    return canvas.toWidget({point["px"].toDouble(), point["py"].toDouble()}).toPoint();
+}
+
+inline void ctrlEnter(QPlainTextEdit *editor) {
+    for (auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+        QKeyEvent event(type, Qt::Key_Return, Qt::ControlModifier);
+        QApplication::sendEvent(editor, &event);
+    }
+    QApplication::processEvents();
+}
+
+inline void mouse(Canvas *canvas, QEvent::Type type, QPointF position) {
+    auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
+    auto buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
+    QMouseEvent event(type, position, canvas->mapToGlobal(position), button, buttons, Qt::NoModifier);
+    QApplication::sendEvent(canvas, &event);
+}

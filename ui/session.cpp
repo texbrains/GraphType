@@ -1,44 +1,134 @@
 #include "session.h"
 
-#include <QDeadlineTimer>
 #include <QJsonDocument>
+#include <QProcess>
+#include <QTimer>
 
-Session::Session() {
-    QString path = QCoreApplication::applicationDirPath() + "/graphtype";
+#include <utility>
+
+class Session::Engine final : public QObject {
+public:
+    explicit Engine(Session &session) : ui(session) {
+        timeout.setSingleShot(true);
+        timeout.setTimerType(Qt::PreciseTimer);
+        connect(&timeout, &QTimer::timeout, this, [this] {
+            if (process.state() == QProcess::Starting)
+                startFailed({});
+            else
+                stopped({});
+        });
+        connect(&process, &QProcess::started, this, &Engine::send);
+        connect(&process, &QProcess::readyReadStandardOutput, this, &Engine::read);
+        connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                startFailed(process.errorString());
+            else if (error == QProcess::WriteError)
+                writeFailed();
+            else
+                stopped(process.errorString());
+        });
+        connect(&process, &QProcess::finished, this, [this] { stopped({}); });
+    }
+
+    ~Engine() override {
+        process.disconnect(this);
+        process.closeWriteChannel();
+        if (process.state() != QProcess::NotRunning && !process.waitForFinished(500)) {
+            process.kill();
+            process.waitForFinished();
+        }
+    }
+
+    void start() {
+        QString path = QCoreApplication::applicationDirPath() + "/graphtype";
 #ifdef Q_OS_WIN
-    path += ".exe";
+        path += ".exe";
 #endif
-    process.start(path, {"--session"});
+        timeout.start(3000);
+        process.start(path, {"--session"});
+    }
+
+    void request(const QJsonObject &message) {
+        if (!failure.isEmpty())
+            return complete(failure);
+        command = QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
+        if (process.state() == QProcess::Running)
+            send();
+    }
+
+private:
+    void send() {
+        timeout.stop();
+        if (command.isEmpty())
+            return;
+        timeout.start(5000);
+        if (process.write(command) != command.size())
+            writeFailed();
+    }
+
+    void read() {
+        if (!process.canReadLine())
+            return;
+        const auto response = QJsonDocument::fromJson(process.readLine()).object();
+        if (command.isEmpty() || !response["ok"].isBool() || process.bytesAvailable())
+            return fail(Session::tr("The drawing engine returned an invalid response."));
+        complete(response);
+    }
+
+    void startFailed(const QString &error) {
+        fail(Session::tr("Could not start the drawing engine. Check the GraphType folder. %1").arg(error));
+    }
+
+    void writeFailed() {
+        fail(Session::tr("Could not send the command. %1").arg(process.errorString()));
+    }
+
+    void stopped(const QString &error) {
+        fail(Session::tr("The drawing engine is not responding. %1").arg(error));
+    }
+
+    void fail(const QString &error) {
+        if (!failure.isEmpty())
+            return;
+        // A late reply cannot be matched safely, and restarting would lose the drawing.
+        timeout.stop();
+        const auto detail = QString::fromUtf8(process.readAllStandardError());
+        failure = {{"ok", false}, {"error", (error.trimmed() + " " + detail).trimmed()}};
+        process.kill();
+        if (!command.isEmpty())
+            complete(failure);
+    }
+
+    void complete(QJsonObject response) {
+        timeout.stop();
+        command.clear();
+        // The QThread object lives on the UI thread and drops queued replies on destruction.
+        QMetaObject::invokeMethod(&ui.thread, [session = &ui, response = std::move(response)] {
+            std::exchange(session->pending, {})(response);
+        }, Qt::QueuedConnection);
+    }
+
+    Session &ui;
+    QProcess process{this};
+    QTimer timeout{this};
+    QByteArray command;
+    QJsonObject failure;
+};
+
+Session::Session() : engine(new Engine(*this)) {
+    engine->moveToThread(&thread);
+    QObject::connect(&thread, &QThread::started, engine, &Engine::start);
+    QObject::connect(&thread, &QThread::finished, engine, &QObject::deleteLater);
+    thread.start();
 }
 
 Session::~Session() {
-    process.closeWriteChannel();
-    if (process.state() != QProcess::NotRunning && !process.waitForFinished(500)) {
-        process.kill();
-        process.waitForFinished();
-    }
+    thread.quit();
+    thread.wait();
 }
 
-QJsonObject Session::request(const QJsonObject &message) {
-    auto fail = [this](QString error) -> QJsonObject {
-        // A late response must not be mistaken for the next request.
-        process.kill();
-        return {{"ok", false}, {"error", error + " " + QString::fromUtf8(process.readAllStandardError())}};
-    };
-    if (!process.waitForStarted(3000))
-        return fail(tr("Could not start the drawing engine. Check the GraphType folder. %1")
-                        .arg(process.errorString()));
-    const auto line = QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
-    if (process.write(line) != line.size())
-        return fail(tr("Could not send the command. %1").arg(process.errorString()));
-
-    QDeadlineTimer deadline(5000);
-    while (!process.canReadLine()) {
-        if (!process.waitForReadyRead(int(deadline.remainingTime())))
-            return fail(tr("The drawing engine is not responding. %1").arg(process.errorString()));
-    }
-    const auto response = QJsonDocument::fromJson(process.readLine()).object();
-    if (!response["ok"].isBool())
-        return fail(tr("The drawing engine returned an invalid response."));
-    return response;
+void Session::request(QJsonObject message, std::function<void(QJsonObject)> callback) {
+    Q_ASSERT(!pending);
+    pending = std::move(callback);
+    QMetaObject::invokeMethod(engine, &Engine::request, Qt::QueuedConnection, std::move(message));
 }

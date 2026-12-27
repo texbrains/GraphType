@@ -171,10 +171,10 @@ Studio::Studio() {
         connect(action, &QPushButton::clicked, this, [this, mode] { canvas->setTool(mode); });
         return action;
     };
-    auto *select = tool("select", tr("Select"), Canvas::Tool::Select);
-    select->setChecked(true);
+    selectTool = tool("select", tr("Select"), Canvas::Tool::Select);
+    selectTool->setChecked(true);
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
-    connect(escape, &QShortcut::activated, select, &QPushButton::click);
+    connect(escape, &QShortcut::activated, selectTool, &QPushButton::click);
     tool("point", tr("Point"), Canvas::Tool::Point);
     tool("segment", tr("Segment"), Canvas::Tool::Segment);
     tool("midpoint", tr("Midpoint"), Canvas::Tool::Midpoint);
@@ -197,13 +197,7 @@ Studio::Studio() {
     summary = label(status, {}, "summary");
     layout->addLayout(status);
 
-    connect(blank, &QPushButton::clicked, this, [this, select] {
-        if (confirmClose() && submit({{"op", "new"}})) {
-            path.clear();
-            saved = document;
-            select->click();
-        }
-    });
+    connect(blank, &QPushButton::clicked, this, &Studio::newDrawing);
     connect(fit, &QPushButton::clicked, this, [this] { submit({{"op", "fit"}}); });
     connect(canvas, &Canvas::toolChanged, this, &Studio::updateControls);
     connect(canvas, &Canvas::add, this, &Studio::addObject);
@@ -226,17 +220,15 @@ Studio::Studio() {
         if (!rows.isEmpty())
             objects->setCurrentItem(rows.first());
     });
-    connect(canvas, &Canvas::moved, this, [this](const QString &name, double x, double y, bool preview) {
-        submit({{"op", "move"}, {"name", name}, {"x", x}, {"y", y}, {"preview", preview}}, preview);
-    });
+    connect(canvas, &Canvas::moved, this, &Studio::movePoint);
 
     setWindowTitle("GraphType");
-    if (submit({{"op", "inspect"}})) {
-        saved = document;
-        updateControls();
-    } else {
-        split->setEnabled(false);
-        for (auto *command : findChildren<QPushButton *>())
-            command->setEnabled(false);
-    }
+    setEnabled(false);
+    submit({{"op", "inspect"}}, [this](bool ok) {
+        if (ok) {
+            saved = document;
+            setEnabled(true);
+            updateControls();
+        }
+    });
 }

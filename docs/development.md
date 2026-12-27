@@ -28,9 +28,15 @@ The [design book](README.md) describes future plotting, data analysis, simulatio
 
 ### Measure dragging
 
-Run `build/rust/release/GraphTypeSmoke benchmark --language en` from a Release build. The benchmark drives the editor through 100 mouse moves after five warm-up frames for each of two drawings. One has 512 labeled points laid out in a grid. The other has 255 segments sharing one endpoint. The benchmark includes the child process round trip, applying each delta and processing Qt paint events in a hidden window. It excludes initial layout, the compositor and monitor refresh. Compare the median, 95th percentile and maximum on the same machine at the same display scale.
+Run `build/rust/release/GraphTypeSmoke benchmark --language en` from a Release build. The benchmark uses 512 labeled points in a grid and 255 segments sharing one endpoint. Each mode repeats the same path with five warm-up positions and 100 measured mouse moves. Run comparisons on the same machine at the same display scale.
 
-Normal desktop tests check that dragging repaints both the old and new locations, preserves neighboring ink and matches a fresh view after committing or removing an object. There is no hardware-dependent timing threshold.
+| Mode | What to compare |
+| --- | --- |
+| Serialized | Each move waits for its own preview and paint. Compare the median, p95 and maximum end-to-end latency. The separate handler time ends when the mouse event returns. |
+| Pipeline | Send the next move when the previous delta is applied, allowing computation and painting to overlap. Compare the elapsed time and distinct previews painted per second. Qt can combine paint requests. |
+| Burst | Deliver all moves before processing callbacks. Compare the number of previews applied and time to paint the final position. The editor keeps the first request and the most recent queued position. |
+
+All modes include IPC and painting in a hidden Qt window. The benchmark excludes initial layout, the final commit, the compositor and monitor refresh. Each mode checks the committed source and one-step undo. Normal desktop tests also cover saving immediately after release, rejected coordinates and recovery from a missing delta. There is no hardware-dependent timing threshold.
 
 ## Core checks
 

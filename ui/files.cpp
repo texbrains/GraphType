@@ -5,13 +5,15 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSaveFile>
 
-bool Studio::confirmClose() {
-    if (!isWindowModified())
-        return true;
-
+void Studio::confirmClose(Completion done) {
+    if (!isWindowModified()) {
+        done(true);
+        return;
+    }
     const auto prompt = pending() ? tr("Apply the source changes and save the drawing?")
                                   : tr("Save changes to the drawing?");
     QMessageBox dialog(QMessageBox::Question, "GraphType", prompt, QMessageBox::NoButton, this);
@@ -20,50 +22,92 @@ bool Studio::confirmClose() {
     dialog.addButton(tr("Cancel"), QMessageBox::RejectRole);
     dialog.setDefaultButton(store);
     dialog.exec();
-    return dialog.clickedButton() == discard || (dialog.clickedButton() == store && save(false));
+    if (dialog.clickedButton() == store)
+        storeDrawing(savePath(false), std::move(done));
+    else
+        done(dialog.clickedButton() == discard);
 }
 
 void Studio::closeEvent(QCloseEvent *event) {
-    if (!confirmClose())
-        event->ignore();
+    if (closing || (idle() && !dragging && !isWindowModified()))
+        return;
+    event->ignore();
+    if (closePending)
+        return;
+    closePending = true;
+    enqueue([this](Completion finish) { confirmClose(finish); }, [this](bool ok) {
+        closePending = false;
+        if (ok) {
+            closing = true;
+            QMetaObject::invokeMethod(this, &QWidget::close, Qt::QueuedConnection);
+        }
+    });
+}
+
+void Studio::newDrawing() {
+    enqueue([this](Completion finish) {
+        confirmClose([this, finish](bool ok) {
+            if (!ok) {
+                finish(false);
+                return;
+            }
+            edit({{"op", "new"}}, finish);
+        });
+    }, [this](bool ok) {
+        if (ok) {
+            path.clear();
+            saved = document;
+            selectTool->click();
+        }
+    });
 }
 
 void Studio::open() {
-    const auto filename = QFileDialog::getOpenFileName(this, tr("Open drawing"), {}, "GraphType (*.json)");
-    openFile(filename);
+    openFile(QFileDialog::getOpenFileName(this, tr("Open drawing"), {}, "GraphType (*.json)"));
 }
 
-bool Studio::openFile(const QString &filename) {
-    if (filename.isEmpty() || !confirmClose())
-        return false;
+void Studio::openFile(const QString &filename, Completion done) {
+    enqueue([this, filename](Completion finish) {
+        if (filename.isEmpty()) {
+            finish(false);
+            return;
+        }
+        confirmClose([this, filename, finish](bool ok) {
+            if (ok)
+                loadDrawing(filename, finish);
+            else
+                finish(false);
+        });
+    }, std::move(done));
+}
+
+void Studio::loadDrawing(const QString &filename, Completion done) {
     QFile file(filename);
-    if (!file.open(QIODevice::ReadOnly)) {
-        showNotice(file.errorString(), true);
-        return false;
-    }
+    auto fail = [this, &done](const QString &message) {
+        showNotice(message, true);
+        done(false);
+    };
+    if (!file.open(QIODevice::ReadOnly))
+        return fail(file.errorString());
     const QByteArray bytes = file.readAll();
-    if (file.error() != QFileDevice::NoError) {
-        showNotice(file.errorString(), true);
-        return false;
-    }
-    if (!bytes.isValidUtf8()) {
-        showNotice(tr("The drawing must use UTF-8 encoding."), true);
-        return false;
-    }
+    if (file.error() != QFileDevice::NoError)
+        return fail(file.errorString());
+    if (!bytes.isValidUtf8())
+        return fail(tr("The drawing must use UTF-8 encoding."));
     QJsonParseError error;
     const auto doc = QJsonDocument::fromJson(bytes, &error);
-    if (!doc.isObject()) {
-        showNotice(error.error == QJsonParseError::NoError
-                       ? tr("The drawing must be a JSON object.")
-                       : tr("Could not read the drawing. %1").arg(error.errorString()), true);
-        return false;
-    }
-    if (!submit({{"op", "open"}, {"document", doc.object()}}))
-        return false;
-    path = filename;
-    saved = document;
-    updateControls();
-    return true;
+    if (!doc.isObject())
+        return fail(error.error == QJsonParseError::NoError
+                        ? tr("The drawing must be a JSON object.")
+                        : tr("Could not read the drawing. %1").arg(error.errorString()));
+    edit({{"op", "open"}, {"document", doc.object()}}, [this, filename, done](bool opened) {
+        if (opened) {
+            path = filename;
+            saved = document;
+            updateControls();
+        }
+        done(opened);
+    });
 }
 
 bool Studio::write(const QString &filename, const QByteArray &bytes) {
@@ -75,43 +119,66 @@ bool Studio::write(const QString &filename, const QByteArray &bytes) {
     return true;
 }
 
-bool Studio::save(bool copy) {
-    auto filename = path;
-    if (copy || filename.isEmpty())
-        filename = QFileDialog::getSaveFileName(this, tr("Save drawing"), "figure.json", "GraphType (*.json)");
-    return saveFile(filename);
+QString Studio::savePath(bool copy) {
+    if (!copy && !path.isEmpty())
+        return path;
+    return QFileDialog::getSaveFileName(this, tr("Save drawing"), "figure.json", "GraphType (*.json)");
 }
 
-bool Studio::saveFile(const QString &filename) {
-    if (filename.isEmpty() || !apply())
-        return false;
-    if (!write(filename, QJsonDocument(document).toJson()))
-        return false;
-    path = filename;
-    saved = document;
-    updateControls();
-    return true;
+void Studio::save(bool copy) {
+    enqueue([this, copy](Completion finish) { storeDrawing(savePath(copy), finish); });
+}
+
+void Studio::saveFile(const QString &filename, Completion done) {
+    enqueue([this, filename](Completion finish) { storeDrawing(filename, finish); }, std::move(done));
+}
+
+void Studio::storeDrawing(const QString &filename, Completion done) {
+    if (filename.isEmpty()) {
+        done(false);
+        return;
+    }
+    auto store = [this, filename, done](bool ok) {
+        if (!ok || !write(filename, QJsonDocument(document).toJson())) {
+            done(false);
+            return;
+        }
+        path = filename;
+        saved = document;
+        updateControls();
+        done(true);
+    };
+    if (pending())
+        edit({{"op", "apply"}, {"source", source->toPlainText()}}, store);
+    else
+        store(true);
 }
 
 void Studio::exportSvg() {
-    const auto filename = QFileDialog::getSaveFileName(this, tr("Export SVG"), "figure.svg", "SVG (*.svg)");
-    exportFile(filename);
+    exportFile(QFileDialog::getSaveFileName(this, tr("Export SVG"), "figure.svg", "SVG (*.svg)"));
 }
 
-bool Studio::exportFile(const QString &filename) {
-    if (filename.isEmpty() || pending())
-        return false;
-    if (!path.isEmpty() && QFileInfo(filename) == QFileInfo(path)) {
-        showNotice(tr("Choose a different file to avoid overwriting the drawing."), true);
-        return false;
-    }
-    const auto output = session.request({{"op", "export"}});
-    if (!output["ok"].toBool()) {
-        showNotice(output["error"].toString(), true);
-        return false;
-    }
-    if (!write(filename, output["svg"].toString().toUtf8()))
-        return false;
-    showNotice(tr("Exported %1").arg(filename));
-    return true;
+void Studio::exportFile(const QString &filename, Completion done) {
+    enqueue([this, filename](Completion finish) {
+        if (filename.isEmpty() || pending()) {
+            finish(false);
+            return;
+        }
+        if (!path.isEmpty() && QFileInfo(filename) == QFileInfo(path)) {
+            showNotice(tr("Choose a different file to avoid overwriting the drawing."), true);
+            finish(false);
+            return;
+        }
+        session.request({{"op", "export"}}, [this, filename, finish](const QJsonObject &output) {
+            if (!output["ok"].toBool()) {
+                showNotice(output["error"].toString(), true);
+                finish(false);
+                return;
+            }
+            const bool ok = write(filename, output["svg"].toString().toUtf8());
+            if (ok)
+                showNotice(tr("Exported %1").arg(filename));
+            finish(ok);
+        });
+    }, std::move(done));
 }

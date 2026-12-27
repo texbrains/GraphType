@@ -3,6 +3,8 @@
 #include "session.h"
 #include <QJsonArray>
 #include <QWidget>
+#include <deque>
+#include <functional>
 
 class Canvas;
 class QLabel;
@@ -14,17 +16,32 @@ class Studio final : public QWidget {
     Q_OBJECT
 
 public:
+    using Completion = std::function<void(bool)>;
+
     Studio();
-    bool openFile(const QString &filename);
-    bool saveFile(const QString &filename);
-    bool exportFile(const QString &filename);
+    bool idle() const;
+    void openFile(const QString &filename, Completion done = {});
+    void saveFile(const QString &filename, Completion done = {});
+    void exportFile(const QString &filename, Completion done = {});
+
+signals:
+    void previewApplied(double x, double y);
 
 private:
     void closeEvent(QCloseEvent *event) override;
     bool eventFilter(QObject *watched, QEvent *event) override;
-    bool submit(const QJsonObject &command, bool preview = false);
+    using Operation = std::function<void(Completion)>;
+    struct Job {
+        Operation start;
+        Completion done;
+    };
+    void enqueue(Operation start, Completion done = {});
+    void dispatch();
+    void movePoint(const QString &name, double x, double y, bool preview);
+    void submit(const QJsonObject &command, Completion done = {});
+    void edit(const QJsonObject &command, Completion done);
     bool pending() const;
-    bool apply();
+    void apply();
     void updateControls();
     void showNotice(const QString &message, bool problem = false);
     void updateDocument(const QJsonObject &reply);
@@ -33,13 +50,23 @@ private:
     void renameObject();
     void chooseColor();
 
-    bool confirmClose();
+    void confirmClose(Completion done);
+    void newDrawing();
+    void loadDrawing(const QString &filename, Completion done);
     bool write(const QString &path, const QByteArray &bytes);
     void open();
-    bool save(bool copy);
+    void save(bool copy);
+    QString savePath(bool copy);
+    void storeDrawing(const QString &filename, Completion done);
     void exportSvg();
 
     Session session;
+    std::deque<Job> jobs;
+    std::deque<QJsonObject> moves;
+    bool active = false;
+    bool dragging = false;
+    bool closing = false;
+    bool closePending = false;
     QJsonObject document;
     QJsonArray diagnostics;
     bool canUndo = false;
@@ -51,6 +78,7 @@ private:
     QTreeWidget *objects;
     QLabel *notice;
     QLabel *summary;
+    QPushButton *selectTool;
     QPushButton *applyButton;
     QPushButton *restore;
     QPushButton *fit;

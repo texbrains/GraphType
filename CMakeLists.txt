@@ -49,7 +49,7 @@ target_link_libraries(GraphTypeStudio PRIVATE GraphTypeUi)
 add_dependencies(GraphTypeStudio GraphTypeEngine)
 
 if(BUILD_TESTING)
-    add_executable(GraphTypeSmoke ui/smoke.cpp)
+    add_executable(GraphTypeSmoke ui/smoke.cpp ui/benchmark.cpp ui/benchmark.h ui/test_helpers.h)
     target_link_libraries(GraphTypeSmoke PRIVATE GraphTypeUi)
     add_dependencies(GraphTypeSmoke GraphTypeEngine)
     add_test(NAME desktop COMMAND GraphTypeSmoke --language en)

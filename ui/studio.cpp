@@ -16,36 +16,109 @@ bool Studio::pending() const {
     return source->toPlainText() != document["source"].toString();
 }
 
-bool Studio::apply() {
-    return !pending() || submit({{"op", "apply"}, {"source", source->toPlainText()}});
+bool Studio::idle() const {
+    return !active && moves.empty() && jobs.empty();
 }
 
-bool Studio::submit(const QJsonObject &command, bool preview) {
-    const auto reply = session.request(command);
-    if (!reply["ok"].toBool()) {
-        if (command["op"] == "move" && !submit({{"op", "inspect"}}))
-            return false;
-        showNotice(reply["error"].toString(), true);
-        return false;
-    }
-    if (!canvas->display(reply)) {
-        // A missing delta invalidates the base for both graphics and document edits.
-        if (!reply["reset"].toBool())
-            return submit({{"op", "inspect"}});
-        showNotice(tr("Could not display the generated SVG."), true);
-        return false;
+void Studio::apply() {
+    if (pending())
+        submit({{"op", "apply"}, {"source", source->toPlainText()}});
+}
+
+void Studio::enqueue(Operation start, Completion done) {
+    jobs.push_back({std::move(start), std::move(done)});
+    dispatch();
+}
+
+void Studio::movePoint(const QString &name, double x, double y, bool preview) {
+    // Coalesce only the unsubmitted preview. Each release ends a gesture
+    // and must survive further input until the engine has committed it.
+    if (!moves.empty() && moves.back().value("preview").toBool())
+        moves.pop_back();
+    dragging = preview;
+    moves.push_back({{"op", "move"}, {"name", name}, {"x", x}, {"y", y}, {"preview", preview}});
+    dispatch();
+}
+
+void Studio::dispatch() {
+    // While a document operation is queued, let the current gesture finish
+    // but don't start another gesture against a soon-to-be replaced view.
+    if (!dragging && !jobs.empty())
+        canvas->setAttribute(Qt::WA_TransparentForMouseEvents);
+    if (active || (dragging && moves.empty()))
+        return;
+    if (idle()) {
+        source->setReadOnly(false);
+        canvas->setAttribute(Qt::WA_TransparentForMouseEvents, false);
+        applyButton->setEnabled(pending());
+        restore->setEnabled(applyButton->isEnabled());
+        return;
     }
 
-    if (preview) {
-        showNotice(QString("%1   (%2, %3)").arg(command["name"].toString())
-                       .arg(command["x"].toDouble(), 0, 'f', 3)
-                       .arg(command["y"].toDouble(), 0, 'f', 3));
-        return true;
+    active = true;
+    if (!source->isReadOnly()) {
+        source->setReadOnly(true);
+        applyButton->setEnabled(false);
+        restore->setEnabled(false);
     }
+    auto finish = [this] {
+        active = false;
+        dispatch();
+    };
+    if (!moves.empty()) {
+        auto command = std::move(moves.front());
+        moves.pop_front();
+        edit(command, [finish](bool) { finish(); });
+        return;
+    }
+    auto job = std::move(jobs.front());
+    jobs.pop_front();
+    job.start([finish, done = std::move(job.done)](bool ok) {
+        if (done)
+            done(ok);
+        finish();
+    });
+}
 
-    updateDocument(reply);
-    updateControls();
-    return true;
+void Studio::submit(const QJsonObject &command, Completion done) {
+    enqueue([this, command](Completion finish) { edit(command, finish); }, std::move(done));
+}
+
+void Studio::edit(const QJsonObject &command, Completion done) {
+    session.request(command, [this, command, done = std::move(done)](const QJsonObject &reply) {
+        const bool preview = command["preview"].toBool();
+        const bool ok = reply["ok"].toBool();
+        if (!ok || !canvas->display(reply)) {
+            const auto error = ok ? tr("Could not display the generated SVG.") : reply["error"].toString();
+            // A rejected release must restore the accepted scene. A missing
+            // base also invalidates the document patch, so recover both together.
+            if ((ok && !reply["reset"].toBool()) || (!ok && !preview && command["op"] == "move")) {
+                edit({{"op", "inspect"}}, [this, done, ok, error](bool recovered) {
+                    if (recovered && !ok)
+                        showNotice(error, true);
+                    done(ok && recovered);
+                });
+            } else {
+                showNotice(error, true);
+                done(false);
+            }
+            return;
+        }
+
+        if (preview) {
+            const auto x = command["x"].toDouble();
+            const auto y = command["y"].toDouble();
+            showNotice(QString("%1   (%2, %3)").arg(command["name"].toString())
+                           .arg(x, 0, 'f', 3).arg(y, 0, 'f', 3));
+            emit previewApplied(x, y);
+        } else {
+            updateDocument(reply);
+            updateControls();
+        }
+        // QWidget::update schedules painting. Start the next request now,
+        // before the event loop paints the frame we just accepted.
+        done(true);
+    });
 }
 
 void Studio::updateDocument(const QJsonObject &reply) {
@@ -108,8 +181,8 @@ void Studio::updateControls() {
 
     canvas->setEnabled(!draft);
     fit->setEnabled(!draft && document.contains("frame"));
-    restore->setEnabled(draft);
-    applyButton->setEnabled(draft);
+    restore->setEnabled(draft && !active);
+    applyButton->setEnabled(draft && !active);
     exportButton->setEnabled(!draft);
     undo->setEnabled(!draft && canUndo);
     redo->setEnabled(!draft && canRedo);
@@ -142,8 +215,10 @@ void Studio::addObject(const QString &prefix, const QString &expression) {
     while (existing.contains(next(i)))
         ++i;
     const auto name = next(i);
-    if (submit({{"op", "append"}, {"source", name + " = " + expression}}))
-        objects->setCurrentItem(objects->findItems(name, Qt::MatchExactly).first());
+    submit({{"op", "append"}, {"source", name + " = " + expression}}, [this, name](bool ok) {
+        if (ok)
+            objects->setCurrentItem(objects->findItems(name, Qt::MatchExactly).first());
+    });
 }
 
 void Studio::listObjects(const QJsonArray &rows) {
@@ -193,9 +268,10 @@ void Studio::renameObject() {
 void Studio::chooseColor() {
     auto *item = objects->currentItem();
     const auto original = item->data(0, Qt::UserRole + 1).value<QColor>();
+    const auto name = item->text(0);
     const auto shade = QColorDialog::getColor(original, this, tr("Object color"));
     if (shade.isValid() && shade != original)
-        submit({{"op", "style"}, {"name", item->text(0)}, {"color", shade.name()}});
+        submit({{"op", "style"}, {"name", name}, {"color", shade.name()}});
 }
 
 // With a draft, Ctrl+Z belongs to the text editor. Otherwise it changes the whole figure.

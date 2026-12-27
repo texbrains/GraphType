@@ -1,48 +1,19 @@
-// Runs against the real sibling engine. Usage: GraphTypeSmoke [screenshot.png] [--language locale].
-#include "canvas.h"
-#include "studio.h"
+// Runs against the real sibling engine. Usage: GraphTypeSmoke [screenshot.png|benchmark] [--language locale].
+#include "benchmark.h"
+#include "test_helpers.h"
 #include "theme.h"
 #include "translations.h"
 
-#include <QElapsedTimer>
 #include <QFile>
-#include <QHash>
-#include <QJsonArray>
-#include <QKeyEvent>
+#include <QJsonDocument>
 #include <QLabel>
 #include <QLocale>
 #include <QPaintEvent>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 
-#include <algorithm>
-#include <array>
-#include <cstdio>
-
 namespace {
-void check(bool passed, const char *message) {
-    if (!passed)
-        qFatal("%s", message);
-}
-
-QHash<QString, QJsonObject> points(const QJsonObject &frame) {
-    QHash<QString, QJsonObject> result;
-    for (const auto value : frame["upsert"].toArray()) {
-        const auto part = value.toObject();
-        if (part["layer"].toInt() == 2) {
-            const auto point = part["point"].toObject();
-            result.insert(point["name"].toString(), point);
-        }
-    }
-    return result;
-}
-
-QPoint location(const Canvas &canvas, const QJsonObject &point) {
-    return canvas.toWidget({point["px"].toDouble(), point["py"].toDouble()}).toPoint();
-}
-
 class PaintRecorder final : public QObject {
 public:
     QRegion region;
@@ -61,7 +32,7 @@ void checkCanvasUpdates() {
     canvas.resize(940, 680);
     canvas.show();
     const QString line = "A=(0,0)\nB=(4,0)\ns=segment(A,B)";
-    const auto initial = engine.request({{"op", "apply"}, {"source", line + "\nC=(2,0)"}});
+    const auto initial = request(engine, {{"op", "apply"}, {"source", line + "\nC=(2,0)"}});
     check(initial["reset"].toBool() && canvas.display(initial), "Missing initial canvas");
     const auto original = canvas.grab().toImage();
 
@@ -76,7 +47,7 @@ void checkCanvasUpdates() {
     check(canvas.display(initial), "Cannot restore full frame");
 
     QJsonObject move{{"op", "move"}, {"name", "C"}, {"x", 3}, {"y", 0.5}, {"preview", true}};
-    const auto patch = engine.request(move);
+    const auto patch = request(engine, move);
     bool reusedLabel = false;
     for (const auto value : patch["upsert"].toArray()) {
         const auto part = value.toObject();
@@ -102,11 +73,11 @@ void checkCanvasUpdates() {
 
     const auto preview = canvas.grab().toImage();
     move["preview"] = false;
-    check(preview != original && canvas.display(engine.request(move)) && canvas.grab().toImage() == preview,
+    check(preview != original && canvas.display(request(engine, move)) && canvas.grab().toImage() == preview,
           "Drag release did not reuse the preview");
     auto checkSnapshot = [&] {
         const auto incremental = canvas.grab().toImage();
-        const auto snapshot = engine.request({{"op", "inspect"}});
+        const auto snapshot = request(engine, {{"op", "inspect"}});
         check(snapshot["reset"].toBool() && canvas.display(snapshot)
                   && canvas.grab().toImage() == incremental, "Incremental view differs from a full render");
     };
@@ -114,70 +85,20 @@ void checkCanvasUpdates() {
     canvas.resize(1120, 770);
     checkSnapshot();
     const auto resized = canvas.grab().toImage();
-    const auto reduced = engine.request({{"op", "apply"}, {"source", line}});
+    const auto reduced = request(engine, {{"op", "apply"}, {"source", line}});
     check(!reduced["remove"].toArray().isEmpty() && canvas.display(reduced)
               && canvas.grab().toImage() != resized, "Removing a point left stale ink");
     checkSnapshot();
 }
 
-void ctrlEnter(QPlainTextEdit *editor) {
-    for (auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
-        QKeyEvent event(type, Qt::Key_Return, Qt::ControlModifier);
-        QApplication::sendEvent(editor, &event);
-    }
-    QApplication::processEvents();
-}
 
-void mouse(Canvas *canvas, QEvent::Type type, QPointF position) {
-    auto button = type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton;
-    auto buttons = type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton;
-    QMouseEvent event(type, position, canvas->mapToGlobal(position), button, buttons, Qt::NoModifier);
-    QApplication::sendEvent(canvas, &event);
-}
-
-// Opt-in timing, with no machine-dependent pass threshold. Include Qt painting
-// and the child process round trip, excluding the window manager and display.
-void benchmarkDrag(QPlainTextEdit *editor, Canvas *canvas, bool fanOut) {
-    QStringList lines;
-    for (int i = 0; i < (fanOut ? 256 : 512); ++i) {
-        lines << QString("P%1=(%2,%3)").arg(i).arg(i % 20).arg(i / 20);
-        if (fanOut && i)
-            lines << QString("s%1=segment(P0,P%1)").arg(i);
-    }
-    const auto source = lines.join('\n');
-    editor->setPlainText(source);
-    ctrlEnter(editor);
-    check(canvas->isEnabled(), "Benchmark source failed");
-    Session reference;
-    const auto anchors = points(reference.request({{"op", "apply"}, {"source", source}}));
-    check(anchors.contains("P0"), "Missing benchmark handle");
-    const auto start = location(*canvas, anchors["P0"]);
-    mouse(canvas, QEvent::MouseButtonPress, start);
-    QApplication::processEvents();
-
-    PaintRecorder paints;
-    canvas->installEventFilter(&paints);
-    std::array<double, 100> times;
-    QPointF target;
-    for (int i = -5; i < int(times.size()); ++i) {
-        paints.region = {};
-        target = start + QPointF(24 + 2 * i, -16 - i);
-        QElapsedTimer timer;
-        timer.start();
-        mouse(canvas, QEvent::MouseMove, target);
-        QApplication::processEvents();
-        const auto elapsed = timer.nsecsElapsed();
-        check(!paints.region.isEmpty(), "Missing benchmark paint");
-        if (i >= 0)
-            times[i] = double(elapsed) / 1e6;
-    }
-    canvas->removeEventFilter(&paints);
-    mouse(canvas, QEvent::MouseButtonRelease, target);
-    check(editor->toPlainText() != source, "Benchmark drag did not commit");
-    std::sort(times.begin(), times.end());
-    std::printf("%s (100 frames, ms) median %.2f  p95 %.2f  max %.2f\n",
-                fanOut ? "255 dependent segments" : "512 labeled points",
-                (times[49] + times[50]) / 2, times[94], times.back());
+bool fileAction(Studio &studio, void (Studio::*action)(const QString &, Studio::Completion),
+                const QString &path) {
+    std::optional<bool> result;
+    (studio.*action)(path, [&](bool ok) { result = ok; });
+    waitIdle(studio);
+    check(result.has_value(), "File operation did not complete");
+    return *result;
 }
 }
 
@@ -195,12 +116,11 @@ int main(int argc, char **argv) {
         auto *button = studio.findChild<QPushButton *>(id);
         check(button && button->isEnabled(), "Button unavailable");
         button->click();
+        waitIdle(studio);
     };
-    QApplication::processEvents();
+    waitIdle(studio);
     if (app.arguments().value(1) == "benchmark") {
-        benchmarkDrag(editor, canvas, false);
-        click("undo");
-        benchmarkDrag(editor, canvas, true);
+        benchmarkDrag(studio);
         return 0;
     }
     const bool chinese = QLocale().language() == QLocale::Chinese;
@@ -211,6 +131,7 @@ int main(int argc, char **argv) {
         const auto position = canvas->toWidget(page);
         mouse(canvas, QEvent::MouseButtonPress, position);
         mouse(canvas, QEvent::MouseButtonRelease, position);
+        waitIdle(studio);
     };
     const QPointF a(250, 320), b(650, 320), m(450, 320);
     click("point");
@@ -240,6 +161,7 @@ int main(int argc, char **argv) {
     editor->setPlainText(valid);
     check(!canvas->isEnabled(), "Unapplied edits must lock the canvas");
     ctrlEnter(editor);
+    waitIdle(studio);
     check(canvas->isEnabled() && objects->topLevelItemCount() == 8, "Ctrl+Enter did not apply");
     if (app.arguments().size() > 1 && !app.arguments().at(1).startsWith("--"))
         check(studio.grab().save(app.arguments().at(1)), "Cannot save preview");
@@ -247,6 +169,7 @@ int main(int argc, char **argv) {
     editor->appendPlainText("X = (1,");
     const auto invalid = editor->toPlainText();
     ctrlEnter(editor);
+    waitIdle(studio);
     auto *notice = studio.findChild<QLabel *>("notice");
     const auto line = QString(chinese ? "第 %1 行" : "Line %1").arg(editor->blockCount());
     check(notice && notice->text().startsWith(line),
@@ -257,17 +180,20 @@ int main(int argc, char **argv) {
     check(canvas->isEnabled() && editor->toPlainText() == valid, "Restore failed");
 
     Session reference;
-    const auto scene = reference.request({{"op", "apply"}, {"source", valid}});
+    const auto scene = request(reference, {{"op", "apply"}, {"source", valid}});
     const auto handles = points(scene);
     check(handles.size() == 4 && handles.contains("M") && !handles["M"]["free"].toBool(),
           "Expected three free points and a midpoint");
     const QPointF start = location(*canvas, handles["P"]);
     mouse(canvas, QEvent::MouseButtonPress, start);
     mouse(canvas, QEvent::MouseMove, start + QPointF(36, -44));
+    waitIdle(studio);
     check(canvas->grab().toImage() != before, "Drag preview did not change the canvas");
     mouse(canvas, QEvent::MouseMove, start + QPointF(60, -54));
+    waitIdle(studio);
     const auto preview = canvas->grab().toImage();
     mouse(canvas, QEvent::MouseButtonRelease, start + QPointF(60, -54));
+    waitIdle(studio);
     check(canvas->grab().toImage() == preview, "Release changed the drag framing");
     const auto moved = editor->toPlainText();
     check(moved != valid, "Drag did not update source");
@@ -277,16 +203,65 @@ int main(int argc, char **argv) {
     check(editor->toPlainText() == moved, "Redo failed");
     QTemporaryDir folder;
     check(folder.isValid(), "Missing temporary directory");
+
+    click("undo");
+    // Without pumping the event loop, only the first request can be in flight.
+    int previews = 0;
+    const auto subscription = QObject::connect(&studio, &Studio::previewApplied, &studio,
+                                                [&](double, double) { ++previews; });
+    mouse(canvas, QEvent::MouseButtonPress, start);
+    for (int i = 0; i < 40; ++i)
+        mouse(canvas, QEvent::MouseMove, start + QPointF(21 + i, -54));
+    check(!studio.idle() && previews == 0, "Input waited for an engine response");
+    waitIdle(studio);
+    check(previews == 2 && canvas->grab().toImage() == preview && editor->toPlainText() == valid,
+          "Rapid moves must keep the latest preview without committing");
+    mouse(canvas, QEvent::MouseMove, start + QPointF(30, -24));
+    mouse(canvas, QEvent::MouseMove, start + QPointF(50, -26));
+    mouse(canvas, QEvent::MouseButtonRelease, start + QPointF(60, -54));
+    const auto queued = folder.filePath("after-release.json");
+    check(fileAction(studio, &Studio::saveFile, queued), "Save queued behind release failed");
+    QObject::disconnect(subscription);
+    QFile snapshot(queued);
+    check(previews == 3 && editor->toPlainText() == moved && snapshot.open(QIODevice::ReadOnly)
+              && QJsonDocument::fromJson(snapshot.readAll()).object()["source"] == moved,
+          "A pending preview superseded release or save used an older position");
+    click("undo");
+    check(editor->toPlainText() == valid, "Coalesced drag created multiple undo entries");
+
+    // Start another gesture before the first acknowledgement reaches the UI.
+    const auto second = location(*canvas, handles["Q"]);
+    mouse(canvas, QEvent::MouseButtonPress, start);
+    mouse(canvas, QEvent::MouseMove, start + QPointF(20, -24));
+    mouse(canvas, QEvent::MouseButtonRelease, start + QPointF(60, -54));
+    mouse(canvas, QEvent::MouseButtonPress, second);
+    mouse(canvas, QEvent::MouseMove, second + QPointF(-17, -25));
+    mouse(canvas, QEvent::MouseButtonRelease, second + QPointF(-35, -50));
+    waitIdle(studio);
+    check(editor->toPlainText() != moved, "Second drag did not commit");
+    click("undo");
+    check(editor->toPlainText() == moved, "A later gesture replaced the previous release");
+    click("undo");
+    check(editor->toPlainText() == valid, "Two rapid drags must commit in order");
+
+    mouse(canvas, QEvent::MouseButtonPress, start);
+    mouse(canvas, QEvent::MouseMove, start + QPointF(35, -44));
+    mouse(canvas, QEvent::MouseButtonRelease, start + QPointF(1e7, 0));
+    waitIdle(studio);
+    check(canvas->grab().toImage() == before && editor->toPlainText() == valid,
+          "Rejected release did not restore the committed scene");
+    click("redo");
+    check(editor->toPlainText() == moved, "Rejected release changed history");
     const auto file = folder.filePath("图稿.json");
     const auto svg = folder.filePath("中线.svg");
     editor->appendPlainText("# 中线与圆");
     const auto saved = editor->toPlainText();
-    check(studio.saveFile(file) && !studio.isWindowModified(), "Native save failed");
-    check(!studio.exportFile(file), "Export must protect the native document");
+    check(fileAction(studio, &Studio::saveFile, file) && !studio.isWindowModified(), "Native save failed");
+    check(!fileAction(studio, &Studio::exportFile, file), "Export must protect the native document");
     const auto expected = chinese ? "请选择其他文件，以免覆盖图稿。"
                                   : "Choose a different file to avoid overwriting the drawing.";
     check(notice && notice->text() == expected, "Incorrect error language");
-    check(studio.exportFile(svg), "SVG export failed");
+    check(fileAction(studio, &Studio::exportFile, svg), "SVG export failed");
     auto read = [](const QString &path) {
         QFile input(path);
         check(input.open(QIODevice::ReadOnly), "Cannot open saved file");
@@ -295,13 +270,13 @@ int main(int argc, char **argv) {
     const auto exported = read(svg);
     check(exported.startsWith("<svg ") && exported.contains("<path "), "Missing vector labels");
     click("new");
-    check(studio.openFile(file) && editor->toPlainText() == saved, "Reopening lost source");
-    check(studio.exportFile(svg) && read(svg) == exported, "Reopening changed the SVG");
-    check(!studio.openFile(svg) && editor->toPlainText() == saved, "Invalid input replaced the drawing");
+    check(fileAction(studio, &Studio::openFile, file) && editor->toPlainText() == saved, "Reopening lost source");
+    check(fileAction(studio, &Studio::exportFile, svg) && read(svg) == exported, "Reopening changed the SVG");
+    check(!fileAction(studio, &Studio::openFile, svg) && editor->toPlainText() == saved, "Invalid input replaced the drawing");
     editor->appendPlainText("X=invalid");
-    check(!studio.saveFile(file) && editor->toPlainText().endsWith("X=invalid"), "Invalid draft was lost");
+    check(!fileAction(studio, &Studio::saveFile, file) && editor->toPlainText().endsWith("X=invalid"), "Invalid draft was lost");
     click("restore");
-    check(studio.openFile(file) && editor->toPlainText() == saved, "Invalid draft overwrote the file");
+    check(fileAction(studio, &Studio::openFile, file) && editor->toPlainText() == saved, "Invalid draft overwrote the file");
     checkCanvasUpdates();
     qInfo("GraphType UI smoke passed");
 }
