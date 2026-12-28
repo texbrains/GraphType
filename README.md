@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="ui/texbrains.svg" height="54" alt="">&ensp;<img src="ui/wordmark.svg" height="60" alt="GraphType">
+<img src="ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
-**Scientific vector drawing** &ensp;·&ensp; <sub>by <a href="https://texbrains.com/">TeXBrains</a></sub>
+<h3>Graphs, done right.</h3>
 
-<h3>Move a point. The whole construction follows.</h3>
-
-<a href="#build">Build</a>&emsp;·&emsp;<a href="examples/">Examples</a>&emsp;·&emsp;<a href="docs/development.md#mcp">MCP</a>&emsp;·&emsp;<a href="docs/README.md">Design notes (Chinese)</a>
+<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">Get&nbsp;started</a>&emsp;<a href="#examples">Examples</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">How&nbsp;it&nbsp;works</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](LICENSE)
@@ -18,50 +16,52 @@
 </div>
 
 <p align="center">
-  <a href="docs/assets/studio.png"><img src="docs/assets/studio.png" width="920" alt="GraphType · Scientific vector drawing"></a>
+<a href="docs/assets/workspace.webp">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/studio.png">
+  <img src="docs/assets/workspace.webp" width="940" alt="GraphType · Triangle with incircle and circumcircle">
+</picture>
+</a>
 </p>
 
-## One drawing, two ways to edit
+## Features
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/assets/diameter.svg" width="100%" alt="Draw on the canvas"><br>
-<b>Draw on the canvas</b><br>
-Place two points and select Midpoint. Use the midpoint as the center of a circle through either endpoint.
+<a href="docs/assets/diameter.svg"><img src="docs/assets/geometry.svg" width="100%" alt="Dynamic geometry"></a><br>
+<b>Dynamic geometry</b><br>
+Construct the midpoint M of segment AB. Moving either endpoint keeps M halfway between A and B.
 </td>
 <td width="50%" valign="top">
-<img src="docs/assets/circles.svg" width="100%" alt="Edit the source"><br>
-<b>Edit the source</b><br>
-Add the inner circle, then drag B or change its coordinates. Both circles follow. One undo reverses the edit.
+<a href="examples/triangle.txt"><img src="docs/assets/source.svg" width="100%" alt="Source editor"></a><br>
+<b>Source editor</b><br>
+Select a circle and press <kbd>F4</kbd> to find its declaration. Click a declaration to select the corresponding shape.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="docs/assets/circles.svg"><img src="docs/assets/formats.svg" width="100%" alt="Save and export"></a><br>
+<b>Save and export</b><br>
+Save the editable drawing as JSON. Export an SVG for your paper with vector lines and labels.
+</td>
+<td width="50%" valign="top">
+<a href="docs/development.md#mcp"><img src="docs/assets/preview.svg" width="100%" alt="MCP server"></a><br>
+<b>MCP server</b><br>
+Inspect a drawing and preview edits before applying them. The MCP server runs in a separate session.
 </td>
 </tr>
 </table>
 
-Open the **Source** tab in the right panel, paste the declarations below and choose **Apply changes**. Click the outline of the inner circle to change its color. **Locate source** takes you to its declaration.
+## Get started
 
-```text
-A = (0, 0)
-B = (4, 2)
-M = midpoint(A, B)
-diameter = segment(A, B)
-outer = circle(M, A)
-
-N = midpoint(M, B)
-inner = circle(N, B)
-```
-
-Choose **File → Save** to keep the drawing editable as JSON, or export SVG. The MCP server runs in a separate session.
-
-<a id="build"></a>
-
-## Build from source
-
-GraphType is in early development. The desktop interface supports English and Simplified Chinese. To switch, click the globe icon, choose a language and restart the editor.
+GraphType is a scientific drawing editor in early development. The desktop app supports English and Simplified Chinese. To switch, click the globe icon, choose a language and restart the editor.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
+git clone https://github.com/texbrains/GraphType.git
+cd GraphType
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
@@ -69,4 +69,38 @@ ctest --test-dir build -C Release --output-on-failure
 
 Run · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./build/rust/release/GraphTypeStudio`
 
-[Build guide](docs/development.md) · [MCP](docs/development.md#mcp) · [AGPL-3.0](LICENSE)
+See **File → Keyboard shortcuts** for key bindings. [Development guide](docs/development.md#desktop)
+
+## Examples
+
+[Triangle with incircle and circumcircle](examples/triangle.txt) · [Two circles on a diameter](examples/circles.txt)
+
+Open **Source**, paste the example and choose **Apply changes**. Drag C, then undo the move in one step.
+
+```text
+A = (0, 0)
+B = (4, 0)
+C = (1, 3)
+
+frame = triangle(A, B, C)
+inner = incircle(A, B, C)
+outer = circumcircle(A, B, C)
+```
+
+<a id="mcp"></a>
+
+## MCP server
+
+Configure your Model Context Protocol (MCP) client to run the built `graphtype` executable with `--mcp`, or start the server from the repository root with Cargo.
+
+```sh
+cargo run --locked -- --mcp
+```
+
+Read the revision with `scene.inspect`. Use [`scene.apply`](docs/development.md#mcp) to preview an edit, then submit it with `preview` set to `false`. Call `render.preview` to get the SVG.
+
+## How it works
+
+The Qt canvas and source editor share one Rust drawing model. GraphType uses the [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) typesetting library for point labels. The TexType app is optional.
+
+[Development guide](docs/development.md) · <a href="docs/README.md">Design notes (Chinese)</a> · [License](LICENSE)

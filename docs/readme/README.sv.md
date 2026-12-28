@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
-**Vetenskaplig vektorgrafik** &ensp;·&ensp; <sub>av <a href="https://texbrains.com/">TeXBrains</a></sub>
+<h3>Graphs, done right.</h3>
 
-<h3>Flytta en punkt. Hela konstruktionen följer med.</h3>
-
-<a href="#build">Bygg</a>&emsp;·&emsp;<a href="../../examples/">Exempel</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">Designanteckningar (på kinesiska)</a>
+<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">Kom&nbsp;igång</a>&emsp;<a href="#examples">Exempel</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">Så&nbsp;fungerar&nbsp;det</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
@@ -18,50 +16,54 @@
 </div>
 
 <p align="center">
-  <a href="../assets/studio.png"><img src="../assets/studio.png" width="920" alt="GraphType · Vetenskaplig vektorgrafik"></a>
+<a href="../assets/workspace.webp">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../assets/studio.png">
+  <img src="../assets/workspace.webp" width="940" alt="GraphType · Triangel med inskriven och omskriven cirkel">
+</picture>
+</a>
 </p>
 
-## En ritning, två sätt att redigera
+## Funktioner
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="../assets/diameter.svg" width="100%" alt="Rita på ritytan"><br>
-<b>Rita på ritytan</b><br>
-Placera ut två punkter och välj ”Midpoint”. Rita en cirkel med mittpunkten som centrum så att den går genom en av ändpunkterna.
+<a href="../assets/diameter.svg"><img src="../assets/geometry.svg" width="100%" alt="Dynamisk geometri"></a><br>
+<b>Dynamisk geometri</b><br>
+Konstruera mittpunkten M på sträckan AB. När du drar i en av ändpunkterna ligger M kvar mitt emellan A och B.
 </td>
 <td width="50%" valign="top">
-<img src="../assets/circles.svg" width="100%" alt="Redigera källkoden"><br>
-<b>Redigera källkoden</b><br>
-Lägg till den inre cirkeln. Dra i B eller ändra punktens koordinater. Båda cirklarna uppdateras samtidigt. Med ”Undo” återställer du hela ändringen i ett steg.
+<a href="../../examples/triangle.txt"><img src="../assets/source.svg" width="100%" alt="Källkodsredigerare"></a><br>
+<b>Källkodsredigerare</b><br>
+Markera en cirkel och tryck på <kbd>F4</kbd> för att gå till dess deklaration. Klicka på en deklaration för att markera motsvarande figur.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Spara och exportera"></a><br>
+<b>Spara och exportera</b><br>
+Spara konstruktionen som JSON. Exportera en SVG-fil med vektoriserade linjer och etiketter till din artikel.
+</td>
+<td width="50%" valign="top">
+<a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP-server"></a><br>
+<b>MCP-server</b><br>
+Använd MCP för att granska ritningen och förhandsvisa ändringarna innan du tillämpar dem. Servern har en egen session.
 </td>
 </tr>
 </table>
 
-Öppna fliken **Source** i panelen till höger, klistra in deklarationerna nedan och välj **Apply changes**. Klicka på den inre cirkelns kontur för att ändra färg. Med **Locate source** går du till cirkelns deklaration.
+<a id="get-started"></a>
 
-```text
-A = (0, 0)
-B = (4, 2)
-M = midpoint(A, B)
-diameter = segment(A, B)
-outer = circle(M, A)
-
-N = midpoint(M, B)
-inner = circle(N, B)
-```
-
-Välj **File → Save** för att spara ritningen som en redigerbar JSON-fil. Du kan också exportera den som SVG. MCP-servern körs i en egen session.
-
-<a id="build"></a>
-
-## Bygg från källkoden
+## Kom igång
 
 GraphType är i ett tidigt utvecklingsskede. Skrivbordsappen finns på engelska och förenklad kinesiska. Klicka på jordglobsikonen, välj språk och starta om redigeraren.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
+git clone https://github.com/texbrains/GraphType.git
+cd GraphType
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
@@ -69,4 +71,42 @@ ctest --test-dir build -C Release --output-on-failure
 
 Kör · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./build/rust/release/GraphTypeStudio`
 
-[Bygginstruktioner](../development.md) · [MCP](../development.md#mcp) · [AGPL-3.0](../../LICENSE)
+Öppna **File → Keyboard shortcuts** för att se kortkommandona. [Utvecklingsguide](../development.md#desktop)
+
+<a id="examples"></a>
+
+## Exempel
+
+[Triangel med inskriven och omskriven cirkel](../../examples/triangle.txt) · [Två cirklar på en diameter](../../examples/circles.txt)
+
+Öppna **Source**, klistra in exemplet och välj **Apply changes**. Dra C och ångra hela förflyttningen i ett enda steg.
+
+```text
+A = (0, 0)
+B = (4, 0)
+C = (1, 3)
+
+frame = triangle(A, B, C)
+inner = incircle(A, B, C)
+outer = circumcircle(A, B, C)
+```
+
+<a id="mcp"></a>
+
+## MCP-server
+
+Ange sökvägen till den kompilerade programfilen `graphtype` och argumentet `--mcp` i MCP-klienten. Du kan också starta servern med Cargo från projektarkivets rotkatalog.
+
+```sh
+cargo run --locked -- --mcp
+```
+
+Läs av revisionen med `scene.inspect`, förhandsvisa och bekräfta ändringarna med [`scene.apply`](../development.md#mcp) och hämta sedan SVG-filen med `render.preview`.
+
+<a id="how-it-works"></a>
+
+## Så fungerar det
+
+Ritytan i Qt och källkodsredigeraren delar samma ritmodell i Rust. GraphType använder sättningsbiblioteket från [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) för etiketterna. Appen TexType är valfri.
+
+[Utvecklingsguide](../development.md) · <a href="../README.md">Designanteckningar (på kinesiska)</a> · [Licens](../../LICENSE)

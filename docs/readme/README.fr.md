@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
-**Dessin vectoriel scientifique** &ensp;·&ensp; <sub>par <a href="https://texbrains.com/">TeXBrains</a></sub>
+<h3>Graphs, done right.</h3>
 
-<h3>Déplacez un point. Toute la construction suit.</h3>
-
-<a href="#build">Compilation</a>&emsp;·&emsp;<a href="../../examples/">Exemples</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">Notes de conception (en chinois)</a>
+<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">Premiers&nbsp;pas</a>&emsp;<a href="#examples">Exemples</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">Fonctionnement</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
@@ -18,50 +16,54 @@
 </div>
 
 <p align="center">
-  <a href="../assets/studio.png"><img src="../assets/studio.png" width="920" alt="GraphType · Dessin vectoriel scientifique"></a>
+<a href="../assets/workspace.webp">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../assets/studio.png">
+  <img src="../assets/workspace.webp" width="940" alt="GraphType · Triangle et cercles inscrit et circonscrit">
+</picture>
+</a>
 </p>
 
-## Un dessin, deux façons de le modifier
+## Fonctionnalités
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="../assets/diameter.svg" width="100%" alt="Dessiner sur le canevas"><br>
-<b>Dessiner sur le canevas</b><br>
-Placez deux points et choisissez « Midpoint ». Prenez ce milieu comme centre et tracez un cercle passant par l’une des deux extrémités.
+<a href="../assets/diameter.svg"><img src="../assets/geometry.svg" width="100%" alt="Géométrie dynamique"></a><br>
+<b>Géométrie dynamique</b><br>
+Construisez le milieu M du segment AB. Quand vous déplacez une extrémité, M reste à mi-chemin entre A et B.
 </td>
 <td width="50%" valign="top">
-<img src="../assets/circles.svg" width="100%" alt="Modifier le code source"><br>
-<b>Modifier le code source</b><br>
-Ajoutez le cercle intérieur. Faites glisser B ou modifiez ses coordonnées. Les deux cercles se mettent à jour ensemble. Une seule annulation suffit pour rétablir le dessin précédent.
+<a href="../../examples/triangle.txt"><img src="../assets/source.svg" width="100%" alt="Éditeur de code source"></a><br>
+<b>Éditeur de code source</b><br>
+Sélectionnez un cercle et appuyez sur <kbd>F4</kbd> pour accéder à sa déclaration. Cliquez sur une déclaration pour sélectionner la figure correspondante.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Enregistrement et export"></a><br>
+<b>Enregistrement et export</b><br>
+Enregistrez la construction au format JSON. Pour votre article, exportez un fichier SVG dont les traits et les légendes restent vectoriels.
+</td>
+<td width="50%" valign="top">
+<a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="Serveur MCP"></a><br>
+<b>Serveur MCP</b><br>
+Avec MCP, examinez le dessin et prévisualisez les modifications avant de les appliquer. Le serveur dispose de sa propre session.
 </td>
 </tr>
 </table>
 
-Ouvrez l’onglet **Source** du volet de droite, collez les déclarations ci-dessous et cliquez sur **Apply changes**. Cliquez sur le contour du cercle intérieur pour changer sa couleur. **Locate source** vous amène à sa déclaration.
+<a id="get-started"></a>
 
-```text
-A = (0, 0)
-B = (4, 2)
-M = midpoint(A, B)
-diameter = segment(A, B)
-outer = circle(M, A)
-
-N = midpoint(M, B)
-inner = circle(N, B)
-```
-
-Choisissez **File → Save** pour enregistrer le dessin au format JSON et pouvoir le modifier plus tard. Vous pouvez aussi l’exporter en SVG. Le serveur MCP fonctionne dans sa propre session.
-
-<a id="build"></a>
-
-## Compiler à partir des sources
+## Premiers pas
 
 GraphType en est au début de son développement. L’interface de bureau est disponible en anglais et en chinois simplifié. Cliquez sur l’icône du globe, choisissez la langue, puis redémarrez l’éditeur.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
+git clone https://github.com/texbrains/GraphType.git
+cd GraphType
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
@@ -69,4 +71,42 @@ ctest --test-dir build -C Release --output-on-failure
 
 Lancer · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./build/rust/release/GraphTypeStudio`
 
-[Guide de compilation](../development.md) · [MCP](../development.md#mcp) · [AGPL-3.0](../../LICENSE)
+Pour consulter les raccourcis clavier, ouvrez **File → Keyboard shortcuts**. [Guide de développement](../development.md#desktop)
+
+<a id="examples"></a>
+
+## Exemples
+
+[Triangle et cercles inscrit et circonscrit](../../examples/triangle.txt) · [Deux cercles sur un diamètre](../../examples/circles.txt)
+
+Ouvrez **Source**, collez l’exemple et choisissez **Apply changes**. Déplacez C, puis annulez tout le déplacement en une seule fois.
+
+```text
+A = (0, 0)
+B = (4, 0)
+C = (1, 3)
+
+frame = triangle(A, B, C)
+inner = incircle(A, B, C)
+outer = circumcircle(A, B, C)
+```
+
+<a id="mcp"></a>
+
+## Serveur MCP
+
+Indiquez à votre client MCP le chemin de l’exécutable `graphtype` obtenu après compilation et l’argument `--mcp`. Vous pouvez aussi lancer le serveur avec Cargo depuis la racine du dépôt.
+
+```sh
+cargo run --locked -- --mcp
+```
+
+Relevez la révision avec `scene.inspect`, prévisualisez puis validez les modifications avec [`scene.apply`](../development.md#mcp) et récupérez le SVG avec `render.preview`.
+
+<a id="how-it-works"></a>
+
+## Fonctionnement
+
+La zone de dessin Qt et l’éditeur de code source partagent un même modèle de dessin écrit en Rust. Pour les légendes, GraphType utilise la bibliothèque de composition typographique de [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset). L’application TexType est facultative.
+
+[Guide de développement](../development.md) · <a href="../README.md">Notes de conception (en chinois)</a> · [Licence](../../LICENSE)

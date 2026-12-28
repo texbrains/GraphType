@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="236" viewBox="0 0 520 236">
+  <style>
+    .desk { fill: #f4f7fc }
+    .paper { fill: #fff; stroke: #dce3f0 }
+    .dot { fill: #ced7e6 }
+    .ink { fill: #252d41 }
+    .line { stroke: #404c63 }
+    .blue { stroke: #3565ed }
+    .selected { fill: #e8efff }
+    @media (prefers-color-scheme: dark) {
+      .desk { fill: #101825 }
+      .paper { fill: #182234; stroke: #33415a }
+      .dot { fill: #31405a }
+      .ink { fill: #e4ebfa }
+      .line { stroke: #c6cfe6 }
+      .blue { stroke: #759bff }
+      .selected { fill: #243c6a }
+    }
+  </style>
+  <defs>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle class="dot" cx="4" cy="6" r="1"/>
+    </pattern>
+  </defs>
+  <rect class="desk" width="520" height="236" rx="12"/>
+  <rect width="520" height="236" rx="12" fill="url(#grid)"/>
+  <g class="paper" stroke-width="1.5" stroke-linejoin="round">
+    <path d="M93 30h100l31 31v133q0 12-12 12H93q-12 0-12-12V42q0-12 12-12Z"/>
+    <path d="M308 30h100l31 31v133q0 12-12 12H308q-12 0-12-12V42q0-12 12-12Z"/>
+    <path class="selected" d="M193 30v22q0 9 9 9h22M408 30v22q0 9 9 9h22"/>
+  </g>
+  <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path class="blue" stroke-width="4" d="M132 74q-10 0-10 10v12q0 10-10 10 10 0 10 10v12q0 10 10 10M173 74q10 0 10 10v12q0 10 10 10-10 0-10 10v12q0 10-10 10"/>
+    <path class="line" stroke-width="3" d="M137 92h31M137 106h22M137 120h31"/>
+    <circle class="blue" cx="367" cy="106" r="41" stroke-width="2.5"/>
+    <circle cx="385.34" cy="96.83" r="20.5" stroke="#e36545" stroke-width="2.5"/>
+    <path class="line" stroke-width="2" d="M330.33 124.33l73.34-36.66"/>
+  </g>
+  <g class="ink">
+    <circle cx="330.33" cy="124.33" r="4"/>
+    <circle cx="403.67" cy="87.67" r="4"/>
+    <circle cx="367" cy="106" r="4" fill="#9161cd"/>
+  </g>
+  <g font-family="Consolas,Menlo,monospace" font-size="21" class="ink" text-anchor="middle">
+    <text x="152" y="183">.json</text>
+    <text x="367" y="183">.svg</text>
+  </g>
+</svg>

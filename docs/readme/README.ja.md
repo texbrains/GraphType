@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
-**科学技術向けベクター作図** &ensp;·&ensp; <sub><a href="https://texbrains.com/">TeXBrains</a> が開発</sub>
+<h3>Graphs, done right.</h3>
 
-<h3>点を動かすと、図形全体が連動します。</h3>
-
-<a href="#build">ビルド</a>&emsp;·&emsp;<a href="../../examples/">作図例</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">設計ノート（中国語）</a>
+<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">はじめに</a>&emsp;<a href="#examples">作図例</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">仕組み</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
@@ -18,50 +16,54 @@
 </div>
 
 <p align="center">
-  <a href="../assets/studio.png"><img src="../assets/studio.png" width="920" alt="GraphType · 科学技術向けベクター作図"></a>
+<a href="../assets/workspace.webp">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../assets/studio.png">
+  <img src="../assets/workspace.webp" width="940" alt="GraphType · 三角形の内接円と外接円">
+</picture>
+</a>
 </p>
 
-## ひとつの図を、ふたつの方法で編集
+## 機能
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="../assets/diameter.svg" width="100%" alt="キャンバスに描く"><br>
-<b>キャンバスに描く</b><br>
-2 点を置き、Midpoint を選びます。その中点を中心に、どちらかの端点を通る円を描きます。
+<a href="../assets/diameter.svg"><img src="../assets/geometry.svg" width="100%" alt="動的幾何"></a><br>
+<b>動的幾何</b><br>
+点 M を線分 AB の中点に指定します。どちらの端点をドラッグしても、M は常に A と B の真ん中にあります。
 </td>
 <td width="50%" valign="top">
-<img src="../assets/circles.svg" width="100%" alt="ソースを編集する"><br>
-<b>ソースを編集する</b><br>
-内側の円を追加して B をドラッグするか、座標を書き換えると、2 つの円が同時に更新されます。1 回の取り消しで変更全体を元に戻せます。
+<a href="../../examples/triangle.txt"><img src="../assets/source.svg" width="100%" alt="ソースエディター"></a><br>
+<b>ソースエディター</b><br>
+円を選んで <kbd>F4</kbd> を押すと、その円の宣言に移動します。逆に、宣言をクリックすると対応する図形を選択できます。
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="保存とエクスポート"></a><br>
+<b>保存とエクスポート</b><br>
+作図内容は JSON で保存できます。論文用に SVG で書き出すと、線もラベルもベクター形式で残ります。
+</td>
+<td width="50%" valign="top">
+<a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP サーバー"></a><br>
+<b>MCP サーバー</b><br>
+MCP 経由で図の内容を調べ、変更を反映する前に仕上がりを確認できます。サーバーは独立したセッションで動作します。
 </td>
 </tr>
 </table>
 
-右側のパネルで **Source** タブを開き、以下の宣言を貼り付けて **Apply changes** を選びます。内側の円の輪郭をクリックすると色を変更できます。**Locate source** で該当する宣言に移動できます。
+<a id="get-started"></a>
 
-```text
-A = (0, 0)
-B = (4, 2)
-M = midpoint(A, B)
-diameter = segment(A, B)
-outer = circle(M, A)
-
-N = midpoint(M, B)
-inner = circle(N, B)
-```
-
-**File → Save** で図を再編集できる JSON 形式で保存できます。SVG への書き出しにも対応しています。MCP サーバーは独立したセッションで動作します。
-
-<a id="build"></a>
-
-## ソースからビルド
+## はじめに
 
 GraphType は開発初期の段階です。デスクトップ版の表示言語は英語と簡体字中国語です。地球儀のアイコンをクリックして言語を選び、エディターを再起動してください。
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
+git clone https://github.com/texbrains/GraphType.git
+cd GraphType
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
@@ -69,4 +71,42 @@ ctest --test-dir build -C Release --output-on-failure
 
 起動 · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./build/rust/release/GraphTypeStudio`
 
-[ビルドガイド](../development.md) · [MCP](../development.md#mcp) · [AGPL-3.0](../../LICENSE)
+ショートカットの一覧は **File → Keyboard shortcuts** で確認できます。 [開発ガイド](../development.md#desktop)
+
+<a id="examples"></a>
+
+## 作図例
+
+[三角形の内接円と外接円](../../examples/triangle.txt) · [直径上に中心を持つ 2 つの円](../../examples/circles.txt)
+
+**Source** タブを開き、作図例を貼り付けて **Apply changes** を選びます。点 C をドラッグしてみてください。1 回の取り消しで移動前の状態に戻せます。
+
+```text
+A = (0, 0)
+B = (4, 0)
+C = (1, 3)
+
+frame = triangle(A, B, C)
+inner = incircle(A, B, C)
+outer = circumcircle(A, B, C)
+```
+
+<a id="mcp"></a>
+
+## MCP サーバー
+
+MCP クライアントにビルド済みの実行ファイル `graphtype` を指定し、引数に `--mcp` を追加します。リポジトリのルートから Cargo でサーバーを起動することもできます。
+
+```sh
+cargo run --locked -- --mcp
+```
+
+`scene.inspect` で現在のリビジョンを取得し、[`scene.apply`](../development.md#mcp) で変更をプレビューしてから確定します。最後に `render.preview` で SVG を取得します。
+
+<a id="how-it-works"></a>
+
+## 仕組み
+
+Qt のキャンバスとソースエディターは、Rust で実装した共通の作図モデルを使います。ラベルの組版には [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) のライブラリを利用するため、TexType アプリのインストールは不要です。
+
+[開発ガイド](../development.md) · <a href="../README.md">設計ノート（中国語）</a> · [ライセンス](../../LICENSE)

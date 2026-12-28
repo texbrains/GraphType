@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="236" viewBox="0 0 520 236">
+  <style>
+    .point { fill: #8251c5 }
+    .desk { fill: #f4f7fc }
+    .dot { fill: #ced7e6 }
+    .ink { fill: #252d41 }
+    .line { stroke: #404c63 }
+    .blue { stroke: #3565ed }
+    @media (prefers-color-scheme: dark) {
+      .point { fill: #bc96ff }
+      .desk { fill: #101825 }
+      .dot { fill: #31405a }
+      .ink { fill: #e4ebfa }
+      .line { stroke: #c6cfe6 }
+      .blue { stroke: #759bff }
+    }
+  </style>
+  <defs>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle class="dot" cx="4" cy="6" r="1"/>
+    </pattern>
+  </defs>
+  <rect class="desk" width="520" height="236" rx="12"/>
+  <rect width="520" height="236" rx="12" fill="url(#grid)"/>
+  <g fill="none" stroke-width="2">
+    <path class="blue" stroke-dasharray="5 6" d="M208 10A178 178 0 0 1 272 196M312 226A178 178 0 0 1 248 40" opacity=".52"/>
+    <path class="line" stroke-dasharray="4 6" d="M241 23L279 213" opacity=".5"/>
+    <path class="line" stroke-width="3" d="M100 150L420 86"/>
+    <path class="line" stroke-width="2.5" d="M178 124l4 20M338 92l4 20"/>
+  </g>
+  <circle class="ink" cx="100" cy="150" r="7"/>
+  <circle cx="420" cy="86" r="18" fill="#3265ed" opacity=".16"/>
+  <circle class="blue" cx="420" cy="86" r="12" stroke-width="2" fill="none"/>
+  <circle class="ink" cx="420" cy="86" r="7"/>
+  <circle cx="260" cy="118" r="8" fill="#9265d5" stroke="white" stroke-width="2"/>
+  <g font-family="Georgia,serif" font-style="italic" font-size="28" class="ink">
+    <text x="77" y="183">A</text>
+    <text x="416" y="59">B</text>
+    <text x="278" y="153" class="point">M</text>
+  </g>
+  <path d="M430 95l10 34 5-12 13-4Z" fill="#222b41" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/>
+</svg>

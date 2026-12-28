@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
-**Wissenschaftliche Vektorgrafik** &ensp;·&ensp; <sub>von <a href="https://texbrains.com/">TeXBrains</a></sub>
+<h3>Graphs, done right.</h3>
 
-<h3>Verschiebe einen Punkt. Die gesamte Konstruktion passt sich an.</h3>
-
-<a href="#build">Kompilieren</a>&emsp;·&emsp;<a href="../../examples/">Beispiele</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">Entwurfsnotizen (Chinesisch)</a>
+<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">Erste&nbsp;Schritte</a>&emsp;<a href="#examples">Beispiele</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">So&nbsp;funktioniert’s</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
@@ -18,50 +16,54 @@
 </div>
 
 <p align="center">
-  <a href="../assets/studio.png"><img src="../assets/studio.png" width="920" alt="GraphType · Wissenschaftliche Vektorgrafik"></a>
+<a href="../assets/workspace.webp">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../assets/studio.png">
+  <img src="../assets/workspace.webp" width="940" alt="GraphType · Dreieck mit Inkreis und Umkreis">
+</picture>
+</a>
 </p>
 
-## Eine Zeichnung, zwei Bearbeitungswege
+## Funktionen
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="../assets/diameter.svg" width="100%" alt="Auf der Zeichenfläche zeichnen"><br>
-<b>Auf der Zeichenfläche zeichnen</b><br>
-Setze zwei Punkte und wähle „Midpoint“. Zeichne um diesen Mittelpunkt einen Kreis durch einen der beiden Endpunkte.
+<a href="../assets/diameter.svg"><img src="../assets/geometry.svg" width="100%" alt="Dynamische Geometrie"></a><br>
+<b>Dynamische Geometrie</b><br>
+Konstruiere M als Mittelpunkt der Strecke AB. Wenn du A oder B verschiebst, bleibt M genau in der Mitte.
 </td>
 <td width="50%" valign="top">
-<img src="../assets/circles.svg" width="100%" alt="Quelltext bearbeiten"><br>
-<b>Quelltext bearbeiten</b><br>
-Ergänze den inneren Kreis und ziehe B oder ändere seine Koordinaten. Beide Kreise passen sich an. Mit „Undo“ nimmst du die gesamte Änderung zurück.
+<a href="../../examples/triangle.txt"><img src="../assets/source.svg" width="100%" alt="Quelltexteditor"></a><br>
+<b>Quelltexteditor</b><br>
+Wähle einen Kreis aus und drücke <kbd>F4</kbd>, um zu seiner Deklaration zu springen. Klicke auf eine Deklaration, um die zugehörige Figur auszuwählen.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Speichern und Exportieren"></a><br>
+<b>Speichern und Exportieren</b><br>
+Speichere die Konstruktion als JSON. Exportiere für deine Publikation eine SVG-Datei mit Linien und Beschriftungen als Vektoren.
+</td>
+<td width="50%" valign="top">
+<a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP-Server"></a><br>
+<b>MCP-Server</b><br>
+Über MCP kannst du eine Zeichnung untersuchen und Änderungen in der Vorschau prüfen, bevor du sie übernimmst. Der Server hat eine eigene Sitzung.
 </td>
 </tr>
 </table>
 
-Öffne rechts den Tab **Source**, füge die folgenden Deklarationen ein und wähle **Apply changes**. Klicke auf die Linie des inneren Kreises, um seine Farbe zu ändern. Mit **Locate source** springst du zu seiner Deklaration.
+<a id="get-started"></a>
 
-```text
-A = (0, 0)
-B = (4, 2)
-M = midpoint(A, B)
-diameter = segment(A, B)
-outer = circle(M, A)
-
-N = midpoint(M, B)
-inner = circle(N, B)
-```
-
-Mit **File → Save** speicherst du die Zeichnung als bearbeitbare JSON-Datei. Du kannst sie auch als SVG exportieren. Der MCP-Server läuft in einer eigenen Sitzung.
-
-<a id="build"></a>
-
-## Aus dem Quellcode kompilieren
+## Erste Schritte
 
 GraphType befindet sich in einer frühen Entwicklungsphase. Die Desktop-Oberfläche ist auf Englisch und in vereinfachtem Chinesisch verfügbar. Klicke auf das Globussymbol, wähle die Sprache und starte den Editor neu.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
+git clone https://github.com/texbrains/GraphType.git
+cd GraphType
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
@@ -69,4 +71,42 @@ ctest --test-dir build -C Release --output-on-failure
 
 Starten · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./build/rust/release/GraphTypeStudio`
 
-[Build-Anleitung](../development.md) · [MCP](../development.md#mcp) · [AGPL-3.0](../../LICENSE)
+Alle Tastenkürzel findest du unter **File → Keyboard shortcuts**. [Entwicklungsleitfaden](../development.md#desktop)
+
+<a id="examples"></a>
+
+## Beispiele
+
+[Dreieck mit Inkreis und Umkreis](../../examples/triangle.txt) · [Zwei Kreise auf einem Durchmesser](../../examples/circles.txt)
+
+Öffne **Source**, füge das Beispiel ein und wähle **Apply changes**. Ziehe C und mache die gesamte Bewegung in einem Schritt rückgängig.
+
+```text
+A = (0, 0)
+B = (4, 0)
+C = (1, 3)
+
+frame = triangle(A, B, C)
+inner = incircle(A, B, C)
+outer = circumcircle(A, B, C)
+```
+
+<a id="mcp"></a>
+
+## MCP-Server
+
+Gib in deinem MCP-Client den Pfad zur kompilierten Programmdatei `graphtype` und das Argument `--mcp` an. Du kannst den Server auch mit Cargo im Stammverzeichnis des Repositorys starten.
+
+```sh
+cargo run --locked -- --mcp
+```
+
+Lies mit `scene.inspect` die aktuelle Revision aus. Prüfe und übernimm die Änderungen mit [`scene.apply`](../development.md#mcp). Rufe anschließend die SVG-Datei mit `render.preview` ab.
+
+<a id="how-it-works"></a>
+
+## So funktioniert’s
+
+Die Qt-Zeichenfläche und der Quelltexteditor nutzen dasselbe Zeichenmodell in Rust. Für den Satz der Beschriftungen nutzt GraphType die Bibliothek von [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset). Die TexType-App ist optional.
+
+[Entwicklungsleitfaden](../development.md) · <a href="../README.md">Entwurfsnotizen (Chinesisch)</a> · [Lizenz](../../LICENSE)

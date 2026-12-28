@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="236" viewBox="0 0 520 236">
+  <style>
+    .desk { fill: #f4f7fc }
+    .paper { fill: #fff; stroke: #dce3f0 }
+    .dot { fill: #ced7e6 }
+    .ink { fill: #252d41 }
+    .accent { fill: #2454ce }
+    .muted { fill: #65708a }
+    .selected { fill: #e8efff }
+    .warm { fill: #ab4c2a }
+    @media (prefers-color-scheme: dark) {
+      .desk { fill: #101825 }
+      .paper { fill: #182234; stroke: #33415a }
+      .dot { fill: #31405a }
+      .ink { fill: #e4ebfa }
+      .accent { fill: #9ebaff }
+      .muted { fill: #a7b4ce }
+      .selected { fill: #243c6a }
+      .warm { fill: #ff9f80 }
+    }
+  </style>
+  <defs>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle class="dot" cx="4" cy="6" r="1"/>
+    </pattern>
+  </defs>
+  <rect class="desk" width="520" height="236" rx="12"/>
+  <rect width="520" height="236" rx="12" fill="url(#grid)"/>
+  <rect class="paper" x="33" y="16" width="454" height="204" rx="10"/>
+  <rect class="selected" x="34" y="157" width="452" height="26"/>
+  <rect x="34" y="157" width="4" height="26" fill="#3565ed"/>
+  <g font-family="Consolas,Menlo,monospace" font-size="19">
+    <g class="muted" text-anchor="end" font-size="16">
+      <text x="67" y="47">1</text>
+      <text x="67" y="73">2</text>
+      <text x="67" y="99">3</text>
+      <text x="67" y="125">4</text>
+      <text x="67" y="151">5</text>
+      <text x="67" y="177" class="accent">6</text>
+      <text x="67" y="203">7</text>
+    </g>
+    <g class="ink">
+      <text x="90" y="47">A = (<tspan class="warm">0</tspan>, <tspan class="warm">0</tspan>)</text>
+      <text x="90" y="73">B = (<tspan class="warm">4</tspan>, <tspan class="warm">0</tspan>)</text>
+      <text x="90" y="99">C = (<tspan class="warm">1</tspan>, <tspan class="warm">3</tspan>)</text>
+      <text x="90" y="151">frame = <tspan class="accent">triangle</tspan>(A, B, C)</text>
+      <text x="90" y="177">inner = <tspan class="accent">incircle</tspan>(A, B, C)</text>
+      <text x="90" y="203">outer = <tspan class="accent">circumcircle</tspan>(A, B, C)</text>
+    </g>
+  </g>
+</svg>

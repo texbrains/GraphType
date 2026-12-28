@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="236" viewBox="0 0 520 236">
+  <style>
+    .desk { fill: #f4f7fc }
+    .dot { fill: #ced7e6 }
+    .ink { fill: #252d41 }
+    .line { stroke: #404c63 }
+    .blue { stroke: #3565ed }
+    .accent { fill: #2454ce }
+    .muted { fill: #65708a }
+    @media (prefers-color-scheme: dark) {
+      .desk { fill: #101825 }
+      .dot { fill: #31405a }
+      .ink { fill: #e4ebfa }
+      .line { stroke: #c6cfe6 }
+      .blue { stroke: #759bff }
+      .accent { fill: #9ebaff }
+      .muted { fill: #a7b4ce }
+    }
+  </style>
+  <defs>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle class="dot" cx="4" cy="6" r="1"/>
+    </pattern>
+  </defs>
+  <rect class="desk" width="520" height="236" rx="12"/>
+  <rect width="520" height="236" rx="12" fill="url(#grid)"/>
+  <g fill="none" stroke-width="3" class="blue">
+    <circle cx="130" cy="97" r="69"/>
+    <circle cx="160.86" cy="81.57" r="34.5"/>
+    <circle cx="390" cy="97" r="69"/>
+    <circle cx="420.86" cy="81.57" r="34.5" stroke="#e36545"/>
+    <path class="line" stroke-width="2.2" d="M68.28 127.86l123.44-61.72M328.28 127.86l123.44-61.72"/>
+    <path class="line" stroke-linecap="round" stroke-linejoin="round" d="M234 97h52m-12-12 12 12-12 12"/>
+  </g>
+  <g class="ink">
+    <circle cx="68.28" cy="127.86" r="5"/>
+    <circle cx="191.72" cy="66.14" r="5"/>
+    <circle cx="328.28" cy="127.86" r="5"/>
+    <circle cx="451.72" cy="66.14" r="5"/>
+    <g fill="#9161cd">
+      <circle cx="130" cy="97" r="5"/>
+      <circle cx="160.86" cy="81.57" r="5"/>
+      <circle cx="390" cy="97" r="5"/>
+      <circle cx="420.86" cy="81.57" r="5"/>
+    </g>
+  </g>
+  <g font-family="Consolas,Menlo,monospace" font-size="19" text-anchor="middle">
+    <text class="ink" x="260" y="207">scene.apply <tspan class="muted">·</tspan> "preview": <tspan class="accent">true</tspan></text>
+  </g>
+</svg>

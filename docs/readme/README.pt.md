@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
-**Desenho vetorial científico** &ensp;·&ensp; <sub>por <a href="https://texbrains.com/">TeXBrains</a></sub>
+<h3>Graphs, done right.</h3>
 
-<h3>Mova um ponto. Toda a construção se ajusta.</h3>
-
-<a href="#build">Compilação</a>&emsp;·&emsp;<a href="../../examples/">Exemplos</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">Notas de projeto (em chinês)</a>
+<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">Primeiros&nbsp;passos</a>&emsp;<a href="#examples">Exemplos</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">Como&nbsp;funciona</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
@@ -18,50 +16,54 @@
 </div>
 
 <p align="center">
-  <a href="../assets/studio.png"><img src="../assets/studio.png" width="920" alt="GraphType · Desenho vetorial científico"></a>
+<a href="../assets/workspace.webp">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../assets/studio.png">
+  <img src="../assets/workspace.webp" width="940" alt="GraphType · Triângulo e circunferências inscrita e circunscrita">
+</picture>
+</a>
 </p>
 
-## Um desenho, duas formas de editar
+## Recursos
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="../assets/diameter.svg" width="100%" alt="Desenhar na tela"><br>
-<b>Desenhar na tela</b><br>
-Marque dois pontos e selecione «Midpoint». Use esse ponto médio como centro e trace uma circunferência que passe por uma das duas extremidades.
+<a href="../assets/diameter.svg"><img src="../assets/geometry.svg" width="100%" alt="Geometria dinâmica"></a><br>
+<b>Geometria dinâmica</b><br>
+Construa M como ponto médio do segmento AB. Ao arrastar qualquer uma das extremidades, M permanece no meio do segmento.
 </td>
 <td width="50%" valign="top">
-<img src="../assets/circles.svg" width="100%" alt="Editar o código-fonte"><br>
-<b>Editar o código-fonte</b><br>
-Adicione a circunferência interna. Arraste B ou altere suas coordenadas. As duas circunferências se atualizam ao mesmo tempo. Com «Undo», você reverte toda a alteração de uma só vez.
+<a href="../../examples/triangle.txt"><img src="../assets/source.svg" width="100%" alt="Editor de código"></a><br>
+<b>Editor de código</b><br>
+Selecione uma circunferência e pressione <kbd>F4</kbd> para ir até a declaração. Clique em uma declaração para selecionar a figura correspondente.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Salvar e exportar"></a><br>
+<b>Salvar e exportar</b><br>
+Salve a construção em JSON. Para o seu artigo, exporte um SVG com traços e rótulos vetoriais.
+</td>
+<td width="50%" valign="top">
+<a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="Servidor MCP"></a><br>
+<b>Servidor MCP</b><br>
+Use o MCP para examinar o desenho e visualizar as alterações antes de aplicá-las. O servidor tem uma sessão própria.
 </td>
 </tr>
 </table>
 
-Abra a aba **Source** no painel à direita, cole as declarações abaixo e selecione **Apply changes**. Clique na circunferência interna para mudar a cor. Selecione **Locate source** para ir à declaração correspondente.
+<a id="get-started"></a>
 
-```text
-A = (0, 0)
-B = (4, 2)
-M = midpoint(A, B)
-diameter = segment(A, B)
-outer = circle(M, A)
-
-N = midpoint(M, B)
-inner = circle(N, B)
-```
-
-Use **File → Save** para salvar o desenho em JSON e continuar editando depois. Você também pode exportá-lo em SVG. O servidor MCP é executado em uma sessão própria.
-
-<a id="build"></a>
-
-## Compilar a partir do código-fonte
+## Primeiros passos
 
 O GraphType está em fase inicial de desenvolvimento. A interface do aplicativo está disponível em inglês e chinês simplificado. Clique no ícone do globo, escolha o idioma e reinicie o editor.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
 ```sh
+git clone https://github.com/texbrains/GraphType.git
+cd GraphType
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
@@ -69,4 +71,42 @@ ctest --test-dir build -C Release --output-on-failure
 
 Executar · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./build/rust/release/GraphTypeStudio`
 
-[Guia de compilação](../development.md) · [MCP](../development.md#mcp) · [AGPL-3.0](../../LICENSE)
+Para consultar os atalhos de teclado, abra **File → Keyboard shortcuts**. [Guia de desenvolvimento](../development.md#desktop)
+
+<a id="examples"></a>
+
+## Exemplos
+
+[Triângulo e circunferências inscrita e circunscrita](../../examples/triangle.txt) · [Duas circunferências sobre um diâmetro](../../examples/circles.txt)
+
+Abra **Source**, cole o exemplo e selecione **Apply changes**. Arraste C e desfaça todo o movimento de uma só vez.
+
+```text
+A = (0, 0)
+B = (4, 0)
+C = (1, 3)
+
+frame = triangle(A, B, C)
+inner = incircle(A, B, C)
+outer = circumcircle(A, B, C)
+```
+
+<a id="mcp"></a>
+
+## Servidor MCP
+
+Configure o cliente MCP com o caminho do executável `graphtype` gerado na compilação e o argumento `--mcp`. Você também pode iniciar o servidor com o Cargo na raiz do repositório.
+
+```sh
+cargo run --locked -- --mcp
+```
+
+Consulte a revisão com `scene.inspect`, visualize e confirme as alterações com [`scene.apply`](../development.md#mcp) e solicite o SVG com `render.preview`.
+
+<a id="how-it-works"></a>
+
+## Como funciona
+
+A área de desenho do Qt e o editor de código compartilham o mesmo modelo de desenho em Rust. O GraphType usa a biblioteca de composição tipográfica do [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) para os rótulos. O aplicativo TexType é opcional.
+
+[Guia de desenvolvimento](../development.md) · <a href="../README.md">Notas de projeto (em chinês)</a> · [Licença](../../LICENSE)

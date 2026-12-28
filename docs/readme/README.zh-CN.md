@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" height="54" alt="">&ensp;<img src="../../ui/wordmark.svg" height="60" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
-**科研矢量绘图** &ensp;·&ensp; <sub><a href="https://texbrains.com/">TeXBrains</a> 出品</sub>
+<h3>Graphs, done right.</h3>
 
-<h3>移动一个点，整幅图随之更新。</h3>
-
-<a href="#build">构建</a>&emsp;·&emsp;<a href="../../examples/">示例</a>&emsp;·&emsp;<a href="../development.md#mcp">MCP</a>&emsp;·&emsp;<a href="../README.md">设计文档</a>
+<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">快速开始</a>&emsp;<a href="#examples">示例</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">工作原理</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
@@ -18,54 +16,56 @@
 </div>
 
 <p align="center">
-  <a href="../assets/studio-zh.png"><img src="../assets/studio-zh.png" width="920" alt="GraphType · 科研矢量绘图"></a>
+<a href="../assets/workspace-zh.webp">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="../assets/studio-zh.png">
+  <img src="../assets/workspace-zh.webp" width="940" alt="GraphType · 三角形的内切圆与外接圆">
+</picture>
+</a>
 </p>
 
-## 同一幅图，两种编辑方式
+## 功能
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="../assets/diameter.svg" width="100%" alt="在画布上绘图"><br>
-<b>在画布上绘图</b><br>
-放置两个点，选择「中点」工具。以中点为圆心，画一个经过任一端点的圆。
+<a href="../assets/diameter.svg"><img src="../assets/geometry.svg" width="100%" alt="动态几何"></a><br>
+<b>动态几何</b><br>
+选取 A、B 两点即可作出中点 M。M 的坐标由两个端点决定。
 </td>
 <td width="50%" valign="top">
-<img src="../assets/circles.svg" width="100%" alt="编辑源码"><br>
-<b>编辑源码</b><br>
-添加小圆后，拖动 B 或修改它的坐标，两个圆会同步更新。撤销一次即可还原整次修改。
+<a href="../../examples/triangle.txt"><img src="../assets/source.svg" width="100%" alt="源码编辑"></a><br>
+<b>源码编辑</b><br>
+选中圆，按 <kbd>F4</kbd> 跳到对应声明。单击声明行，也能在画布上选中这个圆。
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="保存与导出"></a><br>
+<b>保存与导出</b><br>
+保存为 JSON，保留构造关系和样式。导出 SVG 插入论文，线条和点名都保留为矢量。
+</td>
+<td width="50%" valign="top">
+<a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP 服务"></a><br>
+<b>MCP 服务</b><br>
+通过 MCP 查看图稿、预览修改并确认应用。服务器与桌面编辑器各自使用独立会话。
 </td>
 </tr>
 </table>
 
-打开右栏的「源码」标签页，粘贴下方声明并单击「应用修改」。点选小圆的圆周后，可以在右栏改色，也可以用「定位源码」跳到对应的声明。
+<a id="get-started"></a>
 
-```text
-A = (0, 0)
-B = (4, 2)
-M = midpoint(A, B)
-diameter = segment(A, B)
-outer = circle(M, A)
+## 快速开始
 
-N = midpoint(M, B)
-inner = circle(N, B)
-```
-
-选择「文件 → 保存」可将图稿存为可编辑的 JSON，也可以导出 SVG。MCP 服务器在独立会话中运行。
-
-<a id="build"></a>
-
-## 从源码构建
-
-GraphType 处于开发初期。桌面界面支持英文和简体中文。单击地球图标，选择语言后重启编辑器即可生效。
+GraphType 是 TeXBrains 旗下的科研绘图编辑器，目前处于开发初期。桌面端支持英文和简体中文。单击地球图标，选择语言后重启编辑器即可生效。
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
 
-本地可使用 Qt 6.12 LTS 的任一补丁版本。三平台 CI 固定使用 Qt 6.12.1。Windows 请在与 Qt 套件匹配的 MSVC 开发环境中构建，并把该套件的 `bin` 目录加入 PATH。如果 CMake 找不到 Qt，在第一条命令末尾加上 `-DCMAKE_PREFIX_PATH=<Qt 套件目录>`。
-
-首次构建会下载 [TexType 排版库](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset)等依赖。运行时无需启动 TexType。
+本地可使用 Qt 6.12 LTS 的任一补丁版本。三平台 CI 固定使用 Qt 6.12.1。Windows 请在与 Qt 套件匹配的 MSVC 开发环境中构建，并把该套件的 `bin` 目录加入 PATH。如果 CMake 找不到 Qt，在以 `cmake -S` 开头的配置命令末尾加上 `-DCMAKE_PREFIX_PATH=<Qt 套件目录>`。
 
 ```sh
+git clone https://github.com/texbrains/GraphType.git
+cd GraphType
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
@@ -73,13 +73,44 @@ ctest --test-dir build -C Release --output-on-failure
 
 运行 · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./build/rust/release/GraphTypeStudio`
 
-首次启动默认使用英文。也可以通过 `--language zh_CN` 或 `--language en` 只指定本次界面语言。引擎测试和独立 MCP 服务无需安装 Qt。
+首次启动默认使用英文。可用 `--language zh_CN` 或 `--language en` 指定本次界面语言。
+
+在「文件 → 快捷键」中查看[常用键位](../assets/shortcuts-zh.png)。
+
+<a id="examples"></a>
+
+## 示例
+
+[三角形的内切圆与外接圆](../../examples/triangle.txt) · [同一直径上的两个圆](../../examples/circles.txt)
+
+打开右栏的「源码」，粘贴以下声明，点击「应用修改」。试着拖动顶点 C，撤销一次即可回到原来的位置。
+
+```text
+A = (0, 0)
+B = (4, 0)
+C = (1, 3)
+
+frame = triangle(A, B, C)
+inner = incircle(A, B, C)
+outer = circumcircle(A, B, C)
+```
+
+<a id="mcp"></a>
+
+## MCP 服务
+
+在 MCP 客户端中指定编译好的 `graphtype` 可执行文件，并添加 `--mcp` 参数。也可以在仓库根目录用 Cargo 启动服务。
 
 ```sh
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
 cargo run --locked -- --mcp
 ```
 
-[构建指南](../development.md) · [MCP 调用示例](../06-mcp.md) · [AGPL-3.0](../../LICENSE)
+用 `scene.inspect` 读取修订号，通过 [`scene.apply`](../development.md#mcp) 预览修改。确认后将 `preview` 改为 `false` 再次提交，最后调用 `render.preview` 获取 SVG。
+
+<a id="how-it-works"></a>
+
+## 工作原理
+
+Qt 画布与源码编辑器共用一份 Rust 图稿模型。点名由 [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) 排版库绘制，无需安装 TexType 应用。
+
+[开发指南](../development.md) · [MCP 调用示例](../06-mcp.md) · <a href="../README.md">设计文档</a> · [许可证](../../LICENSE)
