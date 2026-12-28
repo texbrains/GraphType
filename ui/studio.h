@@ -38,7 +38,7 @@ private:
     };
     void enqueue(Operation start, Completion done = {});
     void dispatch();
-    void movePoint(const QString &name, double x, double y, bool preview);
+    void queueDrag(QJsonObject command, bool preview);
     void submit(const QJsonObject &command, Completion done = {});
     void edit(const QJsonObject &command, Completion done);
     bool pending() const;
@@ -49,6 +49,10 @@ private:
     static void bindButton(QPushButton *button, QAction *command);
     void showContextMenu(qint64 id, QPoint globalPosition);
     void showShortcuts();
+    void showPalette();
+    void showExamples();
+    void openExample(const QString &id);
+    void addFormula(qint64 id);
     void showNotice(const QString &message, bool problem = false);
     void updateDocument(const QJsonObject &reply, bool newDocument);
     QWidget *createHeader();
@@ -56,7 +60,7 @@ private:
     void addObject(const QString &prefix, const QString &expression);
 
     void confirmClose(Completion done);
-    void newDrawing();
+    void newDrawing(const QString &contents = {});
     void loadDrawing(const QString &filename, Completion done);
     bool write(const QString &path, const QByteArray &bytes);
     void open();
@@ -87,6 +91,7 @@ private:
     struct Commands {
         QAction *newFile, *open, *save, *saveAs, *exportSvg;
         QAction *undo, *redo, *sidebar, *fit, *shortcuts;
+        QAction *palette, *examples, *zoomIn, *zoomOut, *resetView, *resetLabel;
         QAction *rename, *color, *locate, *apply, *restore;
         QAction *select, *cancel;
         QList<QAction *> tools;

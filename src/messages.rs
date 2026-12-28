@@ -93,6 +93,51 @@ message!(
     "“{name}”不是点"
 );
 message!(
+    invalid_anchor(name),
+    "Cannot attach a formula to “{name}”. Choose a point, segment or arrow.",
+    "无法将公式标注附在“{name}”上，请选择点、线段或箭头"
+);
+message!(
+    formula_string,
+    "Enclose the LaTeX in double quotes and double each backslash.",
+    "请用英文双引号括起 LaTeX，并将每个反斜杠写成两个"
+);
+message!(
+    formula_length,
+    "Enter one nonempty line of LaTeX up to 1024 bytes. Double each backslash.",
+    "请输入不超过 1024 字节的非空单行 LaTeX，并将每个反斜杠写成两个"
+);
+message!(
+    formula_groups,
+    "Check the opening and closing braces in the formula.",
+    "请检查公式中的花括号是否成对"
+);
+message!(
+    formula_depth,
+    "Use at most 32 nested groups in a formula.",
+    "公式的花括号最多可嵌套 32 层"
+);
+message!(
+    formula_layout(reason),
+    "Could not typeset the formula. {reason}",
+    "公式排版失败。{reason}"
+);
+message!(
+    empty_formula,
+    "Cannot display the formula. Check that the LaTeX produces visible content.",
+    "无法显示公式，请检查 LaTeX 是否生成可见内容"
+);
+message!(
+    no_label(name),
+    "Cannot position a label on “{name}”. Choose a point name or a formula.",
+    "无法调整“{name}”的标注位置，请选择点名或公式"
+);
+message!(
+    offset_range,
+    "Label offsets must be finite numbers between -10000 and 10000 page units.",
+    "标注偏移量必须为 -10000 到 10000 之间的有限数，单位为纸面单位"
+);
+message!(
     not_free(name),
     "“{name}” is not a free point.",
     "“{name}”不是自由点"
@@ -171,10 +216,16 @@ message!(
     "Edit the current revision in one batch. Set preview to true to try edits without committing. \
      Use apply to replace the source, append to add declarations and fit to frame the drawing. \
      Write one declaration per line, e.g. A=(0,0), B=(4,0), M=midpoint(A,B), s=segment(A,B), c=circle(M,A). \
-     The triangle, incircle and circumcircle constructions take three point names. Use #RRGGBB for colors.",
+     The triangle, incircle and circumcircle constructions take three point names. Use #RRGGBB for colors. \
+     Use force=arrow(A,B) and f=formula(force,\"\\\\vec{F}\") for an annotated arrow. \
+     Formulas take a point, segment or arrow and a JSON string of LaTeX. \
+     The label edit sets a point name or formula offset to [dx,dy] in page units (right, down) or null for automatic placement.",
     "按当前修订号整批改图。preview 为 true 时只试算。apply 替换全文，append 追加声明，fit 适配画布。\
      每行一个声明，如 A=(0,0)、B=(4,0)、M=midpoint(A,B)、s=segment(A,B)、c=circle(M,A)。\
-     triangle、incircle、circumcircle 接受三个点名。颜色用 #RRGGBB。"
+     triangle、incircle、circumcircle 接受三个点名。颜色用 #RRGGBB。\
+     例如 force=arrow(A,B)、f=formula(force,\"\\\\vec{F}\") 可创建带标注的箭头。\
+     公式接受点、线段或箭头以及用 JSON 字符串书写的 LaTeX。\
+     用 label 设置点名或公式的 offset 为纸面偏移 [dx,dy]（向右、向下），设为 null 恢复自动布局。"
 );
 message!(
     preview,

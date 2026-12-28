@@ -4,8 +4,8 @@
 <context>
     <name>Canvas</name>
     <message>
-        <source>Select an outline or a point. Drag a free point to move it.</source>
-        <translation>单击轮廓或点进行选择，拖动自由点调整构造。</translation>
+        <source>Select an object. Drag a free point or a label to move it.</source>
+        <translation>单击对象进行选择，拖动自由点或标注调整位置。</translation>
     </message>
     <message>
         <source>Click to place a point. Press Esc to return to Select.</source>
@@ -26,6 +26,18 @@
     <message>
         <source>Select a point on the circle. Press Esc to cancel.</source>
         <translation>请选择圆上的点。按 Esc 取消。</translation>
+    </message>
+    <message>
+        <source>Select the tail of the arrow.</source>
+        <translation>请选择箭头的起点。</translation>
+    </message>
+    <message>
+        <source>Select the tip of the arrow. Press Esc to cancel.</source>
+        <translation>请选择箭头的终点。按 Esc 取消。</translation>
+    </message>
+    <message>
+        <source>Select a point, segment or arrow to attach a formula.</source>
+        <translation>选择点、线段或箭头，为其添加公式。</translation>
     </message>
 </context>
 <context>
@@ -107,6 +119,18 @@
         <translation>外接圆</translation>
     </message>
     <message>
+        <source>Arrow</source>
+        <translation>箭头</translation>
+    </message>
+    <message>
+        <source>Formula</source>
+        <translation>公式</translation>
+    </message>
+    <message>
+        <source>Anchor</source>
+        <translation>锚点</translation>
+    </message>
+    <message>
         <source>Endpoints</source>
         <translation>端点</translation>
     </message>
@@ -133,6 +157,10 @@
     <message>
         <source>Position</source>
         <translation>坐标</translation>
+    </message>
+    <message>
+        <source>Anchor position</source>
+        <translation>锚点位置</translation>
     </message>
     <message>
         <source>Length</source>
@@ -207,6 +235,14 @@
     <message>
         <source>Cancel</source>
         <translation>取消</translation>
+    </message>
+    <message>
+        <source>Could not open example %1. %2</source>
+        <translation>无法打开示例 %1。%2</translation>
+    </message>
+    <message>
+        <source>Could not read example %1.</source>
+        <translation>无法读取示例 %1。</translation>
     </message>
     <message>
         <source>Open drawing</source>
@@ -293,8 +329,32 @@
         <translation>选择</translation>
     </message>
     <message>
-        <source>Select an outline or drag a free point.</source>
-        <translation>点选轮廓，或拖动自由点。</translation>
+        <source>Command palette</source>
+        <translation>命令面板</translation>
+    </message>
+    <message>
+        <source>Examples</source>
+        <translation>示例库</translation>
+    </message>
+    <message>
+        <source>Zoom in</source>
+        <translation>放大</translation>
+    </message>
+    <message>
+        <source>Zoom out</source>
+        <translation>缩小</translation>
+    </message>
+    <message>
+        <source>Show whole page</source>
+        <translation>显示整页</translation>
+    </message>
+    <message>
+        <source>Restore automatic label position</source>
+        <translation>恢复标注自动定位</translation>
+    </message>
+    <message>
+        <source>Select an object or drag a free point or label.</source>
+        <translation>选择对象，或拖动自由点和标注。</translation>
     </message>
     <message>
         <source>Point</source>
@@ -329,6 +389,22 @@
         <translation>先选择圆心，再选择圆上的一点。</translation>
     </message>
     <message>
+        <source>Arrow</source>
+        <translation>箭头</translation>
+    </message>
+    <message>
+        <source>Choose the tail and tip of the arrow.</source>
+        <translation>依次选择箭头的起点和终点。</translation>
+    </message>
+    <message>
+        <source>Formula</source>
+        <translation>公式</translation>
+    </message>
+    <message>
+        <source>Attach a LaTeX formula to a point, segment or arrow.</source>
+        <translation>将 LaTeX 公式附加到点、线段或箭头。</translation>
+    </message>
+    <message>
         <source>Return to Select</source>
         <translation>返回选择工具</translation>
     </message>
@@ -353,6 +429,10 @@
         <translation>暂无可重做的操作。</translation>
     </message>
     <message>
+        <source>Drag a label to set its position.</source>
+        <translation>拖动标注可以手动调整其位置。</translation>
+    </message>
+    <message>
         <source>No source changes to apply or revert.</source>
         <translation>源码尚未修改。</translation>
     </message>
@@ -373,8 +453,12 @@
         <translation>工作区</translation>
     </message>
     <message>
-        <source>Single-letter shortcuts work when the canvas has focus.</source>
-        <translation>单击画布后可以用单字母快捷键切换工具或适配画面。</translation>
+        <source>View</source>
+        <translation>视图</translation>
+    </message>
+    <message>
+        <source>Use single-letter shortcuts on the canvas. Scroll to zoom. Drag with Space or the middle button to pan.</source>
+        <translation>单字母快捷键在画布上生效。滚轮缩放，按住空格键拖动或按住鼠标中键拖动可平移。</translation>
     </message>
     <message>
         <source>Close</source>
@@ -405,6 +489,86 @@
     <message>
         <source>Apply your source changes to update the canvas.</source>
         <translation>应用源码修改后，画布将同步更新。</translation>
+    </message>
+    <message>
+        <source>Formula on %1</source>
+        <translation>为 %1 添加公式</translation>
+    </message>
+    <message>
+        <source>LaTeX, for example \vec{F}</source>
+        <translation>LaTeX，例如 \vec{F}</translation>
+    </message>
+    <message>
+        <source>Insert</source>
+        <translation>插入</translation>
+    </message>
+    <message>
+        <source>No matching action is available right now.</source>
+        <translation>当前没有可用的匹配命令。</translation>
+    </message>
+    <message>
+        <source>No matches.</source>
+        <translation>没有匹配项。</translation>
+    </message>
+    <message>
+        <source>Search commands</source>
+        <translation>搜索命令</translation>
+    </message>
+    <message>
+        <source>↑ ↓  Navigate     Enter  Run     Esc  Cancel</source>
+        <translation>↑ ↓  选择     Enter  执行     Esc  取消</translation>
+    </message>
+    <message>
+        <source>Search examples</source>
+        <translation>搜索示例</translation>
+    </message>
+    <message>
+        <source>Triangle midline</source>
+        <translation>三角形中位线</translation>
+    </message>
+    <message>
+        <source>Drag A. DE stays parallel to BC and half as long.</source>
+        <translation>拖动 A，DE 始终平行于 BC，长度为 BC 的一半。</translation>
+    </message>
+    <message>
+        <source>Similar triangles</source>
+        <translation>相似三角形</translation>
+    </message>
+    <message>
+        <source>Move O. Triangle DEF stays half the size of ABC.</source>
+        <translation>移动 O，三角形 DEF 与 ABC 的相似比始终为 1∶2。</translation>
+    </message>
+    <message>
+        <source>Inscribed angle</source>
+        <translation>圆周角</translation>
+    </message>
+    <message>
+        <source>Move C and watch the circle through A, B and C.</source>
+        <translation>移动 C，观察经过 A、B、C 三点的圆。</translation>
+    </message>
+    <message>
+        <source>Incircle and circumcircle</source>
+        <translation>内切圆与外接圆</translation>
+    </message>
+    <message>
+        <source>Drag a vertex to reshape both circles.</source>
+        <translation>拖动顶点，观察两圆的变化。</translation>
+    </message>
+    <message>
+        <source>Two circles on a diameter</source>
+        <translation>同一直径上的两个圆</translation>
+    </message>
+    <message>
+        <source>Move A or B. Both centers follow the diameter.</source>
+        <translation>移动 A 或 B，两个圆心都会随直径移动。</translation>
+    </message>
+    <message>
+        <source>Forces on an incline</source>
+        <translation>斜面受力图</translation>
+    </message>
+    <message>
+        <source>Inspect weight, normal force and static friction.</source>
+        <translation>查看重力、支持力和静摩擦力。</translation>
     </message>
 </context>
 </TS>

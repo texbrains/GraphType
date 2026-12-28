@@ -52,7 +52,7 @@ void Studio::createCommands() {
         return action;
     };
     auto &c = commands;
-    c.newFile = add("new", tr("New"), QKeySequence::New, &Studio::newDrawing);
+    c.newFile = add("new", tr("New"), QKeySequence::New, [this] { newDrawing(); });
     c.open = add("open", tr("Open"), QKeySequence::Open, &Studio::open);
     c.save = add("save", tr("Save"), QKeySequence::Save, [this] { save(false); });
     c.saveAs = add("saveAs", tr("Save as"), QKeySequence("Ctrl+Shift+S"), [this] { save(true); });
@@ -69,6 +69,18 @@ void Studio::createCommands() {
     });
     c.sidebar->setIcon(Icons::get(Icons::Panel));
     c.shortcuts = add("shortcuts", tr("Keyboard shortcuts"), QKeySequence("Ctrl+/"), &Studio::showShortcuts);
+    c.palette = add("palette", tr("Command palette"), QKeySequence("Ctrl+Shift+P"), &Studio::showPalette);
+    c.examples = add("examples", tr("Examples"), QKeySequence("Ctrl+Shift+O"), &Studio::showExamples);
+    c.zoomIn = add("zoomIn", tr("Zoom in"), QKeySequence::ZoomIn, [this] { canvas->zoomBy(1.25); });
+    c.zoomIn->setShortcuts({c.zoomIn->shortcut(), QKeySequence("Ctrl+=")});
+    c.zoomOut = add("zoomOut", tr("Zoom out"), QKeySequence::ZoomOut, [this] { canvas->zoomBy(0.8); });
+    c.resetView = add("resetView", tr("Show whole page"), QKeySequence("Ctrl+0"), [this] {
+        canvas->resetView();
+        canvas->setFocus();
+    });
+    c.resetLabel = add("resetLabel", tr("Restore automatic label position"), {}, [this] {
+        submit({{"op", "label"}, {"name", panel->nameOf(panel->selectedId())}, {"offset", QJsonValue::Null}});
+    });
     c.fit = add("fit", tr("Fit to canvas"), Qt::Key_F, [this] { submit({{"op", "fit"}}); }, canvas);
     c.fit->setIcon(Icons::get(Icons::Fit));
 
@@ -89,7 +101,7 @@ void Studio::createCommands() {
         return action;
     };
     c.select = tool("select", tr("Select"), Qt::Key_V, Icons::Select, Canvas::Tool::Select,
-                    tr("Select an outline or drag a free point."));
+                    tr("Select an object or drag a free point or label."));
     c.select->setChecked(true);
     tool("point", tr("Point"), Qt::Key_P, Icons::Point, Canvas::Tool::Point, tr("Click to place a free point."));
     tool("segment", tr("Segment"), Qt::Key_L, Icons::Segment, Canvas::Tool::Segment,
@@ -98,6 +110,10 @@ void Studio::createCommands() {
          tr("Choose two points to construct their midpoint."));
     tool("circle", tr("Circle"), Qt::Key_C, Icons::Circle, Canvas::Tool::Circle,
          tr("Choose the center, then a point on the circle."));
+    tool("arrow", tr("Arrow"), Qt::Key_A, Icons::Arrow, Canvas::Tool::Arrow,
+         tr("Choose the tail and tip of the arrow."));
+    tool("formula", tr("Formula"), Qt::Key_T, Icons::Formula, Canvas::Tool::Formula,
+         tr("Attach a LaTeX formula to a point, segment or arrow."));
     c.cancel = add("cancel", tr("Return to Select"), Qt::Key_Escape, [this] { commands.select->trigger(); });
 
     c.rename = add("rename", panel->editName->accessibleName(), Qt::Key_F2, [this] { panel->rename(); });
@@ -154,6 +170,12 @@ void Studio::updateCommands() {
     // Don't let a dialog or layout change interrupt a drag before its release.
     c.open->setEnabled(ready);
     c.shortcuts->setEnabled(ready);
+    c.palette->setEnabled(ready);
+    c.examples->setEnabled(drawing);
+    for (auto *action : {c.zoomIn, c.zoomOut, c.resetView})
+        enable(action, drawing);
+    const auto selected = document["objects"].toObject().value(panel->nameOf(panel->selectedId())).toObject();
+    enable(c.resetLabel, object && selected.contains("offset"), tr("Drag a label to set its position."));
     enable(c.sidebar, drawing);
     enable(c.exportSvg, drawing);
     enable(c.rename, object);
@@ -176,10 +198,12 @@ void Studio::showContextMenu(qint64 id, QPoint globalPosition) {
     const auto &c = commands;
     if (id) {
         menu->addActions({c.rename, c.color, c.locate});
+        if (canvas->canLabel(id))
+            menu->addAction(c.resetLabel);
     } else {
         menu->addActions(c.tools);
         menu->addSeparator();
-        menu->addActions({c.fit, c.sidebar, c.shortcuts});
+        menu->addActions({c.resetView, c.fit, c.sidebar, c.palette});
     }
     menu->addSeparator();
     menu->addActions({c.undo, c.redo});
@@ -213,8 +237,10 @@ void Studio::showShortcuts() {
     section(0, 2, tr("Canvas"), c.tools + QList<QAction *>{c.fit, c.cancel});
     const auto next = grid->rowCount();
     section(next, 0, tr("Object and source"), {c.rename, c.locate, c.apply});
-    section(next, 2, tr("Workspace"), {c.sidebar, c.shortcuts});
-    auto *note = new QLabel(tr("Single-letter shortcuts work when the canvas has focus."));
+    section(next, 2, tr("Workspace"), {c.sidebar, c.palette, c.examples, c.shortcuts});
+    section(next + 4, 0, tr("View"), {c.zoomIn, c.zoomOut, c.resetView});
+    auto *note = new QLabel(tr("Use single-letter shortcuts on the canvas. Scroll to zoom. Drag with Space or the middle button to pan."));
+    note->setWordWrap(true);
     note->setObjectName("key");
     body->addWidget(note);
     auto *close = new QPushButton(tr("Close"));

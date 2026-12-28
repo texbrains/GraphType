@@ -20,6 +20,7 @@ public:
     void updateScene(const QJsonObject &reply, bool newDocument);
     void select(qint64 id);
     qint64 selectedId() const;
+    QString nameOf(qint64 id) const;
     QString objectTip(qint64 id) const;
     void locateSource();
     void rename();

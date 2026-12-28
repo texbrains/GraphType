@@ -1,0 +1,8 @@
+A = (2, 5)
+B = (0, 0)
+C = (8, 0)
+D = midpoint(A, B)
+E = midpoint(A, C)
+
+frame = triangle(A, B, C)
+midline = segment(D, E)

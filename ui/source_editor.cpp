@@ -19,12 +19,12 @@ public:
 private:
     void highlightBlock(const QString &line) override {
         static const QRegularExpression tokens(
-            R"(#.*|[a-zA-Z_]\w*(?=\s*\()|(?<!\w)[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)");
+            R"rx("(?:\\.|[^"\\])*"|#.*|[a-zA-Z_]\w*(?=\s*\()|(?<!\w)[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)rx");
         auto matches = tokens.globalMatch(line);
         while (matches.hasNext()) {
             const auto match = matches.next();
             const auto first = match.capturedView().front();
-            const auto color = first == '#' ? "#686e7b" : first.isLetter() || first == '_'
+            const auto color = first == '"' ? "#8150a8" : first == '#' ? "#686e7b" : first.isLetter() || first == '_'
                 ? "#2354ca" : "#95471f";
             setFormat(match.capturedStart(), match.capturedLength(), QColor(color));
         }

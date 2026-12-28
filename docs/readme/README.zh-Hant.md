@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -78,6 +78,8 @@ ctest --test-dir build -C Release --output-on-failure
 ## 範例
 
 [三角形的內切圓與外接圓](../../examples/triangle.txt) · [沿直徑作兩個圓](../../examples/circles.txt)
+
+[三角形中位線](../../examples/midline.txt) · [相似三角形](../../examples/similar.txt) · [圓周角](../../examples/inscribed.txt) · [斜面受力圖](../../examples/incline.txt)
 
 開啟 **Source** 分頁，貼上範例，再按 **Apply changes**。試著拖曳 C，只要復原一次就能讓 C 回到原位。
 

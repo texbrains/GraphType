@@ -16,6 +16,8 @@ pub struct Declaration {
 pub enum Kind {
     Point(f64, f64),
     Segment([String; 2]),
+    Arrow([String; 2]),
+    Formula { anchor: String, latex: String },
     Midpoint([String; 2]),
     Circle([String; 2]),
     Triangle([String; 3]),
@@ -27,7 +29,8 @@ impl Kind {
     pub fn references(&self) -> &[String] {
         match self {
             Self::Point(..) => &[],
-            Self::Segment(p) | Self::Midpoint(p) | Self::Circle(p) => p,
+            Self::Segment(p) | Self::Arrow(p) | Self::Midpoint(p) | Self::Circle(p) => p,
+            Self::Formula { anchor, .. } => std::slice::from_ref(anchor),
             Self::Triangle(p) | Self::Incircle(p) | Self::Circumcircle(p) => p,
         }
     }
@@ -65,13 +68,57 @@ fn coordinate(value: f64) -> Result<f64, String> {
     }
 }
 
+// A formula's quoted JSON string can contain commas, parentheses and '#'.
+fn delimiter_at(text: &str, delimiter: char) -> Option<usize> {
+    let mut chars = text.char_indices();
+    let mut quoted = false;
+    while let Some((i, ch)) = chars.next() {
+        match ch {
+            '\\' if quoted => {
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            _ if !quoted && ch == delimiter => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
+// The typesetter also accepts partial editor input. A committed annotation
+// needs complete groups, and nesting must be bounded before recursive layout.
+fn formula_text(token: &str) -> Result<String, String> {
+    let latex: String = serde_json::from_str(token).map_err(|_| msg::formula_string())?;
+    if latex.trim().is_empty() || latex.len() > 1024 || latex.chars().any(char::is_control) {
+        return Err(msg::formula_length().into());
+    }
+    let mut chars = latex.chars();
+    let mut depth = 0;
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => {
+                chars.next();
+            }
+            '{' if depth == 32 => return Err(msg::formula_depth().into()),
+            '{' => depth += 1,
+            '}' if depth == 0 => return Err(msg::formula_groups().into()),
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return Err(msg::formula_groups().into());
+    }
+    Ok(latex)
+}
+
 fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, String> {
     let mut start = code.start;
     let mut take = |delimiter: char| {
-        let (token, _) = source[start..code.end]
-            .split_once(delimiter)
-            .ok_or_else(|| msg::missing(delimiter))?;
-        let end = start + token.len();
+        let end = start
+            + delimiter_at(&source[start..code.end], delimiter)
+                .ok_or_else(|| msg::missing(delimiter))?;
+        let token = &source[start..end];
         let left = end - token.trim_start().len();
         start = end + delimiter.len_utf8();
         Ok::<_, String>(left..left + token.trim().len())
@@ -92,6 +139,12 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
         let value =
             |text: &str| coordinate(text.parse().map_err(|_| msg::invalid_coordinate(text))?);
         Kind::Point(value(arg(0))?, value(arg(1))?)
+    } else if function == "formula" {
+        identifier(arg(0))?;
+        Kind::Formula {
+            anchor: arg(0).into(),
+            latex: formula_text(arg(1))?,
+        }
     } else {
         let point = |index| {
             let name = arg(index);
@@ -102,6 +155,7 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
         let b = point(1)?;
         match function {
             "segment" => Kind::Segment([a, b]),
+            "arrow" => Kind::Arrow([a, b]),
             "midpoint" => Kind::Midpoint([a, b]),
             "circle" => Kind::Circle([a, b]),
             "triangle" => Kind::Triangle([a, b, point(2)?]),
@@ -147,7 +201,12 @@ fn resolve(
                 .join(" -> ");
             return Err(msg::line(decl.line, msg::cycle(cycle)));
         }
-        if !lines[next].declaration.kind.is_point() {
+        let target = &lines[next].declaration.kind;
+        if matches!(decl.kind, Kind::Formula { .. }) {
+            if !target.is_point() && !matches!(target, Kind::Segment(_) | Kind::Arrow(_)) {
+                return Err(msg::line(decl.line, msg::invalid_anchor(name)));
+            }
+        } else if !target.is_point() {
             return Err(msg::line(decl.line, msg::not_point(name)));
         }
         resolve(next, lines, names, done, path, order)?;
@@ -165,7 +224,7 @@ fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
     for (index, raw) in source.split_inclusive('\n').enumerate() {
         let start = offset;
         offset += raw.len();
-        let code = raw.split_once('#').map_or(raw, |(code, _)| code);
+        let code = &raw[..delimiter_at(raw, '#').unwrap_or(raw.len())];
         if code.trim().is_empty() {
             continue;
         }
@@ -290,7 +349,8 @@ pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {
     let mut result = String::with_capacity(source.len());
     let mut start = 0;
     for line in lines {
-        for span in std::iter::once(line.name).chain(line.arguments) {
+        let count = line.declaration.kind.references().len();
+        for span in std::iter::once(line.name).chain(line.arguments.into_iter().take(count)) {
             if &source[span.clone()] == from {
                 result.push_str(&source[start..span.start]);
                 result.push_str(to);
@@ -430,5 +490,48 @@ mod tests {
         assert!(rename(input, "triangle", "t").is_err());
         assert!(rename(input, "t", "x y").is_err());
         assert!(move_point(input, "t", 0.0, 1.0).is_err());
+    }
+
+    #[test]
+    fn quoted_formulas_keep_delimiters_and_escape_sequences_during_rename() {
+        let input = r#"f = formula(A, "\\vec{A}(x,y) + \"A#\"")  # A
+A = (1, 2)"#;
+        let renamed = rename(input, "A", "Origin").unwrap();
+        assert_eq!(
+            renamed,
+            r#"f = formula(Origin, "\\vec{A}(x,y) + \"A#\"")  # A
+Origin = (1, 2)"#
+        );
+        assert_eq!(
+            parse(&renamed).unwrap()[0].kind,
+            Kind::Formula {
+                anchor: "Origin".into(),
+                latex: r#"\vec{A}(x,y) + "A#""#.into()
+            }
+        );
+    }
+
+    #[test]
+    fn invalid_formula_inputs_are_diagnosed_at_the_declaration() {
+        assert_eq!(formula_text(r#""\\{x\\}""#).unwrap(), r"\{x\}");
+        for formula in [
+            r#"formula(A, "\\frac{")"#,
+            r#"formula(A, "a}")"#,
+            &format!("formula(A, \"{}x{}\")", "{".repeat(33), "}".repeat(33)),
+            r#"formula(A, "")"#,
+            r#"formula(A, "  ")"#,
+            r#"formula(A, "\frac{1}{2}")"#,
+            r#"formula(A, "\vec{A}")"#,
+            r#"formula(A, F)"#,
+            r#"formula(A, "F", "G")"#,
+            r#"formula(A, "F)"#,
+            r#"formula(c, "F")"#,
+            r#"formula(other, "F")"#,
+            &format!("formula(A, \"{}\")", "a".repeat(1025)),
+        ] {
+            let source = format!("A=(0,0)\nc=circle(A,A)\nf={formula}");
+            let error = parse(&source).unwrap_err();
+            assert!(error.contains("Line 3:"), "{error}");
+        }
     }
 }

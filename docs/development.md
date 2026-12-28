@@ -20,13 +20,21 @@ Run `GraphTypeStudio` from `build/rust/release/`. On Windows the filename ends i
 
 ### Try the editor
 
+Use **File → Examples** (`Ctrl+Shift+O`) to open an untitled copy of a drawing. Use **File → Command palette** (`Ctrl+Shift+P`) to search actions by name, keywords or shortcut. Use the arrow keys to navigate and Enter to run the highlighted action. On macOS use Command for these shortcuts.
+
+Try [Forces on an incline](../examples/incline.txt). Scroll to zoom around the pointer. Hold Space while dragging, or drag with the middle mouse button, to pan. Click the zoom percentage or press `Ctrl+0` to see the whole page. Navigation leaves the drawing, its undo history and the exported page unchanged.
+
+Press **A** and pick two points to draw an arrow. Press **T** and click a point, segment or arrow to attach a formula. Type LaTeX such as `\vec{F}` in the dialog. In source, use a JSON string, for example `note = formula(weight, "m\\vec{g}")`. Select a formula and press **F4** to edit its declaration. The incline example starts in static equilibrium. Changing the endpoints changes the diagram without solving for new forces.
+
+Press **V** to drag a point name or formula independently. Its position follows the anchor and survives saving, reopening and SVG export. Right-click it and choose **Restore automatic label position** to resume automatic layout.
+
 Open the **Source** tab, paste [circles.txt](../examples/circles.txt) or [triangle.txt](../examples/triangle.txt) and choose **Apply changes**. Drag a free point to update its dependents. One undo reverts the drag. Choose **Fit to canvas** to recalculate the view after moving or adding points. Use **File → Save** to retain object IDs, colors, source and framing in JSON. SVG preserves the appearance for publication.
 
 Select a point or outline, or pick a row in **Objects**. Follow the input buttons to the points that define the object. The panel shows the last committed measurement in drawing units. **Locate source** moves the cursor to the declaration. Clicking a declaration selects its object. Drafts pause this link until you apply or revert them.
 
 Hover over a shape, object row or input to preview it and read its measurement. Right-click an object to rename it, change its color or jump to its declaration. Right-click empty canvas space for tools and view options. **File → Keyboard shortcuts** lists the platform bindings. With the canvas focused, press **V**, **P**, **L**, **M** or **C** for a tool, **Esc** to return to Select and **F** to fit the drawing. **F2** renames the selection and **F4** opens its source.
 
-Each line defines a point, midpoint, segment, circle, triangle, incircle or circumcircle. You can reference a point before its declaration. Use **Rename object** to preserve identity and update references. A new name typed into the source creates a new object. If the source is invalid, the last valid picture stays visible and the draft remains editable.
+Each line defines a point, midpoint, segment, arrow, formula, circle, triangle, incircle or circumcircle. You can reference a point before its declaration. Use **Rename object** to preserve identity and update references. A new name typed into the source creates a new object. If the source is invalid, the last valid picture stays visible and the draft remains editable.
 
 The [design book](README.md) describes future plotting, data analysis, simulation and publishing work. The current editor implements the geometry subset above.
 
@@ -70,6 +78,8 @@ Set the client's command to the absolute path of the built `graphtype` executabl
   ]
 }
 ```
+
+Set the center of a label relative to its anchor with `{"op":"label","name":"M","offset":[20,-35]}` in an edit batch. Offsets are in 900 × 640 page coordinates, positive right and down. Use `"offset":null` for automatic placement.
 
 ## Languages
 

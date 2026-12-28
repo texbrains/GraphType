@@ -4,7 +4,7 @@
 
 namespace Icons {
 enum Shape {
-    Select, Point, Segment, Midpoint, Circle, Undo, Redo, Language, Panel, Export,
+    Select, Point, Segment, Midpoint, Circle, Arrow, Formula, Undo, Redo, Language, Panel, Export,
     Fit, Rename, Code, Objects, CustomColor
 };
 

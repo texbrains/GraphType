@@ -95,9 +95,13 @@ pub(crate) fn search_area(point: Point, radius: f64) -> Bounds {
     around(point, 2. * radius + MAX_GAP + PADDING)
 }
 
-/// Try the outward direction first, then rotate around the point to avoid ink.
-pub(crate) fn label_position((x, y): Point, radius: f64, obstacles: &Obstacles) -> Point {
-    let angle = (y - 320.0).atan2(x - 450.0);
+/// Start from a direction defined by the construction, independent of drag history.
+pub(crate) fn label_position(
+    (x, y): Point,
+    radius: f64,
+    angle: f64,
+    obstacles: &Obstacles,
+) -> Point {
     let mut best = (x, y);
     let mut score = f64::NEG_INFINITY;
     for gap in [15.0, 36.0, MAX_GAP] {
@@ -150,8 +154,8 @@ mod tests {
         ] {
             for radius in [8., 24., 72.] {
                 assert_eq!(
-                    label_position(p, radius, &grid),
-                    label_position(p, radius, &exhaustive)
+                    label_position(p, radius, 0., &grid),
+                    label_position(p, radius, 0., &exhaustive)
                 );
             }
         }
@@ -172,7 +176,7 @@ mod tests {
         index.insert(obstacles[1], around((840., 320.), 16.));
         index.insert(obstacles[2], [810., 320., 895., 320.]);
         index.insert(obstacles[3], around((870., 230.), 60.));
-        let (x, y) = label_position(point, radius, &index);
+        let (x, y) = label_position(point, radius, 0., &index);
         assert!(x + radius <= 900.);
         assert!(obstacles
             .iter()

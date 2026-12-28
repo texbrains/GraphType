@@ -2,11 +2,18 @@
 
 #include <QContextMenuEvent>
 #include <QDialog>
+#include <QFile>
+#include <QInputDialog>
+#include <QJsonDocument>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QWheelEvent>
 
 void checkInteractions(Studio &studio, const QJsonObject &scene) {
     auto *canvas = studio.findChild<Canvas *>();
@@ -113,4 +120,137 @@ void checkInteractions(Studio &studio, const QJsonObject &scene) {
     waitIdle(studio);
     check(editor->toPlainText() == original && canvas->grab().toImage() == image,
           "Inspecting commands or hovering altered the drawing");
+}
+
+void checkWorkspace(Studio &studio) {
+    auto *canvas = studio.findChild<Canvas *>();
+    auto *editor = studio.findChild<QPlainTextEdit *>();
+    auto action = [&](const QString &id) {
+        auto *item = studio.findChild<QAction *>(id);
+        check(item && item->isEnabled(), "Missing or disabled workspace command");
+        return item;
+    };
+    auto choose = [&](const QString &dialog, const QString &id) {
+        auto *picker = studio.findChild<QDialog *>(dialog);
+        check(picker && picker->isVisible(), "Picker did not open");
+        auto *search = picker->findChild<QLineEdit *>("search");
+        auto *list = picker->findChild<QListWidget *>("results");
+        search->setText(id);
+        check(list->currentItem() && list->currentItem()->data(Qt::UserRole) == id,
+              "Searching the picker did not select the intended action");
+        QTest::keyClick(search, Qt::Key_Return);
+        waitIdle(studio);
+    };
+    canvas->setFocus();
+    studio.activateWindow();
+    waitFor([&] { return canvas->hasFocus(); }, "Cannot focus canvas for palette");
+    QTest::keyClick(canvas, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+    choose("commandPalette", "examples");
+    choose("exampleLibrary", "incline");
+    check(editor->toPlainText().contains("formula(weight,") && !studio.isWindowModified()
+              && !studio.findChild<QAction *>("undo")->isEnabled(), "Example did not start a fresh drawing");
+    action("examples")->trigger();
+    choose("exampleLibrary", "midline");
+    const auto original = editor->toPlainText();
+    check(original.contains("midline = segment(D, E)"), "Midline example not loaded");
+    Session engine;
+    const auto scene = request(engine, {{"op", "new"}, {"source", original}});
+    const auto handles = points(scene);
+    const QPointF pivot(320, 270);
+    const auto cursor = canvas->toWidget(pivot);
+    const auto corner = canvas->toWidget({});
+    QWheelEvent wheel(cursor, canvas->mapToGlobal(cursor), {}, QPoint(0, 120), Qt::NoButton,
+                      Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(canvas, &wheel);
+    check(QLineF(cursor, canvas->toWidget(pivot)).length() < 0.01 && corner != canvas->toWidget({}),
+          "Wheel zoom did not keep the cursor's page coordinate");
+    const QPointF pan(25, 33);
+    QTest::keyPress(canvas, Qt::Key_Space);
+    mouse(canvas, QEvent::MouseButtonPress, cursor);
+    mouse(canvas, QEvent::MouseMove, cursor + pan);
+    mouse(canvas, QEvent::MouseButtonRelease, cursor + pan);
+    QTest::keyRelease(canvas, Qt::Key_Space);
+    check(QLineF(cursor + pan, canvas->toWidget(pivot)).length() < 0.01, "Space drag did not pan");
+    action("resetView")->trigger();
+    check(canvas->toWidget({}) == corner && !studio.isWindowModified(), "Navigation changed the drawing");
+
+    QPointF label;
+    for (const auto entry : scene["upsert"].toArray()) {
+        const auto part = entry.toObject();
+        if (part["label"].toObject()["name"] == "D") {
+            const auto box = part["bounds"].toArray();
+            label = canvas->toWidget({(box[0].toDouble() + box[2].toDouble()) / 2,
+                                      (box[1].toDouble() + box[3].toDouble()) / 2});
+        }
+    }
+    check(!label.isNull(), "Missing midpoint label");
+    auto tap = [&](QPointF at) {
+        mouse(canvas, QEvent::MouseButtonPress, at);
+        mouse(canvas, QEvent::MouseButtonRelease, at);
+        waitIdle(studio);
+    };
+    tap(label);
+    check(!studio.isWindowModified(), "Clicking a label committed a drag");
+    mouse(canvas, QEvent::MouseButtonPress, label);
+    mouse(canvas, QEvent::MouseMove, label + pan);
+    mouse(canvas, QEvent::MouseButtonRelease, label + 2 * pan);
+    waitIdle(studio);
+    check(studio.isWindowModified() && editor->toPlainText() == original, "Label drag changed the construction");
+    const auto at = (label + 2 * pan).toPoint();
+    QContextMenuEvent context(QContextMenuEvent::Mouse, at, canvas->mapToGlobal(at));
+    QApplication::sendEvent(canvas, &context);
+    auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+    check(menu && menu->actions().contains(action("resetLabel")), "No reset command on a moved label");
+    menu->setActiveAction(action("resetLabel"));
+    QTest::keyClick(menu, Qt::Key_Return);
+    waitIdle(studio);
+    check(!studio.isWindowModified(), "Resetting a label did not restore the automatic drawing");
+    action("undo")->trigger();
+    waitIdle(studio);
+    QTemporaryDir folder;
+    check(folder.isValid(), "Cannot create test folder");
+    const auto path = folder.filePath("labels.json");
+    studio.saveFile(path);
+    waitIdle(studio);
+    QFile file(path);
+    check(file.open(QIODevice::ReadOnly), "Cannot read label drawing");
+    const auto doc = QJsonDocument::fromJson(file.readAll()).object();
+    check(doc["objects"].toObject()["D"].toObject()["offset"].isArray(), "Lost manual label in native save");
+    studio.openFile(path);
+    waitIdle(studio);
+    tap(label + 2 * pan);
+    action("resetLabel")->trigger();
+    waitIdle(studio);
+    action("arrow")->trigger();
+    tap(location(*canvas, handles["B"]));
+    tap(location(*canvas, handles["C"]));
+    check(editor->toPlainText().contains("v = arrow(B, C)"), "Arrow tool did not use its two endpoints");
+    action("formula")->trigger();
+    tap((location(*canvas, handles["B"]) + location(*canvas, handles["C"])) / 2);
+    auto *input = studio.findChild<QInputDialog *>("formulaInput");
+    check(input && input->isVisible(), "Formula tool did not request LaTeX");
+    input->setTextValue("\\vec{F}");
+    input->accept();
+    waitIdle(studio);
+    check(editor->toPlainText().contains("formula(v, \"\\\\vec{F}\")") && canvas->isEnabled(),
+          "Formula input did not create a valid arrow annotation");
+    const auto applied = editor->toPlainText();
+    tap(location(*canvas, handles["A"]));
+    input = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+    check(input, "Cannot add another formula");
+    input->setTextValue("\\frac{");
+    input->accept();
+    waitIdle(studio);
+    check(editor->toPlainText().contains("\\\\frac{") && !canvas->isEnabled(),
+          "A rejected formula must remain in the source draft");
+    action("palette")->trigger();
+    auto *palette = QApplication::activeModalWidget();
+    check(palette && palette->objectName() == "commandPalette", "Missing command palette for a draft");
+    auto *search = palette->findChild<QLineEdit *>("search");
+    search->setText("arrow");
+    check(!palette->findChild<QListWidget *>("results")->currentItem(), "Draft allowed a drawing tool");
+    search->setText("restore");
+    QTest::keyClick(search, Qt::Key_Return);
+    waitIdle(studio);
+    check(canvas->isEnabled() && editor->toPlainText() == applied, "Palette did not revert the rejected draft");
 }

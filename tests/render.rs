@@ -157,3 +157,73 @@ fn incremental_picture_matches_a_full_render_after_structural_edits() {
         list = update(&mut editor, &list, edit);
     }
 }
+
+fn label_center(list: &DisplayList, name: &str) -> (f64, f64) {
+    let label = list
+        .nodes
+        .values()
+        .find(|g| g.label().is_some_and(|(n, _)| n == name))
+        .unwrap();
+    let [a, b, c, d] = label.paint_bounds();
+    ((a + c) / 2., (b + d) / 2.)
+}
+
+#[test]
+fn small_endpoint_moves_keep_the_midpoint_label_on_the_same_side() {
+    let mut editor = scene(include_str!("../examples/circles.txt"));
+    let mut list = DisplayList::build(editor.current(), None).unwrap();
+    list = update(&mut editor, &list, move_to("A", 0., 0.92));
+    for y in [0.93, 0.92] {
+        let old = label_center(&list, "M");
+        list = update(&mut editor, &list, move_to("A", 0., y));
+        let now = label_center(&list, "M");
+        assert!((now.0 - old.0).hypot(now.1 - old.1) < 1.);
+    }
+}
+
+#[test]
+fn manual_labels_reserve_space_follow_anchors_and_survive_reopen() {
+    let mut editor = scene("A=(0,0)\nB=(4,0)\nv=arrow(A,B)\nf=formula(v,\"F_1\")");
+    let original = DisplayList::build(editor.current(), None).unwrap();
+    let auto_a = label_center(&original, "A");
+    let anchor = original.frame.project((2., 0.));
+    let offset = (auto_a.0 - anchor.0, auto_a.1 - anchor.1);
+    let manual = update(
+        &mut editor,
+        &original,
+        Edit::Label {
+            name: "f".into(),
+            offset: Some(offset),
+        },
+    );
+    assert_ne!(label_center(&manual, "A"), auto_a);
+    let center = label_center(&manual, "f");
+    assert!((center.0 - auto_a.0).abs() < 1e-8 && (center.1 - auto_a.1).abs() < 1e-8);
+    let moved = update(&mut editor, &manual, move_to("B", 4., 1.));
+    let center = label_center(&moved, "f");
+    assert!((center.1 - auto_a.1 + moved.frame.scale / 2.).abs() < 1e-8);
+    let reopened = Scene::open(editor.current().document().clone()).unwrap();
+    assert_eq!(render(&reopened).unwrap().svg, moved.svg());
+    let collapsed = update(&mut editor, &moved, move_to("B", 0., 0.));
+    assert!(editor.current().shape("f").is_none());
+    assert!(!collapsed.warnings.is_empty());
+    let restored = update(&mut editor, &collapsed, move_to("B", 4., 1.));
+    assert_eq!(restored.svg(), moved.svg());
+    let auto = update(
+        &mut editor,
+        &restored,
+        Edit::Label {
+            name: "f".into(),
+            offset: None,
+        },
+    );
+    assert_ne!(label_center(&auto, "f"), center);
+    let changed = update(
+        &mut editor,
+        &auto,
+        Edit::Apply {
+            source: "A=(0,0)\nB=(4,1)\nv=arrow(A,B)\nf=formula(v,\"F_2\")".into(),
+        },
+    );
+    assert_ne!(changed.svg(), auto.svg());
+}

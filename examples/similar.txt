@@ -1,0 +1,13 @@
+O = (0, 0)
+A = (6, -2)
+B = (8, 1)
+C = (5, 3)
+D = midpoint(O, A)
+E = midpoint(O, B)
+F = midpoint(O, C)
+
+OA = segment(O, A)
+OB = segment(O, B)
+OC = segment(O, C)
+large = triangle(A, B, C)
+small = triangle(D, E, F)

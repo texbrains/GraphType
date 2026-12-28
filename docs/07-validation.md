@@ -17,11 +17,28 @@
 
 ### Windows、macOS、Linux 并列验证
 
-三端执行相同的 [CI 检查](../.github/workflows/check.yml)。先检查 Rust 格式与 Clippy，再运行 Rust 测试，随后用 [CMake](../CMakeLists.txt) 构建 C++23 / Qt 6 桌面程序并执行 CTest。
+日常开发完成本地验证后即可继续，推送后的三端 [CI 检查](../.github/workflows/check.yml) 在后台运行。三端先检查 Rust 格式与 Clippy，再运行 Rust 测试，随后用 [CMake](../CMakeLists.txt) 构建 C++23 / Qt 6 桌面程序并执行 CTest。
 
 - [编辑测试](../tests/edits.rs)覆盖多层依赖、事务、历史和图稿校验。[会话测试](../tests/session.rs)启动真实引擎，检查桌面通道与 MCP 的输入输出。
 - [桌面测试](../ui/smoke.cpp)连接相邻的引擎程序，检查空白页作图、源码应用、拖动预览和撤销重做。在临时目录以中文文件名保存和重开图稿，比较两次 SVG 导出，并核对无效草稿不会覆盖原文件。[交互测试](../ui/interaction_tests.cpp)检查快捷键焦点、右键菜单目标和悬停效果。CTest 使用 Qt 离屏窗口，三端仍需实际桌面检查。
 - 在三端分别记录系统、工具链、Qt 版本和运行结果。用真实窗口复核显示缩放、中文输入、快捷键、文件对话框与跨平台重开。区分自动测试、人工体验和未运行的项目，不能从一个平台的结果推断另外两个平台。
+
+## 标注与导航回归检查
+
+先用[两圆示例](../examples/circles.txt)验证标注。M 是由 A、B 构造的中点。作者需要把字母 M 挪到线段另一侧，同时保持中点和两个圆的关系。可从「文件 → 示例库」打开示例，选择工具下拖动字母 M。
+
+在 Windows 上用 `graphtype --session` 应用示例，保持初始取景，用 `move` 依次将 A 移到 `(0, 0.92)` 和 `(0, 0.93)`。在 900 × 640 的纸面上，两次提交之间 M 只移动约 0.55 个单位，点名边框的中心移动约 0.63 个单位。用这两步检查点名是否保持在线段同一侧。
+
+### 交互与验收目标
+
+1. 用选择工具拖动字母 M。从字母当前显示的位置开始移动，越过拖动阈值再切换为手动定位。单击仍选中 M。中点本身的位置始终由 A、B 决定。
+2. 拖开点名，核对源码、点坐标与两圆半径保持不变。松手只产生一次撤销记录。再移动 A，点名随 M 移动，并保留相对 M 的纸面偏移。其他自动点名应避开它。
+3. 保存重开，核对点名与导出的 SVG 一致。右击点名恢复自动位置，撤销后回到手调位置。自动布局下用不同路径把 A 拖到同一位置，检查松手时点名有无跳动，以及重开、导出的结果是否一致。
+
+### 源码参照
+
+- GeoSketch [从已排好的标签框计算起拖偏移](https://github.com/Allen-Lofy/GeoSketch/blob/82608a4259118eded155b574cc5e16b87afd50b5/Sources/GeoSketch/EditorModel%2BMouse.swift#L179-L190)，[自动避让时优先检查上一帧的方向](https://github.com/Allen-Lofy/GeoSketch/blob/82608a4259118eded155b574cc5e16b87afd50b5/Sources/GeoKernel/LabelLayout.swift#L159-L168)。GraphType 根据当前构造确定首选方向，保证相同图稿不依赖拖动路径，见[增量渲染与完整重绘的一致性检查](../tests/render.rs)。
+- GeoGebra 分开处理[拖动标签和移动点](https://github.com/geogebra/geogebra/blob/27236627096e22d65f760a181c45e7d1258b3104/source/shared/common/src/main/java/org/geogebra/common/euclidian/EuclidianController.java#L5587-L5598)。它给向量[按箭杆中点和法向计算标签位置](https://github.com/geogebra/geogebra/blob/27236627096e22d65f760a181c45e7d1258b3104/source/shared/common/src/main/java/org/geogebra/common/euclidian/draw/DrawVectorModel.java#L115-L126)，再[叠加人工偏移](https://github.com/geogebra/geogebra/blob/27236627096e22d65f760a181c45e7d1258b3104/source/shared/common/src/main/java/org/geogebra/common/euclidian/draw/DrawVector.java#L154-L157)。在[斜面受力图](../examples/incline.txt)中用同样的操作调整力箭头旁的公式。
 
 ## 后续跨阶段原型 · 带走一张能重算的图
 
@@ -48,7 +65,7 @@
 
 第零阶段先验证对象身份、依赖关系、保存重开、撤销与 MCP。之后的六个候选阶段按样品划分，下表中的产品仅供比较。
 
-前两个阶段可用两张图检验[工作区的后续设计](workspace.md#后续扩展方向)。先在斜面受力图中放大局部、用命令面板查找箭头工具，移动物体后检查力的箭头与公式标注是否跟随。再从示例库打开三角形中位线模型，拖动顶点，检查中位线是否仍与第三边平行且长度为其一半。
+前两个阶段可用两张图检验[工作区](workspace.md#从示例开始)。先在斜面受力图中放大局部、用命令面板查找箭头工具，移动端点检查箭头与公式是否跟随。斜面示例以初始坐标表示静力平衡，移动端点后不自动求解受力。再从示例库打开三角形中位线模型，拖动顶点，检查中位线是否仍与第三边平行且长度为其一半。
 
 | 阶段 | 交付给评审者的样品 | 重点检验与参考 |
 | --- | --- | --- |

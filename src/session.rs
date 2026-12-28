@@ -16,9 +16,9 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
 
 fn measure(shape: Option<Shape>) -> Value {
     match shape {
-        Some(Shape::Point(point)) => json!(point),
+        Some(Shape::Point(point) | Shape::Formula(point)) => json!(point),
         Some(Shape::Circle(circle)) => circle.radius.into(),
-        Some(Shape::Segment([a, b])) => (b.0 - a.0).hypot(b.1 - a.1).into(),
+        Some(Shape::Segment([a, b]) | Shape::Arrow([a, b])) => (b.0 - a.0).hypot(b.1 - a.1).into(),
         Some(Shape::Triangle([a, b, c])) => {
             let cross = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
             (cross.abs() / 2.0).into()
@@ -33,6 +33,9 @@ fn objects(scene: &Scene, desktop: bool) -> Value {
         let item = &items[&d.name];
         let mut row =
             json!({"id":item.id,"name":d.name,"kind":d.kind.appearance().0,"color":item.color});
+        if let Some(offset) = item.offset {
+            row["offset"] = json!(offset);
+        }
         if desktop {
             row["line"] = d.line.into();
             row["inputs"] = d
@@ -125,6 +128,9 @@ fn graphics(reply: &mut Value, list: &DisplayList, previous: Option<&DisplayList
         if let Some(point) = node.point() {
             item["point"] = json!(point);
         }
+        if let Some((name, anchor)) = node.label() {
+            item["label"] = json!({"name":name,"anchor":anchor});
+        }
         updates.push(item);
     }
     let removed = previous
@@ -193,7 +199,7 @@ impl Session {
             .to_owned();
         let reset = self.last.is_none() || matches!(op.as_str(), "inspect" | "open" | "new");
         let previous = self.last.as_ref().filter(|_| !reset);
-        let preview = if op == "move" {
+        let preview = if matches!(op.as_str(), "move" | "label") {
             request
                 .as_object_mut()
                 .expect("op belongs to an object")
@@ -219,7 +225,15 @@ impl Session {
             "inspect" => (DisplayList::build(editor.current(), None)?, json!({})),
             "open" | "new" => {
                 let scene = if op == "new" {
-                    Scene::default()
+                    if let Some(source) = request.get("source") {
+                        let mut example = Editor::default();
+                        let apply = Edit::Apply {
+                            source: decode(source.clone())?,
+                        };
+                        example.edit(vec![apply], true, |draft, _| Ok(draft.clone()))?
+                    } else {
+                        Scene::default()
+                    }
                 } else {
                     Scene::open(decode(request["document"].take())?)?
                 };

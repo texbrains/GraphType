@@ -1,7 +1,7 @@
 //! The saved drawing contains only editable input. Derived geometry and history live in memory.
 use crate::construction::Construction;
 use crate::syntax::{self, Declaration, Kind, Location, Program};
-use crate::{messages as msg, Frame};
+use crate::{messages as msg, Frame, Point};
 use serde::{Deserialize, Serialize};
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -10,6 +10,9 @@ use std::collections::{BTreeMap, HashSet, VecDeque};
 pub struct Item {
     pub id: u32,
     pub color: String,
+    /// Label center relative to its anchor, in page units. None requests automatic placement.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offset: Option<Point>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -44,6 +47,8 @@ impl Kind {
         match self {
             Self::Midpoint(_) => ("midpoint", "#8756c5"),
             Self::Segment(_) => ("segment", "#59657d"),
+            Self::Arrow(_) => ("arrow", "#3565ed"),
+            Self::Formula { .. } => ("formula", "#252d41"),
             Self::Circle(_) => ("circle", "#3565ed"),
             Self::Point(..) => ("point", "#252d41"),
             Self::Triangle(_) => ("triangle", "#252d41"),
@@ -53,15 +58,48 @@ impl Kind {
     }
 }
 
+impl Declaration {
+    fn check_label(&self, offset: Option<Point>) -> Result<(), String> {
+        if !self.kind.is_point() && !matches!(self.kind, Kind::Formula { .. }) {
+            return Err(msg::line(self.line, msg::no_label(&self.name)));
+        }
+        if let Some((x, y)) = offset {
+            if !(x.abs() <= 10_000. && y.abs() <= 10_000.) {
+                return Err(msg::line(self.line, msg::offset_range()));
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 pub enum Edit {
-    Apply { source: String },
-    Append { source: String },
+    Apply {
+        source: String,
+    },
+    Append {
+        source: String,
+    },
     Fit,
-    Move { name: String, x: f64, y: f64 },
-    Rename { name: String, to: String },
-    Style { name: String, color: String },
+    Move {
+        name: String,
+        x: f64,
+        y: f64,
+    },
+    Label {
+        name: String,
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        offset: Option<Point>,
+    },
+    Rename {
+        name: String,
+        to: String,
+    },
+    Style {
+        name: String,
+        color: String,
+    },
 }
 
 impl Scene {
@@ -98,6 +136,9 @@ impl Scene {
                 .get(&d.name)
                 .ok_or_else(|| msg::missing_object(&d.name))?;
             check_color(&item.color)?;
+            if item.offset.is_some() {
+                d.check_label(item.offset)?;
+            }
             if item.id == 0 || !seen.insert(item.id) {
                 return Err(msg::invalid_id(&d.name));
             }
@@ -128,6 +169,19 @@ impl Scene {
             }
             Edit::Fit => {
                 self.doc.frame = None;
+                return Ok(());
+            }
+            Edit::Label { name, offset } => {
+                let index = self
+                    .geometry
+                    .index(&name)
+                    .ok_or_else(|| msg::missing_object(&name))?;
+                self.decls[index].check_label(offset)?;
+                self.doc
+                    .objects
+                    .get_mut(&name)
+                    .expect("compiled object")
+                    .offset = offset;
                 return Ok(());
             }
             Edit::Move { name, x, y } => {
@@ -192,6 +246,7 @@ impl Scene {
                 Item {
                     id: *last_id,
                     color: d.kind.appearance().1.into(),
+                    offset: None,
                 }
             };
             objects.insert(d.name.clone(), item);

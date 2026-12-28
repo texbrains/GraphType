@@ -3,6 +3,8 @@
 #include "inspector.h"
 
 #include <QFileInfo>
+#include <QInputDialog>
+#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QPlainTextEdit>
@@ -26,13 +28,14 @@ void Studio::enqueue(Operation start, Completion done) {
     dispatch();
 }
 
-void Studio::movePoint(const QString &name, double x, double y, bool preview) {
+void Studio::queueDrag(QJsonObject command, bool preview) {
     // Coalesce only the unsubmitted preview. Each release ends a gesture
     // and must survive further input until the engine has committed it.
     if (!moves.empty() && moves.back().value("preview").toBool())
         moves.pop_back();
     dragging = preview;
-    moves.push_back({{"op", "move"}, {"name", name}, {"x", x}, {"y", y}, {"preview", preview}});
+    command["preview"] = preview;
+    moves.push_back(std::move(command));
     dispatch();
 }
 
@@ -86,7 +89,7 @@ void Studio::edit(const QJsonObject &command, Completion done) {
             const auto error = ok ? tr("Could not display the generated SVG.") : reply["error"].toString();
             // A rejected release must restore the accepted scene. A missing
             // base also invalidates the document patch, so recover both together.
-            if ((ok && !reply["reset"].toBool()) || (!ok && !preview && command["op"] == "move")) {
+            if ((ok && !reply["reset"].toBool()) || (!ok && !preview && command.contains("preview"))) {
                 edit({{"op", "inspect"}}, [this, done, ok, error](bool recovered) {
                     if (recovered && !ok)
                         showNotice(error, true);
@@ -100,8 +103,9 @@ void Studio::edit(const QJsonObject &command, Completion done) {
         }
 
         if (preview) {
-            const auto x = command["x"].toDouble();
-            const auto y = command["y"].toDouble();
+            const auto offset = command["offset"].toArray();
+            const auto x = offset.isEmpty() ? command["x"].toDouble() : offset.at(0).toDouble();
+            const auto y = offset.isEmpty() ? command["y"].toDouble() : offset.at(1).toDouble();
             showNotice(QString("%1   (%2, %3)").arg(command["name"].toString())
                            .arg(x, 0, 'f', 3).arg(y, 0, 'f', 3));
             emit previewApplied(x, y);
@@ -137,8 +141,10 @@ void Studio::updateDocument(const QJsonObject &reply, bool newDocument) {
             QJsonObject items;
             for (const auto row : reply["objects"].toArray()) {
                 const auto item = row.toObject();
-                items.insert(item["name"].toString(),
-                             QJsonObject{{"id", item["id"]}, {"color", item["color"]}});
+                QJsonObject object{{"id", item["id"]}, {"color", item["color"]}};
+                if (item.contains("offset"))
+                    object["offset"] = item["offset"];
+                items.insert(item["name"].toString(), object);
             }
             document["objects"] = items;
         }
@@ -159,6 +165,7 @@ void Studio::updateDocument(const QJsonObject &reply, bool newDocument) {
         source->document()->clearUndoRedoStacks();
     panel->updateScene(reply, newDocument);
     if (newDocument) {
+        canvas->resetView();
         commands.select->setChecked(true);
         canvas->setTool(Canvas::Tool::Select);
         canvas->setFocus();
@@ -201,6 +208,27 @@ void Studio::updateControls() {
         showNotice(canvas->instruction());
 }
 
+void Studio::addFormula(qint64 id) {
+    const QString anchor = panel->nameOf(id);
+    if (anchor.isEmpty() || !idle() || pending())
+        return;
+    auto *dialog = new QInputDialog(this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setObjectName("formulaInput");
+    dialog->setWindowTitle(tr("Formula on %1").arg(anchor));
+    dialog->setLabelText(tr("LaTeX, for example \\vec{F}"));
+    dialog->setOkButtonText(tr("Insert"));
+    dialog->setCancelButtonText(tr("Cancel"));
+    dialog->resize(360, dialog->sizeHint().height());
+    connect(dialog, &QInputDialog::textValueSelected, this, [this, anchor](const QString &input) {
+        if (input.trimmed().isEmpty())
+            return;
+        const auto quoted = QJsonDocument(QJsonArray{input}).toJson(QJsonDocument::Compact);
+        addObject("note", "formula(" + anchor + ", " + QString::fromUtf8(quoted.sliced(1, quoted.size() - 2)) + ")");
+    });
+    dialog->open();
+}
+
 void Studio::addObject(const QString &prefix, const QString &expression) {
     const auto existing = document["objects"].toObject();
     auto next = [&](int i) -> QString {
@@ -213,9 +241,17 @@ void Studio::addObject(const QString &prefix, const QString &expression) {
     while (existing.contains(next(i)))
         ++i;
     const auto name = next(i);
-    submit({{"op", "append"}, {"source", name + " = " + expression}}, [this, name](bool ok) {
-        if (ok)
+    const auto declaration = name + " = " + expression;
+    submit({{"op", "append"}, {"source", declaration}}, [this, name, declaration](bool ok) {
+        if (ok) {
             panel->select(document["objects"].toObject().value(name).toObject().value("id").toInteger());
+        } else {
+            // Keep a rejected expression available for correction.
+            const auto error = notice->text();
+            source->appendPlainText(declaration);
+            source->setFocus();
+            showNotice(error, true);
+        }
     });
 }
 

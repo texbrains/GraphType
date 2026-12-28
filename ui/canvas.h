@@ -15,7 +15,7 @@
 class Canvas final : public QWidget {
     Q_OBJECT
 public:
-    enum class Tool { Select, Point, Segment, Midpoint, Circle };
+    enum class Tool { Select, Point, Segment, Midpoint, Circle, Arrow, Formula };
     explicit Canvas(QWidget *parent);
     void setTool(Tool next);
     void setSelection(qint64 id, const QList<qint64> &inputs);
@@ -23,6 +23,9 @@ public:
     QString instruction() const;
     QPointF toWidget(QPointF px) const;
     bool display(const QJsonObject &scene);
+    bool canLabel(qint64 id) const;
+    void resetView();
+    void zoomBy(double factor);
 
 signals:
     void toolChanged();
@@ -31,17 +34,24 @@ signals:
     void hoverChanged(qint64 id);
     void contextRequested(qint64 id, QPoint globalPosition);
     void moved(const QString &name, double x, double y, bool preview);
+    void labelMoved(const QString &name, double dx, double dy, bool preview);
+    void formulaRequested(qint64 id);
+    void zoomChanged(double zoom);
 
 private:
+    bool event(QEvent *) override;
     void paintEvent(QPaintEvent *) override;
+    void wheelEvent(QWheelEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
+    void keyReleaseEvent(QKeyEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
     void leaveEvent(QEvent *) override;
-    void changeEvent(QEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
 
     QRectF sheet() const;
+    void zoomAt(QPointF position, double factor);
     void sendMove(QPointF position, bool preview);
 
     struct Ink {
@@ -67,6 +77,8 @@ private:
         QRectF bounds;
         QPointF offset;
         QJsonObject point;
+        QString labelName;
+        QPointF labelAnchor;
         std::unique_ptr<Ink> ink;
 
         bool read(const QJsonObject &item);
@@ -90,7 +102,14 @@ private:
     QString firstName;
     QPointF center;
     double scale = 0;
-    QJsonObject anchor;
+    double viewZoom = 1;
+    QPointF viewShift;
+    bool spaceHeld = false;
+    Qt::MouseButton panButton = Qt::NoButton;
+    QPointF panStart;
+    QString dragName;
+    QPointF dragStart;
+    bool dragLabel = false;
     QPointF origin;
     double pixelsPerUnit = 0;
     bool dragging = false;

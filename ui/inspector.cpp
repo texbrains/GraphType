@@ -185,6 +185,11 @@ qint64 Inspector::selectedId() const {
     return itemId(objects->currentItem());
 }
 
+QString Inspector::nameOf(qint64 id) const {
+    auto *item = byId.value(id).item;
+    return item ? item->text(0) : QString();
+}
+
 void Inspector::locateSource() {
     const int line = byId.value(selectedId()).line;
     if (!line || draft || source->isReadOnly())
@@ -292,7 +297,7 @@ void Inspector::rebuild(const QJsonArray &rows, qint64 selection) {
     const QHash<QString, QString> labels{
         {"point", tr("Free point")}, {"triangle", tr("Triangle")}, {"midpoint", tr("Midpoint")},
         {"circle", tr("Circle")}, {"segment", tr("Segment")}, {"incircle", tr("Incircle")},
-        {"circumcircle", tr("Circumcircle")}
+        {"circumcircle", tr("Circumcircle")}, {"arrow", tr("Arrow")}, {"formula", tr("Formula")}
     };
     for (const auto &entry : rows) {
         const auto row = entry.toObject();
@@ -336,7 +341,8 @@ void Inspector::showSelection() {
         button->setIcon(Icons::swatch(color, color == row->color));
     }
     inputsLabel->setVisible(!row->inputs.isEmpty());
-    inputsLabel->setText(row->kind == "segment" ? tr("Endpoints") : tr("Inputs"));
+    inputsLabel->setText(row->kind == "formula" ? tr("Anchor") :
+                         row->kind == "segment" || row->kind == "arrow" ? tr("Endpoints") : tr("Inputs"));
     for (int i = 0; i < inputs.size(); ++i) {
         auto *link = inputs[i];
         link->setVisible(i < row->inputs.size());
@@ -346,7 +352,7 @@ void Inspector::showSelection() {
         const bool circle = row->kind == "circle";
         if (circle)
             ref = (i == 0 ? tr("Center %1") : tr("Through %1")).arg(ref);
-        link->setFixedWidth(circle ? 92 : 48);
+        link->setFixedWidth(circle || row->kind == "formula" ? 92 : 48);
         link->setText(link->fontMetrics().elidedText(ref, Qt::ElideRight, link->width() - 10));
         link->setAccessibleName(tr("Select %1").arg(ref));
     }
@@ -361,9 +367,11 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
     auto number = [](QJsonValue v) { return QString::number(v.toDouble(), 'g', 6); };
     if (value.isArray()) {
         const auto point = value.toArray();
-        return {tr("Position"), QString("(%1, %2)").arg(number(point.at(0)), number(point.at(1)))};
+        return {object.kind == "formula" ? tr("Anchor position") : tr("Position"),
+                QString("(%1, %2)").arg(number(point.at(0)), number(point.at(1)))};
     }
-    const auto key = object.kind == "segment" ? tr("Length")
+    const auto key = object.kind == "formula" ? tr("Anchor position")
+                     : object.kind == "segment" || object.kind == "arrow" ? tr("Length")
                      : object.kind == "triangle" ? tr("Area") : tr("Radius");
     return {key, value.isDouble() ? number(value) : tr("Undefined")};
 }

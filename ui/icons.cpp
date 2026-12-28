@@ -8,6 +8,8 @@ const char *pathFor(Icons::Shape shape) {
     using namespace Icons;
     switch (shape) {
     case Select: return "M4 3 20 12 13 13.5 9 21Z";
+    case Arrow: return "M4 20 20 4M8.5 4H20v11.5";
+    case Formula: return "M3 9h9M3 21c6 0 3-18 10-18l2 1M12 12l7 8m-7 0 8-8";
     case Point: return "M12 3v3m0 12v3M3 12h3m12 0h3M9.5 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0";
     case Segment: return "M6.5 17.5l11-11M3 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0";
     case Midpoint: return "M5 12h4.5m5 0H19M2 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M19 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M9.5 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0";
@@ -41,7 +43,8 @@ QPixmap render(const char *path, const QColor &color) {
 QIcon Icons::get(Shape shape) {
     const auto path = pathFor(shape);
     QIcon icon(render(path, shape == Export ? Qt::white : QColor("#414756")));
-    if (shape == Select || shape == Point || shape == Segment || shape == Midpoint || shape == Circle)
+    if (shape == Select || shape == Point || shape == Segment || shape == Midpoint || shape == Circle
+        || shape == Arrow || shape == Formula)
         icon.addPixmap(render(path, Qt::white), QIcon::Normal, QIcon::On);
     return icon;
 }
@@ -55,6 +58,10 @@ QIcon Icons::object(const QString &kind, const QColor &color) {
     };
     if (kind == "segment")
         return icon(render(pathFor(Segment), color));
+    if (kind == "arrow")
+        return icon(render(pathFor(Arrow), color));
+    if (kind == "formula")
+        return icon(render(pathFor(Formula), color));
     if (kind == "triangle")
         return icon(render("M12 3 22 20H2Z", color));
     const bool point = kind == "point" || kind == "midpoint";

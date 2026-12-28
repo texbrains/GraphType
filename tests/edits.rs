@@ -17,6 +17,44 @@ fn drawing(source: &str) -> Editor {
 }
 
 #[test]
+fn incline_force_vectors_balance_and_annotations_track_renamed_arrows() {
+    let mut editor = drawing(include_str!("../examples/incline.txt"));
+    let vector = |name| {
+        let Some(Shape::Arrow([tail, tip])) = editor.current().shape(name) else {
+            panic!("missing force {name}");
+        };
+        assert_eq!(tail, (4., 2.));
+        (tip.0 - tail.0, tip.1 - tail.1)
+    };
+    let (w, n, f) = (vector("weight"), vector("normal"), vector("friction"));
+    assert_eq!(w, (0., -3.));
+    assert!((2. * n.0 + n.1).abs() < 1e-12);
+    assert!((f.0 - 2. * f.1).abs() < 1e-12);
+    assert!((w.0 + n.0 + f.0).hypot(w.1 + n.1 + f.1) < 1e-12);
+    commit(
+        &mut editor,
+        vec![
+            Edit::Label {
+                name: "n".into(),
+                offset: Some((20., -22.)),
+            },
+            Edit::Rename {
+                name: "normal".into(),
+                to: "reaction".into(),
+            },
+            move_to("Q", 2., 6.),
+        ],
+    );
+    let scene = editor.current();
+    assert_eq!(scene.shape("n"), Some(Shape::Formula((3., 4.))));
+    assert_eq!(scene.document().objects["n"].offset, Some((20., -22.)));
+    assert!(scene.document().source.contains("formula(reaction,"));
+    let mut invalid = scene.document().clone();
+    invalid.objects.get_mut("reaction").unwrap().offset = Some((0., 0.));
+    assert!(Scene::open(invalid).is_err());
+}
+
+#[test]
 fn chained_midpoints_recompute_through_collapse_and_recovery() {
     let mut editor = drawing(
         "ring=circle(N,B)\nedge=segment(M,N)\nN=midpoint(A,M)\nM=midpoint(A,B)\nA=(0,0)\nB=(8,0)",

@@ -1,6 +1,7 @@
 #include "studio.h"
 
 #include <QCloseEvent>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonDocument>
@@ -44,14 +45,28 @@ void Studio::closeEvent(QCloseEvent *event) {
     });
 }
 
-void Studio::newDrawing() {
-    enqueue([this](Completion finish) {
-        confirmClose([this, finish](bool ok) {
+void Studio::openExample(const QString &id) {
+    QFile file(":/examples/" + id + ".txt");
+    if (!file.open(QIODevice::ReadOnly)) {
+        showNotice(tr("Could not open example %1. %2").arg(id, file.errorString()), true);
+        return;
+    }
+    const auto bytes = file.readAll();
+    if (file.error() != QFileDevice::NoError || !bytes.isValidUtf8() || bytes.isEmpty()) {
+        showNotice(tr("Could not read example %1.").arg(id), true);
+        return;
+    }
+    newDrawing(QString::fromUtf8(bytes));
+}
+
+void Studio::newDrawing(const QString &contents) {
+    enqueue([this, contents](Completion finish) {
+        confirmClose([this, contents, finish](bool ok) {
             if (!ok) {
                 finish(false);
                 return;
             }
-            edit({{"op", "new"}}, finish);
+            edit({{"op", "new"}, {"source", contents}}, finish);
         });
     }, [this](bool ok) {
         if (ok) {

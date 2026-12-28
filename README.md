@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -69,11 +69,13 @@ ctest --test-dir build -C Release --output-on-failure
 
 Run · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./build/rust/release/GraphTypeStudio`
 
-See **File → Keyboard shortcuts** for key bindings. [Development guide](docs/development.md#desktop)
+Open **File → Examples** to start from an editable drawing. Use **Ctrl+Shift+P** to search commands or **File → Keyboard shortcuts** to see the bindings. [Development guide](docs/development.md#desktop)
 
 ## Examples
 
 [Triangle with incircle and circumcircle](examples/triangle.txt) · [Two circles on a diameter](examples/circles.txt)
+
+[Triangle midline](examples/midline.txt) · [Similar triangles](examples/similar.txt) · [Inscribed angle](examples/inscribed.txt) · [Forces on an incline](examples/incline.txt)
 
 Open **Source**, paste the example and choose **Apply changes**. Drag C, then undo the move in one step.
 

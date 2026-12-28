@@ -16,6 +16,11 @@ pub(crate) enum Paint {
         stroke: String,
         width: f64,
     },
+    Arrow {
+        arrow: [f64; 8],
+        stroke: String,
+        width: f64,
+    },
     Triangle {
         triangle: [f64; 6],
         stroke: String,
@@ -34,6 +39,10 @@ impl Paint {
             Self::Segment { line: [a, b, c, d], stroke, width } => write!(
                 svg,
                 r#"<line x1="{a:.4}" y1="{b:.4}" x2="{c:.4}" y2="{d:.4}" stroke="{stroke}" stroke-width="{width}"/>"#
+            ),
+            Self::Arrow { arrow: [a, b, c, d, e, f, g, h], stroke, width } => write!(
+                svg,
+                r#"<line x1="{a:.4}" y1="{b:.4}" x2="{c:.4}" y2="{d:.4}" stroke="{stroke}" stroke-width="{width}"/><polygon points="{c:.4},{d:.4} {e:.4},{f:.4} {g:.4},{h:.4}" fill="{stroke}"/>"#
             ),
             Self::Triangle { triangle: [a, b, c, d, e, f], stroke, width } => write!(
                 svg,

@@ -8,8 +8,14 @@ use std::sync::Arc;
 pub enum Shape {
     Point(Point),
     Segment([Point; 2]),
+    Arrow([Point; 2]),
+    Formula(Point),
     Triangle([Point; 3]),
     Circle(Circle),
+}
+
+fn midpoint([a, b]: [Point; 2]) -> Point {
+    ((a.0 + b.0) / 2., (a.1 + b.1) / 2.)
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -115,17 +121,23 @@ impl Construction {
         let mut warning = None;
         let shape = match kind {
             Kind::Point(x, y) => Some(Shape::Point((*x, *y))),
-            Kind::Midpoint(names) => {
-                let [a, b] = names.each_ref().map(point);
-                Some(Shape::Point(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)))
-            }
-            Kind::Segment(names) | Kind::Circle(names) => {
+            Kind::Midpoint(names) => Some(Shape::Point(midpoint(names.each_ref().map(point)))),
+            Kind::Formula { anchor, .. } => self.shape(anchor).map(|target| {
+                Shape::Formula(match target {
+                    Shape::Point(p) => p,
+                    Shape::Segment(pair) | Shape::Arrow(pair) => midpoint(pair),
+                    _ => unreachable!("compiled formula anchor"),
+                })
+            }),
+            Kind::Segment(names) | Kind::Arrow(names) | Kind::Circle(names) => {
                 let [a, b] = names.each_ref().map(point);
                 if a == b {
                     warning = Some(msg::coincident());
                     None
                 } else if matches!(kind, Kind::Segment(_)) {
                     Some(Shape::Segment([a, b]))
+                } else if matches!(kind, Kind::Arrow(_)) {
+                    Some(Shape::Arrow([a, b]))
                 } else {
                     Some(Shape::Circle(Circle {
                         center: a,

@@ -1,0 +1,189 @@
+#include "studio.h"
+
+#include <QCoreApplication>
+#include <QDialog>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QPainter>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QStyledItemDelegate>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace {
+enum Role { Id = Qt::UserRole, Shortcut, Keywords, Detail };
+
+class CommandRow final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &row) const override {
+        QStyledItemDelegate::paint(p, option, row);
+        const auto key = row.data(Shortcut).toString();
+        if (key.isEmpty())
+            return;
+        p->save();
+        p->setPen(option.state & QStyle::State_Enabled ? QColor("#565f72") : QColor("#9399a7"));
+        p->drawText(option.rect.adjusted(0, 0, -14, 0), Qt::AlignRight | Qt::AlignVCenter, key);
+        p->restore();
+    }
+};
+
+class Picker final : public QDialog {
+public:
+    Picker(Studio *owner, const QString &id, const QString &title, const QString &placeholder,
+           std::function<void(const QString &)> choose) : QDialog(owner) {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName(id);
+        setWindowTitle(title);
+        resize(530, 402);
+        setStyleSheet(R"(
+            QDialog { background: white; }
+            QLineEdit { padding: 10px; border: 1px solid #dce0e7; border-radius: 7px; font-size: 16px; }
+            QLineEdit:focus { border-color: #6590fb; }
+            QListWidget { border: 0; background: white; outline: 0; }
+            QListWidget::item { height: 36px; padding: 0 10px; border-radius: 6px; }
+            QListWidget::item:hover { background: #f4f6fa; }
+            QListWidget::item:selected { background: #ecf2ff; color: #214bb4; }
+            QListWidget::item:disabled { color: #9399a7; }
+            QLabel { font-size: 13px; color: #626978; padding: 4px; }
+        )");
+        auto *body = new QVBoxLayout(this);
+        body->setContentsMargins(14, 14, 14, 10);
+        search->setObjectName("search");
+        search->setAccessibleName(placeholder);
+        search->setPlaceholderText(placeholder);
+        search->setClearButtonEnabled(true);
+        search->installEventFilter(this);
+        body->addWidget(search);
+        list->setObjectName("results");
+        list->setAccessibleName(title);
+        list->setFocusPolicy(Qt::NoFocus);
+        list->setItemDelegate(new CommandRow(list));
+        list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        body->addWidget(list, 1);
+        detail->setTextFormat(Qt::PlainText);
+        detail->setWordWrap(true);
+        body->addWidget(detail);
+
+        connect(search, &QLineEdit::textChanged, this, &Picker::filter);
+        connect(search, &QLineEdit::returnPressed, this, [this] {
+            if (list->currentItem())
+                accept();
+        });
+        connect(list, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+            if (item->flags() & Qt::ItemIsEnabled)
+                accept();
+        });
+        connect(list, &QListWidget::currentItemChanged, this, [this](QListWidgetItem *item) {
+            if (item)
+                detail->setText(item->data(Detail).toString());
+        });
+        QPointer<QWidget> previous = owner->focusWidget();
+        connect(this, &QDialog::finished, this, [this, previous, choose](int result) {
+            if (previous)
+                previous->setFocus();
+            if (result == Accepted && list->currentItem())
+                choose(list->currentItem()->data(Id).toString());
+        });
+    }
+
+    void add(const QString &id, const QString &title, const QString &hint, const QAction *action = nullptr) {
+        auto *item = new QListWidgetItem(title, list);
+        item->setData(Id, id);
+        item->setData(Detail, hint);
+        QString keywords = title + " " + id;
+        if (action) {
+            item->setIcon(action->icon());
+            item->setToolTip(action->toolTip());
+            item->setData(Shortcut, action->shortcut().toString(QKeySequence::NativeText));
+            if (!action->isEnabled())
+                item->setFlags(Qt::NoItemFlags);
+            keywords += " " + action->shortcut().toString() + " " + action->statusTip();
+        } else {
+            keywords += " " + hint;
+        }
+        item->setData(Keywords, keywords);
+    }
+
+    void open() override {
+        filter({});
+        search->setFocus();
+        QDialog::open();
+    }
+
+private:
+    bool eventFilter(QObject *obj, QEvent *event) override {
+        if (obj == search && event->type() == QEvent::KeyPress) {
+            const auto key = static_cast<QKeyEvent *>(event)->key();
+            if (key == Qt::Key_Up || key == Qt::Key_Down) {
+                QCoreApplication::sendEvent(list, event);
+                return true;
+            }
+        }
+        return QDialog::eventFilter(obj, event);
+    }
+
+    void filter(const QString &query) {
+        const auto words = query.simplified().split(' ', Qt::SkipEmptyParts);
+        QListWidgetItem *first = nullptr;
+        bool any = false;
+        for (int i = 0; i < list->count(); ++i) {
+            auto *item = list->item(i);
+            const auto keywords = item->data(Keywords).toString();
+            const bool match = std::ranges::all_of(words, [&](const QString &word) {
+                return keywords.contains(word, Qt::CaseInsensitive);
+            });
+            item->setHidden(!match);
+            any |= match;
+            if (!first && match && (item->flags() & Qt::ItemIsEnabled))
+                first = item;
+        }
+        list->setCurrentItem(first);
+        if (first)
+            list->scrollToItem(first);
+        else
+            detail->setText(any ? Studio::tr("No matching action is available right now.")
+                                : Studio::tr("No matches."));
+    }
+
+    QLineEdit *search = new QLineEdit(this);
+    QListWidget *list = new QListWidget(this);
+    QLabel *detail = new QLabel(this);
+};
+}
+
+void Studio::showPalette() {
+    auto *picker = new Picker(this, "commandPalette", commands.palette->text(), tr("Search commands"),
+                              [this](const QString &id) {
+        auto *action = findChild<QAction *>(id, Qt::FindDirectChildrenOnly);
+        if (action && action->isEnabled())
+            action->trigger();
+    });
+    for (auto *action : findChildren<QAction *>(Qt::FindDirectChildrenOnly)) {
+        if (action == commands.palette || action->objectName().isEmpty() || !action->isVisible())
+            continue;
+        if (action == commands.redo && source->hasFocus() && source->document()->isRedoAvailable())
+            continue;
+        const auto hint = action->statusTip().isEmpty() ? tr("↑ ↓  Navigate     Enter  Run     Esc  Cancel")
+                                                        : action->statusTip();
+        picker->add(action->objectName(), action->text(), hint, action);
+    }
+    picker->open();
+}
+
+void Studio::showExamples() {
+    auto *picker = new Picker(this, "exampleLibrary", commands.examples->text(), tr("Search examples"),
+                              [this](const QString &id) { openExample(id); });
+    picker->add("midline", tr("Triangle midline"), tr("Drag A. DE stays parallel to BC and half as long."));
+    picker->add("similar", tr("Similar triangles"), tr("Move O. Triangle DEF stays half the size of ABC."));
+    picker->add("inscribed", tr("Inscribed angle"), tr("Move C and watch the circle through A, B and C."));
+    picker->add("triangle", tr("Incircle and circumcircle"), tr("Drag a vertex to reshape both circles."));
+    picker->add("circles", tr("Two circles on a diameter"), tr("Move A or B. Both centers follow the diameter."));
+    picker->add("incline", tr("Forces on an incline"), tr("Inspect weight, normal force and static friction."));
+    picker->open();
+}

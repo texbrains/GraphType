@@ -9,12 +9,12 @@ fn tools() -> Value {
     let edit = |op: &str, fields: &[&str]| {
         let mut properties = json!({"op":{"const":op}});
         for &field in fields {
-            let ty = if matches!(field, "x" | "y") {
-                "number"
-            } else {
-                "string"
+            properties[field] = match field {
+                "x" | "y" => json!({"type":"number"}),
+                "offset" => json!({"type":["array","null"],"items":{"type":"number"},
+                    "minItems":2,"maxItems":2}),
+                _ => json!({"type":"string"}),
             };
-            properties[field] = json!({"type":ty});
         }
         let required = [&["op"][..], fields].concat();
         json!({"type":"object", "properties":properties, "additionalProperties":false,
@@ -31,6 +31,7 @@ fn tools() -> Value {
                 "edits":{"type":"array","minItems":1,"items":{"oneOf":[
                     edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]),
                     edit("move",&["name","x","y"]),
+                    edit("label",&["name","offset"]),
                     edit("rename",&["name","to"]), edit("style",&["name","color"])
                 ]}}
             }

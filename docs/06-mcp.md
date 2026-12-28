@@ -21,6 +21,8 @@
 
 `apply` 替换完整源码，`append` 追加声明。局部修改可以用 `move`、`rename`、`style`，取景可以用 `fit`。批内按顺序执行，每步都要能解析，互相引用的新对象应写进同一次源码操作。任一步失败，整批不生效。
 
+对点名或公式提交 `{"op":"label","name":"M","offset":[20,-35]}`，标注中心将位于锚点右方 20、上方 35 个纸面单位。把 `offset` 设为 `null` 可恢复自动定位。手动偏移随 `scene.inspect` 的对象返回。
+
 ## 后续目标 · 模型和人编辑同一个对象
 
 用户希望模型一次画完整幅图，自己再精调线型与位置。Model Context Protocol（MCP）提供工具发现与调用方式，参见[工具规范](https://modelcontextprotocol.io/specification/latest/server/tools)。具体的对象操作、文档版本、预览与撤销由绘图产品定义。这里给出任务粒度，工具名称和传输方式以后再定。

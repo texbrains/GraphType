@@ -52,6 +52,59 @@ impl Client {
 
 const SOURCE: &str = "# 线段与中点\nP_1=(0,0)\nP_2=(4,0)\nM=midpoint(P_1,P_2)\ns=segment(P_1,P_2)";
 
+#[test]
+fn examples_start_clean_and_label_edits_use_the_same_transaction_as_geometry() {
+    let mut app = Client::start("--session", None);
+    for source in [
+        include_str!("../examples/triangle.txt"),
+        include_str!("../examples/circles.txt"),
+        include_str!("../examples/midline.txt"),
+        include_str!("../examples/similar.txt"),
+        include_str!("../examples/inscribed.txt"),
+        include_str!("../examples/incline.txt"),
+    ] {
+        let result = app.request(json!({"op":"new","source":source}));
+        assert_eq!(result["document"]["source"], source);
+        assert_eq!(result["canUndo"], false);
+        assert_eq!(result["warnings"], json!([]));
+    }
+    let original = app.export();
+    assert_eq!(original.matches("<line ").count(), 3);
+    let preview = app.request(json!({"op":"label","name":"n","offset":[42,-17],"preview":true}));
+    let label = preview["upsert"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["label"]["name"] == "n")
+        .unwrap();
+    assert!(label["label"]["anchor"].is_array());
+    assert!(label.get("body").is_none());
+    assert_eq!(app.export(), original);
+    let commit = app.request(json!({"op":"label","name":"n","offset":[42,-17]}));
+    assert!(commit.get("textEdit").is_none());
+    assert_ne!(app.export(), original);
+    let snapshot = app.request(json!({"op":"inspect"}));
+    assert_eq!(
+        snapshot["document"]["objects"]["n"]["offset"],
+        json!([42., -17.])
+    );
+    for bad in [
+        json!({"op":"new","source":"bad"}),
+        json!({"op":"label","name":"n"}),
+        json!({"op":"label","name":"n","offset":[1e8,1]}),
+        json!({"op":"label","name":"normal","offset":[0,0]}),
+    ] {
+        assert_eq!(app.request(bad)["ok"], false);
+    }
+    assert_eq!(
+        app.request(json!({"op":"inspect"}))["document"],
+        snapshot["document"]
+    );
+    assert_eq!(app.request(json!({"op":"undo"}))["canUndo"], false);
+    assert_eq!(app.export(), original);
+    app.finish();
+}
+
 fn points(frame: &Value) -> BTreeMap<&str, &Value> {
     frame["upsert"]
         .as_array()
@@ -268,6 +321,23 @@ fn mcp_negotiates_tools_and_renders_only_the_accepted_revision() {
         let id = glyph.split_once('"').unwrap().0;
         assert_eq!(svg.matches(&format!("id=\"{id}\"")).count(), 1);
     }
+    let current: Value =
+        serde_json::from_str(commit["content"][0]["text"].as_str().unwrap()).unwrap();
+    let label = call(
+        7,
+        "scene.apply",
+        json!({"revision":current["revision"],"preview":false,
+        "edits":[{"op":"label","name":"M","offset":[20,-35]}]}),
+    );
+    assert_eq!(label["isError"], false);
+    let updated: Value =
+        serde_json::from_str(label["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(updated["source"], SOURCE);
+    assert_eq!(updated["objects"][2]["offset"], json!([20., -35.]));
+    assert_ne!(
+        call(8, "render.preview", json!({}))["content"][0]["text"],
+        svg
+    );
     app.finish();
 }
 

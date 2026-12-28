@@ -49,7 +49,7 @@ inline void configureApplication(QApplication &app) {
         QPushButton#input { background: #f2f4f8; font-size: 14px; padding: 0 3px; }
         QPushButton#locate { background: #f4f6fa; color: #254fae; font-size: 13px; min-height: 21px; }
         QPushButton#input:hover, QPushButton#locate:hover { background: #e7eeff; }
-        QPushButton#fit { padding: 4px 7px; font-size: 13px; }
+        QPushButton#fit, QPushButton#resetView { padding: 4px 7px; font-size: 13px; }
         QToolButton { padding: 3px; min-width: 46px; font-size: 12px; }
         QToolButton:checked, QPushButton#apply, QPushButton#export {
             background: #3265ed; color: #fff; font-weight: 500;

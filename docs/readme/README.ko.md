@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -78,6 +78,8 @@ ctest --test-dir build -C Release --output-on-failure
 ## 예제
 
 [삼각형의 내접원과 외접원](../../examples/triangle.txt) · [지름 위에 중심이 있는 두 원](../../examples/circles.txt)
+
+[삼각형의 중점 연결 정리](../../examples/midline.txt) · [닮은 삼각형](../../examples/similar.txt) · [원주각](../../examples/inscribed.txt) · [빗면에서 작용하는 힘](../../examples/incline.txt)
 
 **Source** 탭을 열고 예제를 붙여 넣은 뒤 **Apply changes**를 선택하세요. 점 C를 드래그한 다음 실행 취소를 한 번 눌러 원래 위치로 되돌려 보세요.
 

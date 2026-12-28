@@ -22,7 +22,7 @@ add_custom_target(GraphTypeEngine
 )
 
 add_library(GraphTypeUi STATIC
-    ui/layout.cpp ui/commands.cpp ui/files.cpp ui/theme.h ui/translations.h
+    ui/layout.cpp ui/commands.cpp ui/palette.cpp ui/files.cpp ui/theme.h ui/translations.h
     ui/icons.cpp ui/icons.h ui/inspector.cpp ui/inspector.h
     ui/source_editor.cpp ui/source_editor.h
     ui/canvas.cpp ui/canvas.h
@@ -37,6 +37,11 @@ qt_add_resources(GraphTypeUi "graphtype_languages"
 
 qt_add_resources(GraphTypeUi "graphtype_brand"
     PREFIX "/" BASE "ui" FILES ui/texbrains.svg ui/wordmark.svg ui/down.svg)
+
+qt_add_resources(GraphTypeUi "graphtype_examples"
+    PREFIX "/examples" BASE "examples" FILES
+    examples/midline.txt examples/similar.txt examples/inscribed.txt
+    examples/triangle.txt examples/circles.txt examples/incline.txt)
 
 target_compile_features(GraphTypeUi PUBLIC cxx_std_23)
 target_link_libraries(GraphTypeUi PUBLIC Qt6::Widgets Qt6::Svg)

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -78,6 +78,8 @@ Kör · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./bui
 ## Exempel
 
 [Triangel med inskriven och omskriven cirkel](../../examples/triangle.txt) · [Två cirklar på en diameter](../../examples/circles.txt)
+
+[Triangelns mittlinje](../../examples/midline.txt) · [Likformiga trianglar](../../examples/similar.txt) · [Randvinkel](../../examples/inscribed.txt) · [Krafter på ett lutande plan](../../examples/incline.txt)
 
 Öppna **Source**, klistra in exemplet och välj **Apply changes**. Dra C och ångra hela förflyttningen i ett enda steg.
 

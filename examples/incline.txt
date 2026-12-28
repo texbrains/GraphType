@@ -1,0 +1,16 @@
+A = (0, 0)
+B = (8, 4)
+C = (8, 0)
+plane = triangle(A, B, C)
+O = midpoint(A, B)
+
+P = (4, -1)
+Q = (2.8, 4.4)
+R = (5.2, 2.6)
+weight = arrow(O, P)
+normal = arrow(O, Q)
+friction = arrow(O, R)
+
+w = formula(weight, "m\\vec{g}")
+n = formula(normal, "\\vec{N}")
+f = formula(friction, "\\vec{f}_s")

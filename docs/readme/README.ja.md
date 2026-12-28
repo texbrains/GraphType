@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -78,6 +78,8 @@ ctest --test-dir build -C Release --output-on-failure
 ## 作図例
 
 [三角形の内接円と外接円](../../examples/triangle.txt) · [直径上に中心を持つ 2 つの円](../../examples/circles.txt)
+
+[三角形の中点連結定理](../../examples/midline.txt) · [相似な三角形](../../examples/similar.txt) · [円周角](../../examples/inscribed.txt) · [斜面上の物体に働く力](../../examples/incline.txt)
 
 **Source** タブを開き、作図例を貼り付けて **Apply changes** を選びます。点 C をドラッグしてみてください。1 回の取り消しで移動前の状態に戻せます。
 

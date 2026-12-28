@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -78,6 +78,8 @@ Pour consulter les raccourcis clavier, ouvrez **File → Keyboard shortcuts**. [
 ## Exemples
 
 [Triangle et cercles inscrit et circonscrit](../../examples/triangle.txt) · [Deux cercles sur un diamètre](../../examples/circles.txt)
+
+[Droite des milieux](../../examples/midline.txt) · [Triangles semblables](../../examples/similar.txt) · [Angle inscrit](../../examples/inscribed.txt) · [Forces sur un plan incliné](../../examples/incline.txt)
 
 Ouvrez **Source**, collez l’exemple et choisissez **Apply changes**. Déplacez C, puis annulez tout le déplacement en une seule fois.
 

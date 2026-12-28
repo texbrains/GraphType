@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -75,13 +75,15 @@ ctest --test-dir build -C Release --output-on-failure
 
 首次启动默认使用英文。可用 `--language zh_CN` 或 `--language en` 指定本次界面语言。
 
-在「文件 → 快捷键」中查看[常用键位](../assets/shortcuts-zh.png)。
+从「文件 → 示例库」打开可编辑的图稿，按 `Ctrl+Shift+P` 搜索命令。在「文件 → 快捷键」中查看[常用键位](../assets/shortcuts-zh.png)。
 
 <a id="examples"></a>
 
 ## 示例
 
 [三角形的内切圆与外接圆](../../examples/triangle.txt) · [同一直径上的两个圆](../../examples/circles.txt)
+
+[三角形中位线](../../examples/midline.txt) · [相似三角形](../../examples/similar.txt) · [圆周角](../../examples/inscribed.txt) · [斜面受力图](../../examples/incline.txt)
 
 打开右栏的「源码」，粘贴以下声明，点击「应用修改」。试着拖动顶点 C，撤销一次即可回到原来的位置。
 

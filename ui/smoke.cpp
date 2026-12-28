@@ -391,5 +391,6 @@ int main(int argc, char **argv) {
     click("restore");
     check(fileAction(studio, &Studio::openFile, file) && editor->toPlainText() == saved, "Invalid draft overwrote the file");
     checkCanvasUpdates();
+    checkWorkspace(studio);
     qInfo("GraphType UI smoke passed");
 }

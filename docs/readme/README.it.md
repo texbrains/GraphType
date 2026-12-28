@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -78,6 +78,8 @@ Per consultare le scorciatoie da tastiera, apri **File → Keyboard shortcuts**.
 ## Esempi
 
 [Triangolo con circonferenze inscritta e circoscritta](../../examples/triangle.txt) · [Due circonferenze su un diametro](../../examples/circles.txt)
+
+[Segmento dei punti medi](../../examples/midline.txt) · [Triangoli simili](../../examples/similar.txt) · [Angolo alla circonferenza](../../examples/inscribed.txt) · [Forze su un piano inclinato](../../examples/incline.txt)
 
 Apri **Source**, incolla l’esempio e seleziona **Apply changes**. Trascina C e annulla l’intero spostamento in un solo passaggio.
 

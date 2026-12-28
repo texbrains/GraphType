@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="54" height="50" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -78,6 +78,8 @@ Alle Tastenkürzel findest du unter **File → Keyboard shortcuts**. [Entwicklun
 ## Beispiele
 
 [Dreieck mit Inkreis und Umkreis](../../examples/triangle.txt) · [Zwei Kreise auf einem Durchmesser](../../examples/circles.txt)
+
+[Mittellinie im Dreieck](../../examples/midline.txt) · [Ähnliche Dreiecke](../../examples/similar.txt) · [Umfangswinkel](../../examples/inscribed.txt) · [Kräfte an der schiefen Ebene](../../examples/incline.txt)
 
 Öffne **Source**, füge das Beispiel ein und wähle **Apply changes**. Ziehe C und mache die gesamte Bewegung in einem Schritt rückgängig.
 

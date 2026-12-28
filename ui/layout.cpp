@@ -60,18 +60,18 @@ QWidget *Studio::createHeader() {
     auto *left = new QHBoxLayout;
     left->setSpacing(4);
     row->addLayout(left, 1);
-    left->addWidget(brandImage(":/texbrains.svg", "TeXBrains", {31, 29}, devicePixelRatioF()));
+    left->addWidget(brandImage(":/texbrains.svg", "TeXBrains", {34, 34}, devicePixelRatioF()));
     left->addWidget(brandImage(":/wordmark.svg", "GraphType", {103, 27}, devicePixelRatioF()));
     separator(left);
 
     auto *file = new QPushButton(tr("File"));
     file->setObjectName("file");
     auto *menu = new QMenu(file);
-    menu->addActions({commands.newFile, commands.open});
+    menu->addActions({commands.newFile, commands.open, commands.examples});
     menu->addSeparator();
     menu->addActions({commands.save, commands.saveAs});
     menu->addSeparator();
-    menu->addAction(commands.shortcuts);
+    menu->addActions({commands.palette, commands.shortcuts});
     file->setMenu(menu);
     left->addWidget(file);
     for (auto *command : {commands.undo, commands.redo})
@@ -176,6 +176,13 @@ Studio::Studio() {
     summary->setObjectName("summary");
     status->addWidget(summary);
     separator(status);
+    auto *zoom = new QPushButton("100%");
+    zoom->setAccessibleName(commands.resetView->text());
+    bindButton(zoom, commands.resetView);
+    connect(canvas, &Canvas::zoomChanged, zoom, [zoom](double factor) {
+        zoom->setText(QString::number(qRound(factor * 100)) + "%");
+    });
+    status->addWidget(zoom);
     auto *fit = new QPushButton(commands.fit->icon(), commands.fit->text());
     bindButton(fit, commands.fit);
     status->addWidget(fit);
@@ -183,7 +190,13 @@ Studio::Studio() {
 
     connect(canvas, &Canvas::toolChanged, this, &Studio::updateControls);
     connect(canvas, &Canvas::add, this, &Studio::addObject);
-    connect(canvas, &Canvas::moved, this, &Studio::movePoint);
+    connect(canvas, &Canvas::moved, this, [this](const QString &name, double x, double y, bool preview) {
+        queueDrag({{"op", "move"}, {"name", name}, {"x", x}, {"y", y}}, preview);
+    });
+    connect(canvas, &Canvas::labelMoved, this, [this](const QString &name, double dx, double dy, bool preview) {
+        queueDrag({{"op", "label"}, {"name", name}, {"offset", QJsonArray{dx, dy}}}, preview);
+    });
+    connect(canvas, &Canvas::formulaRequested, this, &Studio::addFormula);
     connect(canvas, &Canvas::selected, panel, &Inspector::select);
     connect(panel, &Inspector::selectionChanged, canvas, &Canvas::setSelection);
     connect(panel, &Inspector::editRequested, this, [this](const QJsonObject &cmd) { submit(cmd); });
