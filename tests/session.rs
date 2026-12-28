@@ -77,8 +77,8 @@ fn session_recovers_from_bad_input_and_keeps_drag_previews_temporary() {
     assert_eq!(handles["P_2"]["free"], true);
     assert_eq!(handles["M"]["free"], false);
     let svg = app.export();
-    let mut base = original["serial"].as_u64().unwrap();
-    for x in [3, 2] {
+    let first_serial = original["serial"].as_u64().unwrap();
+    for (base, x) in (first_serial..).zip([3, 2]) {
         let preview = app.request(json!({"op":"move","name":"P_2","x":x,"y":2,"preview":true}));
         assert_eq!(preview["revision"], original["revision"]);
         assert_eq!(preview["base"], base);
@@ -101,7 +101,6 @@ fn session_recovers_from_bad_input_and_keeps_drag_previews_temporary() {
         assert_eq!(moved["M"]["x"], f64::from(x) / 2.);
         assert_eq!(moved["M"]["y"], 1.0);
         assert_eq!(preview["serial"], base + 1);
-        base += 1;
         assert_eq!(app.export(), svg);
     }
     let invalid = app.request(json!({"op":"move","name":"M","x":0,"y":1}));
