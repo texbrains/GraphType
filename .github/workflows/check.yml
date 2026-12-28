@@ -24,6 +24,6 @@ jobs:
           version: ${{ env.QT_VERSION }}
           # Qt 6.12 for Windows uses an architecture-specific repository directory.
           aqtsource: ${{ runner.os == 'Windows' && 'git+https://github.com/miurahr/aqtinstall.git@4c759852b1108cc801d8e24979136b895b5155d4' || '' }}
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGRAPHTYPE_CI_QT=${{ env.QT_VERSION }}
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DGRAPHTYPE_CI_QT=${{ env.QT_VERSION }}"
       - run: cmake --build build --config Release --parallel 3
       - run: ctest --test-dir build -C Release --output-on-failure
