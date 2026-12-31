@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/icons/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/icons/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -43,7 +43,7 @@ M을 선분 AB의 중점으로 지정하세요. 어느 쪽 끝점을 드래그�
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="저장 및 내보내기"></a><br>
 <b>저장 및 내보내기</b><br>
-나중에 수정할 수 있도록 작도 내용을 JSON으로 저장하세요. 논문에 넣을 그림을 SVG로 내보내면 선과 레이블 모두 벡터 형식으로 유지됩니다.
+작도 내용을 JSON으로 저장하세요. 바로 인쇄하거나 PDF, EMF, TikZ로 내보낼 수 있습니다. SVG에서는 글자를 윤곽선으로 변환하거나 편집 가능한 텍스트로 유지하거나 사용한 글리프만 포함할 수 있습니다.
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP 서버"></a><br>
@@ -59,7 +59,7 @@ MCP로 그림을 살펴보고 수정 내용을 적용하기 전에 결과를 미
 
 GraphType은 개발 초기 단계입니다. 데스크톱 버전은 영어와 중국어 간체를 지원합니다. 지구본 아이콘을 클릭해 언어를 선택한 뒤 편집기를 다시 시작하세요.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
 ```sh
 git clone https://github.com/texbrains/GraphType.git
@@ -78,6 +78,8 @@ ctest --test-dir build -C Release --output-on-failure
 ## 예제
 
 [삼각형의 내접원과 외접원](../../examples/triangle.txt) · [지름 위에 중심이 있는 두 원](../../examples/circles.txt)
+
+[삼각형의 수심](../../examples/orthocenter.txt) · [원 밖의 한 점에서 그은 접선](../../examples/tangents.txt)
 
 [삼각형의 중점 연결 정리](../../examples/midline.txt) · [닮은 삼각형](../../examples/similar.txt) · [원주각](../../examples/inscribed.txt) · [빗면에서 작용하는 힘](../../examples/incline.txt)
 
@@ -109,6 +111,6 @@ cargo run --locked -- --mcp
 
 ## 작동 원리
 
-Qt 캔버스와 소스 편집기는 Rust로 구현한 하나의 작도 모델을 공유합니다. GraphType은 [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) 조판 라이브러리로 레이블을 표시하므로 TexType 앱을 따로 설치할 필요가 없습니다.
+Qt 캔버스와 소스 편집기는 Rust로 구현한 하나의 작도 모델을 공유합니다. GraphType은 [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) 조판 라이브러리로 레이블을 표시하므로 TexType 앱을 따로 설치할 필요가 없습니다.
 
 [개발 가이드](../development.md) · <a href="../README.md">설계 문서(중국어)</a> · [라이선스](../../LICENSE)

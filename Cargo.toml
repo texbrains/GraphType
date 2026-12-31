@@ -8,4 +8,12 @@ license = "AGPL-3.0-only"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-typeset = { git = "https://github.com/texbrains/TexType.git", rev = "4624cc4e3e95adb49c8b64b0ef3977501dcd86f7" }
+typeset = { git = "https://github.com/texbrains/TexType.git", rev = "81be8e8ebe4f30b17b833236e24f79ec609b315f" }
+unicode-linebreak = "0.1"
+unicode-segmentation = "1"
+base64 = "0.22"
+skrifa = "0.49"
+skera = "0.9"
+svgtypes = "0.16"
+fontdb = "0.24"
+kurbo = "0.13"

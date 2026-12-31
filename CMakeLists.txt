@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(GraphType LANGUAGES CXX)
 
-find_package(Qt6 6.12...<6.13 REQUIRED COMPONENTS Widgets Svg LinguistTools)
+find_package(Qt6 6.12...<6.13 REQUIRED COMPONENTS Widgets Svg LinguistTools PrintSupport)
 message(STATUS "GraphType desktop Qt ${Qt6_VERSION}")
 if(DEFINED GRAPHTYPE_CI_QT AND NOT Qt6_VERSION VERSION_EQUAL GRAPHTYPE_CI_QT)
     message(FATAL_ERROR "CI requires Qt ${GRAPHTYPE_CI_QT}, found ${Qt6_VERSION}")
@@ -23,11 +23,12 @@ add_custom_target(GraphTypeEngine
 
 add_library(GraphTypeUi STATIC
     ui/layout.cpp ui/commands.cpp ui/palette.cpp ui/files.cpp ui/theme.h ui/translations.h
-    ui/icons.cpp ui/icons.h ui/inspector.cpp ui/inspector.h
-    ui/source_editor.cpp ui/source_editor.h
-    ui/canvas.cpp ui/canvas.h
+    ui/icons/icons.cpp ui/icons/icons.h ui/inspector.cpp ui/inspector.h
+    ui/style_editor.cpp ui/style_editor.h
+    ui/editor/source_editor.cpp ui/editor/source_editor.h
+    ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp
     ui/session.cpp ui/session.h
-    ui/studio.cpp ui/studio.h
+    ui/studio.cpp ui/studio.h ui/deletion.cpp
 )
 qt_add_lrelease(GraphTypeUi
     TS_FILES ui/i18n/graphtype_zh_CN.ts
@@ -36,15 +37,17 @@ qt_add_resources(GraphTypeUi "graphtype_languages"
     PREFIX "/i18n" BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${catalogs})
 
 qt_add_resources(GraphTypeUi "graphtype_brand"
-    PREFIX "/" BASE "ui" FILES ui/texbrains.svg ui/wordmark.svg ui/down.svg)
+    PREFIX "/" BASE "ui/icons" FILES ui/icons/texbrains.svg ui/icons/wordmark.svg ui/icons/down.svg ui/icons/up.svg)
 
 qt_add_resources(GraphTypeUi "graphtype_examples"
     PREFIX "/examples" BASE "examples" FILES
     examples/midline.txt examples/similar.txt examples/inscribed.txt
-    examples/triangle.txt examples/circles.txt examples/incline.txt)
+    examples/tangents.txt examples/orthocenter.txt
+    examples/triangle.txt examples/circles.txt examples/incline.txt examples/axes.txt)
 
 target_compile_features(GraphTypeUi PUBLIC cxx_std_23)
-target_link_libraries(GraphTypeUi PUBLIC Qt6::Widgets Qt6::Svg)
+target_include_directories(GraphTypeUi PUBLIC ui)
+target_link_libraries(GraphTypeUi PUBLIC Qt6::Widgets Qt6::Svg Qt6::PrintSupport)
 if(MSVC)
     target_compile_options(GraphTypeUi PUBLIC /utf-8 /W4 /permissive-)
 else()
@@ -55,10 +58,16 @@ add_executable(GraphTypeStudio WIN32 ui/main.cpp)
 target_link_libraries(GraphTypeStudio PRIVATE GraphTypeUi)
 add_dependencies(GraphTypeStudio GraphTypeEngine)
 
+add_executable(GraphTypeBenchmark EXCLUDE_FROM_ALL benchmarks/drag.cpp)
+target_include_directories(GraphTypeBenchmark PRIVATE tests/ui)
+target_link_libraries(GraphTypeBenchmark PRIVATE GraphTypeUi)
+add_dependencies(GraphTypeBenchmark GraphTypeEngine)
+
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
     add_executable(GraphTypeSmoke
-        ui/smoke.cpp ui/interaction_tests.cpp ui/benchmark.cpp ui/benchmark.h ui/test_helpers.h)
+        tests/ui/smoke.cpp tests/ui/interaction_tests.cpp tests/ui/object_tests.cpp
+        tests/ui/construction_tests.cpp tests/ui/style_tests.cpp tests/ui/test_helpers.h)
     target_link_libraries(GraphTypeSmoke PRIVATE GraphTypeUi Qt6::Test)
     add_dependencies(GraphTypeSmoke GraphTypeEngine)
     add_test(NAME desktop COMMAND GraphTypeSmoke --language en)

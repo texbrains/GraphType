@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/icons/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/icons/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -43,7 +43,7 @@
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="儲存與匯出"></a><br>
 <b>儲存與匯出</b><br>
-將作圖步驟儲存為 JSON，方便日後修改。匯出 SVG 放進論文，線條和標籤都會保留向量格式。
+將作圖步驟儲存為 JSON，方便日後修改。可直接列印，或匯出 PDF、EMF 和 TikZ 原始碼。匯出 SVG 時可選擇文字轉外框、保留可編輯文字或內嵌字型子集。
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP 伺服器"></a><br>
@@ -59,7 +59,7 @@
 
 GraphType 仍在開發初期。桌面版介面支援英文與簡體中文。按一下地球圖示，選擇語言後重新啟動編輯器。
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
 ```sh
 git clone https://github.com/texbrains/GraphType.git
@@ -78,6 +78,8 @@ ctest --test-dir build -C Release --output-on-failure
 ## 範例
 
 [三角形的內切圓與外接圓](../../examples/triangle.txt) · [沿直徑作兩個圓](../../examples/circles.txt)
+
+[三角形的垂心](../../examples/orthocenter.txt) · [過圓外一點作切線](../../examples/tangents.txt)
 
 [三角形中位線](../../examples/midline.txt) · [相似三角形](../../examples/similar.txt) · [圓周角](../../examples/inscribed.txt) · [斜面受力圖](../../examples/incline.txt)
 
@@ -109,6 +111,6 @@ cargo run --locked -- --mcp
 
 ## 運作原理
 
-Qt 畫布與原始碼編輯器共用同一個 Rust 繪圖模型。GraphType 使用 [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) 排版函式庫排印標籤，不必另外安裝 TexType 應用程式。
+Qt 畫布與原始碼編輯器共用同一個 Rust 繪圖模型。GraphType 使用 [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) 排版函式庫排印標籤，不必另外安裝 TexType 應用程式。
 
 [開發指南](../development.md) · <a href="../README.md">設計文件（中文）</a> · [授權條款](../../LICENSE)

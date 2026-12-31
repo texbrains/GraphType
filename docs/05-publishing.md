@@ -2,7 +2,7 @@
 
 ## 为交付对象选择格式
 
-出版导出、打印和文档嵌入共享同一份页面布局。输出前先说明读者能拿到什么。需要继续计算的合作者拿源图稿和获准分享的数据，印刷方拿定宽页面，演讲者可以选择带源图稿的对象或原生形状。
+当前可导出三种 SVG、TikZ 源码、单页 PDF 和经典 EMF，也可直接打印。下表还列出规划中的多页排版、文档嵌入与其他交付方式。输出前先说明读者能拿到什么。需要继续计算的合作者拿源图稿和获准分享的数据，印刷方拿定宽页面，演讲者可以选择带源图稿的对象或原生形状。
 
 | 交付目标 | 候选格式与路径 | 导出前要检查什么 |
 | --- | --- | --- |
@@ -13,13 +13,35 @@
 | LaTeX 合作 | TikZ、tikz-cd、PGFPlots、CircuitikZ | 源码可读性、宏包、字体、外部数据和编译 |
 | 数据与结果交接 | 表格、数值网格、带来源的分析记录 | 单位、坐标、精度、选定列与敏感信息 |
 
-### 纸面尺寸优先
+### 纸面尺寸优先（设计目标）
 
 用户给定图宽后，先预览实际版面，再选择缩放全部元素或保留字级与线宽重新布置。图例、公式、刻度和子图编号一同检查碰撞。打印时明确区分实际尺寸与适应纸张，提供页面范围、纸张方向、边距和裁切预览。
 
-### 让用户看见格式损失
+### 让用户看见格式损失（设计目标）
 
 纯矢量适合几何、文字与曲线。大规模场数据可选择把连续色块按目标分辨率渲染，保留坐标、公式、标尺和轮廓的矢量内容。预检逐项列出字体转轮廓、透明度变化、局部栅格化、外部文件及不再可编辑的关系。作者可调整设置、改用其他格式或取消交付。
+
+### 字体与文字交付
+
+[共享排版](02-scene.md#共享排版的实现顺序)确定行、基线和图元位置。在[导出窗口](workspace.md#文字与导出)选择成品形式。需要继续编辑构造关系时另存 JSON 图稿。
+
+| 当前可用的方式 | 文件内容 | 接收端的限制 |
+| --- | --- | --- |
+| 固定轮廓 `svg`（默认） | 将普通文字、中文和内置数学字形写为矢量路径，按页复用轮廓 | 显示不需要原字体。路径不能按文字搜索或修改 |
+| 可编辑文字 `svg-text` | 原生文字保留为带字体族和字重的 `<text>`，内置 TeX 数学字形仍为路径 | 需要相同字体。阅读器可能替换字体或重新整形 |
+| 嵌入字体 `svg-embedded` | 全页按字面汇总实际使用的字形、字符及整形所需的关联字形，通过 `@font-face` 各嵌入一个可变字体子集 | 阅读器需要支持 SVG 内嵌字体和相应的可变字重。子集可被提取 |
+| 单页 PDF `pdf` | 以 96 CSS 像素每英寸换算为纸面尺寸。900 × 640 的画布输出为 675 × 480 点。保留路径和图元透明度 | 文字和公式转轮廓，不能按文字检索 |
+| 经典 EMF `emf` | 按相同物理尺寸写入 GDI 矢量记录，文字和公式转轮廓 | 不支持部分透明的图元。遇到此类图元时停止导出，可改用 PDF 或 SVG |
+| 桌面打印 | 默认横向，按可打印区域等比缩放并居中，输出一页 | 实际页边距与成像质量由所选打印机和驱动决定 |
+| TikZ 源码 `tikz` | 生成含几何、分行位置、旋转节点和可修改公式的独立 `.tex`。使用 XeLaTeX，中文样例使用 `ctex` 和 Fandol | TeX 会重排文字。检查字体、基线和箭头。超出支持范围的命令或坐标会阻止导出 |
+
+[子集化](../src/subset.rs)只接受独立 TTF 或 OTF，要求能读取 OS/2 表且 `fsType` 为 `0`。字体集合、禁止子集化或其他受限标志、缺少信息及子集生成错误都会阻止嵌入。程序不会改为嵌入整份字体。当前随程序分发的 [Noto Sans SC](development.md#bundled-font) 附有 [SIL OFL 1.1 许可](../resources/fonts/OFL.txt)。请核对实际字体的授权条款，参考[字体许可说明](https://learn.microsoft.com/en-us/typography/fonts/font-faq)及 [OpenType 嵌入标志](https://learn.microsoft.com/en-us/typography/opentype/spec/os2#fstype)。单凭标志无法确认再分发许可。
+
+优先保证画面一致时选固定轮廓。重开 JSON 使用随程序提供的字体排版。更换字体资源或升级排版引擎后，需复核换行和碰撞。验收样例见[共享排版验证](07-validation.md#共享排版验证)。
+
+### 其他交付方式的设计
+
+PDF 的可检索文本需要增加字体子集、原文映射和中文复制验证。插入 Office 后双击回编还需要绑定源图稿与宿主对象。可对照 TexType [将文字展开成路径的实现](https://github.com/texbrains/TexType/blob/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/convert/src/pictures/mod.rs#L125-L132)及 VTK [在 SVG 中区分文字与路径的处理](https://github.com/Kitware/VTK/blob/a3169bd69bdb76a8a67d4ba17eac5a87f5f55e80/IO/Export/vtkSVGContextDevice2D.cxx#L1338-L1366)。tikz-cd、PGFPlots 和 CircuitikZ 也需要各自的语义转换与编译验证。
 
 ## 以论文版面组织科研图表
 
@@ -91,6 +113,6 @@
 
 ### 按宿主逐项验证
 
-Windows Word 可评估 OLE 与加载项方案，参考 [Origin 的嵌入工作流](https://docs.originlab.com/origin-help/paste-embed-ole/)。PowerPoint 另测层级、动画和连接线。Visio 另测形状、连接点和胶合。WPS 文字、WPS 演示及 macOS 对应宿主分别记录实测入口与限制。仅有“选中后编辑”入口时，应如实说明。TexType 的[公式格式](https://github.com/texbrains/TexType/blob/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/docs/FORMULA-FORMAT.md)可供研究，图稿需要独立的容量、数据和对象识别方案。
+Windows Word 可评估 OLE 与加载项方案，参考 [Origin 的嵌入工作流](https://docs.originlab.com/origin-help/paste-embed-ole/)。PowerPoint 另测层级、动画和连接线。Visio 另测形状、连接点和胶合。WPS 文字、WPS 演示及 macOS 对应宿主分别记录实测入口与限制。仅有“选中后编辑”入口时，应如实说明。TexType 的[公式格式](https://github.com/texbrains/TexType/blob/81be8e8ebe4f30b17b833236e24f79ec609b315f/docs/FORMULA-FORMAT.md)可供研究，图稿需要独立的容量、数据和对象识别方案。
 
 [返回总览](README.md) · [下一章 · MCP 与协作](06-mcp.md)

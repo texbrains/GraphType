@@ -1,0 +1,18 @@
+A = (3, 6)
+B = (0, 0)
+C = (9, 0)
+
+base = segment(B, C)
+side = segment(A, C)
+other = segment(A, B)
+D = foot(A, base)
+E = foot(B, side)
+F = foot(C, other)
+h = perpendicular(A, base)
+k = perpendicular(B, side)
+H = intersect(h, k)
+third = perpendicular(C, other)
+
+atD = rightangle(A, D, C)
+atE = rightangle(B, E, A)
+atF = rightangle(C, F, B)

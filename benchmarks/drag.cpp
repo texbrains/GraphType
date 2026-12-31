@@ -1,5 +1,6 @@
-#include "benchmark.h"
 #include "test_helpers.h"
+#include "theme.h"
+#include "translations.h"
 
 #include <QElapsedTimer>
 #include <QPaintEvent>
@@ -111,7 +112,13 @@ void measure(Studio &studio, Canvas *canvas, QPoint start, Mode mode) {
 }
 }
 
-void benchmarkDrag(Studio &studio) {
+int main(int argc, char **argv) {
+    QApplication app(argc, argv);
+    configureApplication(app);
+    Translations translations(app);
+    Studio studio;
+    studio.setAttribute(Qt::WA_DontShowOnScreen, app.platformName() != "offscreen");
+    studio.show();
     auto *editor = studio.findChild<QPlainTextEdit *>();
     auto *canvas = studio.findChild<Canvas *>();
     auto *undo = studio.findChild<QPushButton *>("undo");

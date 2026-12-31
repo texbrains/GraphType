@@ -1,4 +1,5 @@
 #include "studio.h"
+#include "canvas/canvas.h"
 
 #include <QCloseEvent>
 #include <QFile>
@@ -7,6 +8,8 @@
 #include <QJsonDocument>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QPrintDialog>
+#include <QPrinter>
 #include <QPushButton>
 #include <QSaveFile>
 
@@ -169,12 +172,55 @@ void Studio::storeDrawing(const QString &filename, Completion done) {
         store(true);
 }
 
-void Studio::exportSvg() {
-    exportFile(QFileDialog::getSaveFileName(this, tr("Export SVG"), "figure.svg", "SVG (*.svg)"));
+void Studio::printDrawing() {
+    enqueue([this](Completion finish) {
+        if (pending()) {
+            finish(false);
+            return;
+        }
+        QPrinter printer(QPrinter::HighResolution);
+        printer.setPageOrientation(QPageLayout::Landscape);
+        printer.setDocName(path.isEmpty() ? "GraphType" : QFileInfo(path).completeBaseName());
+        QPrintDialog dialog(&printer, this);
+        dialog.setMinMax(1, 1);
+        if (dialog.exec() != QDialog::Accepted) {
+            finish(false);
+            return;
+        }
+        const bool ok = canvas->printPage(printer);
+        if (!ok)
+            showNotice(tr("Could not print the drawing. Check the printer and try again."), true);
+        finish(ok);
+    });
 }
 
-void Studio::exportFile(const QString &filename, Completion done) {
-    enqueue([this, filename](Completion finish) {
+static QString extension(const QString &format) {
+    if (format == "tikz")
+        return "tex";
+    return format == "pdf" || format == "emf" ? format : "svg";
+}
+
+void Studio::exportDrawing() {
+    const QStringList filters{tr("SVG with outlined text (*.svg)"), tr("SVG with editable text (*.svg)"),
+                              tr("SVG with embedded font subsets (*.svg)"), tr("TikZ source (*.tex)"),
+                              tr("PDF document (*.pdf)"), tr("Enhanced Metafile (*.emf)")};
+    const QStringList formats{"svg", "svg-text", "svg-embedded", "tikz", "pdf", "emf"};
+    QFileDialog dialog(this, tr("Export drawing"));
+    // Keep the three SVG choices distinct on platforms that group filters by extension.
+    dialog.setOption(QFileDialog::DontUseNativeDialog);
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setNameFilters(filters);
+    dialog.setDefaultSuffix("svg");
+    dialog.selectFile("figure");
+    connect(&dialog, &QFileDialog::filterSelected, &dialog, [&](const QString &filter) {
+        dialog.setDefaultSuffix(extension(formats.at(filters.indexOf(filter))));
+    });
+    if (dialog.exec() == QDialog::Accepted)
+        exportFile(dialog.selectedFiles().first(), formats.at(filters.indexOf(dialog.selectedNameFilter())));
+}
+
+void Studio::exportFile(const QString &filename, const QString &format, Completion done) {
+    enqueue([this, filename, format](Completion finish) {
         if (filename.isEmpty() || pending()) {
             finish(false);
             return;
@@ -184,13 +230,40 @@ void Studio::exportFile(const QString &filename, Completion done) {
             finish(false);
             return;
         }
-        session.request({{"op", "export"}}, [this, filename, finish](const QJsonObject &output) {
+        const QString suffix = "." + extension(format);
+        if (!filename.endsWith(suffix, Qt::CaseInsensitive)) {
+            showNotice(tr("Choose a file name ending in %1.").arg(suffix), true);
+            finish(false);
+            return;
+        }
+        if (format == "svg-embedded") {
+            QMessageBox permission(QMessageBox::Question, tr("Embed fonts"), tr("Include the used glyphs in the SVG?"),
+                                   QMessageBox::NoButton, this);
+            permission.setInformativeText(tr("The SVG will contain a subset of the bundled font. Use outlines for readers that do not support embedded fonts."));
+            auto *embed = permission.addButton(tr("Embed fonts"), QMessageBox::AcceptRole);
+            permission.setDefaultButton(permission.addButton(tr("Cancel"), QMessageBox::RejectRole));
+            permission.exec();
+            if (permission.clickedButton() != embed) {
+                finish(false);
+                return;
+            }
+        }
+        session.request({{"op", "export"}, {"format", format}}, [this, filename, format, finish](const QJsonObject &output) {
             if (!output["ok"].toBool()) {
                 showNotice(output["error"].toString(), true);
                 finish(false);
                 return;
             }
-            const bool ok = write(filename, output["svg"].toString().toUtf8());
+            const bool binary = format == "pdf" || format == "emf";
+            const auto bytes = binary
+                ? QByteArray::fromBase64(output["base64"].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors)
+                : output[format == "tikz" ? "tikz" : "svg"].toString().toUtf8();
+            if (bytes.isEmpty()) {
+                showNotice(tr("The drawing engine returned an empty file."), true);
+                finish(false);
+                return;
+            }
+            const bool ok = write(filename, bytes);
             if (ok)
                 showNotice(tr("Exported %1").arg(filename));
             finish(ok);

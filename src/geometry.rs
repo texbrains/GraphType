@@ -6,6 +6,182 @@ pub struct Circle {
     pub radius: f64,
 }
 
+// Applied to normalized directions and length ratios, never world distances.
+const EPS: f64 = 1e-12;
+
+fn delta(a: Point, b: Point) -> Point {
+    (b.0 - a.0, b.1 - a.1)
+}
+
+fn dot(a: Point, b: Point) -> f64 {
+    a.0 * b.0 + a.1 * b.1
+}
+
+fn cross(a: Point, b: Point) -> f64 {
+    a.0 * b.1 - a.1 * b.0
+}
+
+fn left(u: Point) -> Point {
+    (-u.1, u.0)
+}
+
+fn offset(p: Point, u: Point, distance: f64) -> Point {
+    (p.0 + distance * u.0, p.1 + distance * u.1)
+}
+
+fn unit(u: Point) -> Option<Point> {
+    let length = u.0.hypot(u.1);
+    (length > 0. && length.is_finite()).then(|| (u.0 / length, u.1 / length))
+}
+
+fn through(p: Point, u: Point) -> [Point; 2] {
+    // Preserve the direction when the anchor is far from the origin.
+    [p, offset(p, u, p.0.abs().max(p.1.abs()).max(1.))]
+}
+
+/// Oriented supporting line. Only intersections use the finite extent.
+#[derive(Clone, Copy)]
+pub(crate) struct Axis {
+    origin: Point,
+    direction: Point,
+    extent: Option<f64>,
+}
+
+impl Axis {
+    pub fn new([a, b]: [Point; 2], bounded: bool) -> Option<Self> {
+        let vector = delta(a, b);
+        Some(Self {
+            origin: a,
+            direction: unit(vector)?,
+            extent: bounded.then(|| vector.0.hypot(vector.1)),
+        })
+    }
+
+    pub fn through(self, p: Point, perpendicular: bool) -> [Point; 2] {
+        let u = self.direction;
+        through(p, if perpendicular { left(u) } else { u })
+    }
+
+    pub fn foot(self, p: Point) -> Point {
+        offset(
+            self.origin,
+            self.direction,
+            dot(delta(self.origin, p), self.direction),
+        )
+    }
+
+    fn contains(self, t: f64) -> bool {
+        self.extent
+            .is_none_or(|length| t >= -EPS * length && t <= (1. + EPS) * length)
+    }
+
+    pub fn intersect(self, other: Self) -> Option<Point> {
+        let determinant = cross(self.direction, other.direction);
+        if determinant.abs() <= EPS {
+            return None;
+        }
+        let v = delta(self.origin, other.origin);
+        let t = cross(v, other.direction) / determinant;
+        let s = cross(v, self.direction) / determinant;
+        (self.contains(t) && other.contains(s)).then(|| offset(self.origin, self.direction, t))
+    }
+
+    pub fn intersect_circle(self, circle: Circle, branch: u8) -> Option<Point> {
+        let relative = delta(self.origin, circle.center);
+        let along = dot(relative, self.direction);
+        let distance = cross(self.direction, relative).abs();
+        let half = half_chord(circle.radius, distance)?;
+        // Count only the roots that lie on the actual segment, in its direction.
+        [along - half, along + half]
+            .into_iter()
+            .take(if half == 0. { 1 } else { 2 })
+            .filter(|&s| self.contains(s))
+            .nth(usize::from(branch - 1))
+            .map(|s| offset(self.origin, self.direction, s))
+    }
+}
+
+fn half_chord(radius: f64, distance: f64) -> Option<f64> {
+    let ratio = distance / radius;
+    if ratio > 1. + EPS {
+        None
+    } else if ratio >= 1. - EPS {
+        Some(0.)
+    } else {
+        Some(radius * ((1. - ratio) * (1. + ratio)).sqrt())
+    }
+}
+
+impl Circle {
+    pub(crate) fn intersect(self, other: Self, branch: u8) -> Option<Point> {
+        let v = delta(self.center, other.center);
+        let u = unit(v)?;
+        let d = v.0.hypot(v.1);
+        let (r, s) = (self.radius, other.radius);
+        if d > (r + s) * (1. + EPS) || d < (r - s).abs() * (1. - EPS) {
+            return None;
+        }
+        // Factor the difference of squares to avoid overflow and cancellation.
+        let along = 0.5 * (d + (r - s) / d * (r + s));
+        let half = half_chord(r, along.abs())?;
+        if half == 0. && branch == 2 {
+            return None;
+        }
+        let foot = offset(self.center, u, along);
+        Some(offset(
+            foot,
+            left(u),
+            if branch == 1 { half } else { -half },
+        ))
+    }
+
+    pub(crate) fn tangent(self, p: Point, branch: u8) -> Option<[Point; 2]> {
+        let v = delta(self.center, p);
+        let radial = unit(v)?;
+        let distance = v.0.hypot(v.1);
+        let length = half_chord(distance, self.radius)?;
+        if length == 0. && branch == 2 {
+            return None;
+        }
+        let side = if branch == 1 { 1. } else { -1. };
+        let along = -length / distance;
+        let across = side * self.radius / distance;
+        let direction = offset((along * radial.0, along * radial.1), left(radial), across);
+        Some(through(p, direction))
+    }
+}
+
+pub(crate) struct Angle {
+    a: Point,
+    b: Point,
+    vertex: Point,
+}
+
+impl Angle {
+    pub fn new([a, vertex, b]: [Point; 3]) -> Option<Self> {
+        let a = unit(delta(vertex, a))?;
+        let b = unit(delta(vertex, b))?;
+        (cross(a, b).abs() > EPS).then_some(Self { a, b, vertex })
+    }
+
+    pub fn is_right(&self) -> bool {
+        dot(self.a, self.b).abs() <= EPS
+    }
+
+    pub fn bisector(&self) -> [Point; 2] {
+        // Near a straight angle the sum loses precision. Rotate the difference.
+        let (a, b) = (self.a, self.b);
+        let direction = if dot(a, b) >= 0. {
+            (a.0 + b.0, a.1 + b.1)
+        } else if cross(a, b) > 0. {
+            left(delta(b, a))
+        } else {
+            left(delta(a, b))
+        };
+        through(self.vertex, direction)
+    }
+}
+
 /// Returns the incircle and circumcircle of a nondegenerate triangle.
 pub fn circles([a, b, c]: [Point; 3]) -> Option<(Circle, Circle)> {
     let (ux, uy) = (b.0 - a.0, b.1 - a.1);

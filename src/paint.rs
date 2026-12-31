@@ -1,5 +1,6 @@
 //! Page-space primitives. Both the desktop and the SVG writer use these coordinates and styles.
-use crate::Point;
+use crate::labels::Label;
+use crate::{Point, Style};
 use std::fmt::Write;
 
 #[derive(serde::Serialize)]
@@ -18,41 +19,132 @@ pub(crate) enum Paint {
     },
     Arrow {
         arrow: [f64; 8],
+        #[serde(skip_serializing_if = "Option::is_none")]
+        tail: Option<[f64; 4]>,
+        open: bool,
         stroke: String,
         width: f64,
     },
     Triangle {
         triangle: [f64; 6],
+        fill: String,
         stroke: String,
         width: f64,
     },
-    Label(String),
+    Mark {
+        strokes: Vec<Vec<Point>>,
+        stroke: String,
+        width: f64,
+    },
+    Label(Label),
 }
 
 impl Paint {
-    pub(crate) fn write_svg(&self, svg: &mut String, (x, y): Point) {
+    pub(crate) fn width(&self) -> f64 {
         match self {
-            Self::Circle { circle: [cx, cy, r], stroke, width, fill } => write!(
-                svg,
-                r#"<circle cx="{cx:.4}" cy="{cy:.4}" r="{r:.4}" fill="{fill}" stroke="{stroke}" stroke-width="{width}"/>"#
-            ),
-            Self::Segment { line: [a, b, c, d], stroke, width } => write!(
-                svg,
-                r#"<line x1="{a:.4}" y1="{b:.4}" x2="{c:.4}" y2="{d:.4}" stroke="{stroke}" stroke-width="{width}"/>"#
-            ),
-            Self::Arrow { arrow: [a, b, c, d, e, f, g, h], stroke, width } => write!(
-                svg,
-                r#"<line x1="{a:.4}" y1="{b:.4}" x2="{c:.4}" y2="{d:.4}" stroke="{stroke}" stroke-width="{width}"/><polygon points="{c:.4},{d:.4} {e:.4},{f:.4} {g:.4},{h:.4}" fill="{stroke}"/>"#
-            ),
-            Self::Triangle { triangle: [a, b, c, d, e, f], stroke, width } => write!(
-                svg,
-                r#"<polygon points="{a:.4},{b:.4} {c:.4},{d:.4} {e:.4},{f:.4}" fill="none" stroke="{stroke}" stroke-linejoin="round" stroke-width="{width}"/>"#
-            ),
-            Self::Label(outline) => write!(
-                svg,
-                r#"<g transform="translate({x:.4} {y:.4})">{outline}</g>"#
-            ),
+            Self::Circle { width, .. }
+            | Self::Segment { width, .. }
+            | Self::Arrow { width, .. }
+            | Self::Triangle { width, .. }
+            | Self::Mark { width, .. } => *width,
+            Self::Label(_) => unreachable!("text has no stroke"),
         }
-        .expect("write to string");
+    }
+
+    pub(crate) fn write_shape(&self, svg: &mut String, style: &Style) {
+        let dash = style
+            .dash
+            .map(|d| d.pattern(self.width()))
+            .filter(|p| !p.is_empty())
+            .map_or_else(String::new, |pattern| {
+                let lengths = pattern
+                    .iter()
+                    .map(f64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                format!(r#" stroke-dasharray="{lengths}""#)
+            });
+        match self {
+            Self::Circle {
+                circle: [cx, cy, r],
+                stroke,
+                width,
+                fill,
+            } => {
+                write!(
+                    svg,
+                    r#"<circle cx="{cx:.4}" cy="{cy:.4}" r="{r:.4}" fill="{fill}" stroke="{stroke}" stroke-width="{width}"{dash}/>"#
+                ).unwrap();
+            }
+            Self::Segment {
+                line: [a, b, c, d],
+                stroke,
+                width,
+            }
+            | Self::Arrow {
+                arrow: [a, b, c, d, ..],
+                stroke,
+                width,
+                ..
+            } => {
+                write!(
+                    svg,
+                    r#"<line x1="{a:.4}" y1="{b:.4}" x2="{c:.4}" y2="{d:.4}" stroke="{stroke}" stroke-width="{width}"{dash}/>"#
+                ).unwrap();
+                if let Self::Arrow {
+                    arrow: [_, _, _, _, e, f, g, h],
+                    tail,
+                    open,
+                    ..
+                } = self
+                {
+                    if *open {
+                        write!(
+                            svg,
+                            r#"<polyline points="{e:.4},{f:.4} {c:.4},{d:.4} {g:.4},{h:.4}" fill="none" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round"/>"#
+                        ).unwrap();
+                    } else {
+                        write!(
+                            svg,
+                            r#"<polygon points="{c:.4},{d:.4} {e:.4},{f:.4} {g:.4},{h:.4}" fill="{stroke}"/>"#
+                        ).unwrap();
+                    }
+                    if let Some([i, j, k, l]) = tail {
+                        write!(
+                            svg,
+                            r#"<polygon points="{a:.4},{b:.4} {i:.4},{j:.4} {k:.4},{l:.4}" fill="{stroke}"/>"#
+                        ).unwrap();
+                    }
+                }
+            }
+            Self::Triangle {
+                triangle: [a, b, c, d, e, f],
+                stroke,
+                width,
+                fill,
+            } => {
+                write!(
+                    svg,
+                    r#"<polygon points="{a:.4},{b:.4} {c:.4},{d:.4} {e:.4},{f:.4}" fill="{fill}" stroke="{stroke}" stroke-linejoin="round" stroke-width="{width}"{dash}/>"#
+                ).unwrap();
+            }
+            Self::Mark {
+                strokes,
+                stroke,
+                width,
+            } => {
+                for path in strokes {
+                    svg.push_str(r#"<polyline points=""#);
+                    for (x, y) in path {
+                        write!(svg, "{x:.4},{y:.4} ").unwrap();
+                    }
+                    write!(
+                        svg,
+                        r#"" fill="none" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round"{dash}/>"#
+                    ).unwrap();
+                }
+            }
+            Self::Label(_) => unreachable!("labels use the text export mode"),
+        }
     }
 }

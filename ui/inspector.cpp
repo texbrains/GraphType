@@ -1,6 +1,8 @@
 #include "inspector.h"
-#include "icons.h"
+#include "icons/icons.h"
+#include "style_editor.h"
 
+#include <QCheckBox>
 #include <QColorDialog>
 #include <QContextMenuEvent>
 #include <QCursor>
@@ -9,6 +11,7 @@
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QLabel>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QScrollBar>
@@ -18,6 +21,16 @@
 #include <QVBoxLayout>
 
 namespace {
+constexpr int eyeColumn = 2;
+
+// Only the session reply commits a new check state. Clicking dispatches the command.
+class ObjectCheckBox final : public QCheckBox {
+public:
+    using QCheckBox::QCheckBox;
+private:
+    void nextCheckState() override {}
+};
+
 qint64 itemId(const QTreeWidgetItem *item) {
     return item ? item->data(0, Qt::UserRole).toLongLong() : 0;
 }
@@ -43,7 +56,8 @@ QPushButton *iconButton(Icons::Shape shape, const QString &id, const QString &ti
 
 Inspector::Inspector(QWidget *parent)
     : QWidget(parent), source(new SourceEditor), apply(new QPushButton(tr("Apply changes"))),
-      restore(new QPushButton(tr("Revert source"))) {
+      restore(new QPushButton(tr("Revert source"))), visibleIcon(Icons::get(Icons::Visible)),
+      hiddenIcon(Icons::get(Icons::Hidden)), lockIcon(Icons::get(Icons::Lock)) {
     setMinimumWidth(306);
     auto *side = new QVBoxLayout(this);
     side->setContentsMargins(0, 0, 0, 0);
@@ -65,14 +79,17 @@ Inspector::Inspector(QWidget *parent)
     empty->setAlignment(Qt::AlignCenter);
     body->addWidget(empty, 1);
     objects = new QTreeWidget;
-    objects->setColumnCount(2);
+    objects->setColumnCount(3);
     objects->setHeaderHidden(true);
     objects->setRootIsDecorated(false);
     objects->setUniformRowHeights(true);
     objects->setIconSize({18, 18});
     objects->header()->setStretchLastSection(false);
+    objects->header()->setMinimumSectionSize(34);
     objects->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     objects->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    objects->header()->setSectionResizeMode(eyeColumn, QHeaderView::Fixed);
+    objects->setColumnWidth(eyeColumn, 36);
     objects->setAccessibleName(tr("Objects"));
     objects->setMouseTracking(true);
     objects->installEventFilter(this);
@@ -126,6 +143,17 @@ void Inspector::buildProperties() {
     heading->addWidget(editName);
     group->addLayout(heading);
 
+    auto *states = new QHBoxLayout;
+    visibleCheck = new ObjectCheckBox(tr("Visible"));
+    pointLabelCheck = new ObjectCheckBox(tr("Point name"));
+    lockedCheck = new ObjectCheckBox(tr("Locked"));
+    states->addWidget(visibleCheck);
+    states->addStretch();
+    states->addWidget(pointLabelCheck);
+    states->addStretch();
+    states->addWidget(lockedCheck);
+    group->addLayout(states);
+
     auto *grid = new QGridLayout;
     grid->setHorizontalSpacing(14);
     grid->setVerticalSpacing(10);
@@ -166,6 +194,22 @@ void Inspector::buildProperties() {
         links->addWidget(link);
         inputs.append(link);
     }
+    series = new QPushButton;
+    series->setObjectName("series");
+    series->setFixedSize(126, 28);
+    auto *menu = new QMenu(series);
+    menu->setObjectName("legendSeries");
+    series->setMenu(menu);
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+        menu->clear();
+        const auto refs = byId.value(selectedId()).inputs;
+        for (auto id : refs.sliced(1)) {
+            auto *entry = menu->addAction(nameOf(id), this, [this, id] { select(id); });
+            connect(entry, &QAction::hovered, this, [this, id] { hover(id); });
+        }
+    });
+    connect(menu, &QMenu::aboutToHide, this, [this] { hover(0); });
+    links->addWidget(series);
     links->addStretch(1);
     grid->addLayout(links, 1, 1);
     measureLabel = label({}, "key");
@@ -174,15 +218,30 @@ void Inspector::buildProperties() {
     measure->setWordWrap(true);
     grid->addWidget(measureLabel, 2, 0);
     grid->addWidget(measure, 2, 1);
+    auto *actions = new QHBoxLayout;
+    editStyleButton = new QPushButton(tr("Style…"));
+    editStyleButton->setAccessibleName(tr("Edit object style"));
+    editStyleButton->setStyleSheet(R"(
+        QPushButton { background: #f4f6fa; color: #254fae; font-size: 13px; min-height: 21px; }
+        QPushButton:hover { background: #e7eeff; }
+        QPushButton:disabled { background: #f6f7f9; color: #8b92a0; }
+    )");
+    actions->addWidget(editStyleButton);
     locate = new QPushButton;
     locate->setObjectName("locate");
     locate->setIcon(Icons::get(Icons::Code));
     locate->setIconSize({17, 17});
-    group->addWidget(locate);
+    actions->addWidget(locate, 1);
+    group->addLayout(actions);
 }
 
 qint64 Inspector::selectedId() const {
     return itemId(objects->currentItem());
+}
+
+bool Inspector::selectedIsPoint() const {
+    const auto row = byId.constFind(selectedId());
+    return row != byId.cend() && row->isPoint();
 }
 
 QString Inspector::nameOf(qint64 id) const {
@@ -203,8 +262,17 @@ QString Inspector::objectTip(qint64 id) const {
     if (row == byId.cend())
         return {};
     const auto [key, value] = formattedMeasure(*row);
-    return QString("%1  ·  %2\n%3   %4\n%5")
+    auto tip = QString("%1  ·  %2\n%3   %4\n%5")
         .arg(row->item->text(0), row->item->text(1), key, value, tr("Line %1").arg(row->line));
+    if (row->hidden)
+        tip += "  ·  " + tr("Hidden");
+    if (row->locked)
+        tip += "  ·  " + tr("Locked");
+    if (row->labelHidden)
+        tip += "\n" + tr("Point name hidden");
+    if (row->manual)
+        tip += "\n" + tr("Manual label position");
+    return tip;
 }
 
 void Inspector::hover(qint64 id) {
@@ -218,8 +286,13 @@ void Inspector::hover(qint64 id) {
 
 bool Inspector::eventFilter(QObject *watched, QEvent *event) {
     auto *view = objects->viewport();
-    if (event->type() == QEvent::Leave || event->type() == QEvent::Hide || event->type() == QEvent::EnabledChange)
+    if (event->type() == QEvent::Leave || event->type() == QEvent::Hide || event->type() == QEvent::EnabledChange) {
         hover(0);
+        if (watched == view) {
+            pressedEye = 0;
+            view->unsetCursor();
+        }
+    }
     if (draft || source->isReadOnly() || !isEnabled())
         return false;
     if (watched == objects || watched == view) {
@@ -239,16 +312,42 @@ bool Inspector::eventFilter(QObject *watched, QEvent *event) {
         }
         if (watched != view)
             return false;
-        // On Windows a right press can shift the list before the context event arrives on release.
-        if (event->type() == QEvent::MouseButtonPress && static_cast<QMouseEvent *>(event)->button() == Qt::RightButton)
-            return true;
-        if (event->type() == QEvent::Enter)
-            hover(itemId(objects->itemAt(view->mapFromGlobal(QCursor::pos()))));
-        if (event->type() == QEvent::MouseMove)
-            hover(itemId(objects->itemAt(static_cast<QMouseEvent *>(event)->position().toPoint())));
+        // Selection can resize the properties above the list. Defer it until release.
+        if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonRelease) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            const auto pos = mouse->position().toPoint();
+            if (event->type() == QEvent::MouseButtonPress && mouse->button() == Qt::RightButton)
+                return true;
+            if (mouse->button() == Qt::LeftButton) {
+                const auto eye = objects->columnAt(pos.x()) == eyeColumn ? itemId(objects->itemAt(pos)) : 0;
+                if (event->type() == QEvent::MouseButtonPress && eye) {
+                    pressedEye = eye;
+                    return true;
+                }
+                if (event->type() == QEvent::MouseButtonRelease && pressedEye) {
+                    if (std::exchange(pressedEye, 0) == eye) {
+                        select(eye);
+                        visibleCheck->click();
+                    }
+                    return true;
+                }
+            }
+        }
+        if (event->type() == QEvent::Enter || event->type() == QEvent::MouseMove) {
+            const auto pos = event->type() == QEvent::Enter ? view->mapFromGlobal(QCursor::pos())
+                : static_cast<QMouseEvent *>(event)->position().toPoint();
+            const auto id = itemId(objects->itemAt(pos));
+            if (id && objects->columnAt(pos.x()) == eyeColumn)
+                view->setCursor(Qt::PointingHandCursor);
+            else
+                view->unsetCursor();
+            hover(id);
+        }
         if (event->type() == QEvent::ToolTip) {
             const auto *help = static_cast<QHelpEvent *>(event);
-            const auto tip = objectTip(itemId(objects->itemAt(help->pos())));
+            const auto *item = objects->itemAt(help->pos());
+            const auto tip = item && objects->columnAt(help->pos().x()) == eyeColumn
+                ? item->data(eyeColumn, Qt::AccessibleTextRole).toString() : objectTip(itemId(item));
             QToolTip::showText(help->globalPos(), tip, view);
             if (tip.isEmpty())
                 event->ignore();
@@ -274,6 +373,17 @@ void Inspector::updateScene(const QJsonObject &reply, bool newDocument) {
         showSelection();
         return;
     }
+    if (reply.contains("itemUpdates")) {
+        const auto updates = reply["itemUpdates"].toObject();
+        for (const auto value : updates) {
+            const auto item = value.toObject();
+            auto row = byId.find(item["id"].toInteger());
+            if (row != byId.end())
+                updateAppearance(*row, item);
+        }
+        showSelection();
+        return;
+    }
     if (!draft && reply.contains("textEdit"))
         source->setDeclarationLine(byId.value(selectedId()).line);
     if (reply.contains("measurements")) {
@@ -288,8 +398,31 @@ void Inspector::updateScene(const QJsonObject &reply, bool newDocument) {
     }
 }
 
+void Inspector::updateAppearance(Object &row, const QJsonObject &item) {
+    row.hidden = item["hidden"].toBool();
+    row.locked = item["locked"].toBool();
+    row.labelHidden = item["labelHidden"].toBool();
+    row.manual = item["offset"].isArray();
+    if (row.appearance.value("color") != item["color"])
+        row.item->setIcon(0, Icons::object(row.kind, QColor(item["color"].toString())));
+    // The defaults come from the declaration. Incremental edits carry just the saved fields.
+    if (item.contains("defaultWidth")) {
+        row.appearance.insert("defaultWidth", item["defaultWidth"]);
+        row.appearance.insert("defaultFontSize", item["defaultFontSize"]);
+    }
+    for (auto key : {"color", "width", "dash", "fill", "opacity", "arrow", "fontSize"})
+        row.appearance.insert(key, item[key]);
+    row.item->setForeground(0, row.hidden ? QBrush(QColor("#858b98")) : QBrush());
+    row.item->setForeground(1, QColor(row.hidden ? "#858b98" : "#656c79"));
+    row.item->setIcon(1, row.locked ? lockIcon : QIcon());
+    row.item->setIcon(eyeColumn, row.hidden ? hiddenIcon : visibleIcon);
+    row.item->setData(eyeColumn, Qt::AccessibleTextRole, row.hidden ? tr("Show object") : tr("Hide object"));
+}
+
 void Inspector::rebuild(const QJsonArray &rows, qint64 selection) {
     hover(0);
+    pressedEye = 0;
+    objects->viewport()->unsetCursor();
     const QSignalBlocker block(objects);
     objects->clear();
     byId.clear();
@@ -297,22 +430,26 @@ void Inspector::rebuild(const QJsonArray &rows, qint64 selection) {
     const QHash<QString, QString> labels{
         {"point", tr("Free point")}, {"triangle", tr("Triangle")}, {"midpoint", tr("Midpoint")},
         {"circle", tr("Circle")}, {"segment", tr("Segment")}, {"incircle", tr("Incircle")},
-        {"circumcircle", tr("Circumcircle")}, {"arrow", tr("Arrow")}, {"formula", tr("Formula")}
+        {"circumcircle", tr("Circumcircle")}, {"arrow", tr("Arrow")}, {"formula", tr("Formula")},
+        {"text", tr("Text")}, {"line", tr("Line")}, {"intersect", tr("Intersection")},
+        {"axis", tr("Axis")}, {"legend", tr("Legend")},
+        {"foot", tr("Foot of perpendicular")}, {"parallel", tr("Parallel line")},
+        {"perpendicular", tr("Perpendicular line")}, {"bisector", tr("Angle bisector")},
+        {"tangent", tr("Tangent")}, {"angle", tr("Angle")}, {"rightangle", tr("Right angle")},
+        {"ticks", tr("Tick marks")}, {"parallelmark", tr("Parallel marks")}
     };
     for (const auto &entry : rows) {
         const auto row = entry.toObject();
         const auto id = row["id"].toInteger();
         const auto kind = row["kind"].toString();
         const auto line = row["line"].toInt();
-        const QColor color(row["color"].toString());
         auto *item = new QTreeWidgetItem(objects, {row["name"].toString(), labels.value(kind)});
         item->setData(0, Qt::UserRole, id);
-        item->setForeground(1, QColor("#656c79"));
-        item->setIcon(0, Icons::object(kind, color));
         QList<qint64> refs;
         for (const auto &input : row["inputs"].toArray())
             refs.append(input.toInteger());
-        byId.insert(id, Object{item, kind, color, refs, row["measure"], line});
+        auto object = byId.insert(id, Object{item, kind, refs, row["measure"], line, {}});
+        updateAppearance(*object, row);
         byLine.insert(line, id);
     }
     objects->setVisible(!rows.isEmpty());
@@ -336,30 +473,44 @@ void Inspector::showSelection() {
     name->setToolTip(text);
     symbol->setPixmap(row->item->icon(0).pixmap({24, 24}, devicePixelRatioF()));
     type->setText(row->item->text(1));
+    visibleCheck->setChecked(!row->hidden);
+    pointLabelCheck->setVisible(selectedIsPoint());
+    pointLabelCheck->setChecked(!row->labelHidden);
+    lockedCheck->setChecked(row->locked);
+    const auto current = row->color();
     for (auto *button : colors) {
         const auto color = button->property("shade").value<QColor>();
-        button->setIcon(Icons::swatch(color, color == row->color));
+        button->setEnabled(!row->locked);
+        button->setIcon(Icons::swatch(color, color == current));
     }
     inputsLabel->setVisible(!row->inputs.isEmpty());
-    inputsLabel->setText(row->kind == "formula" ? tr("Anchor") :
-                         row->kind == "segment" || row->kind == "arrow" ? tr("Endpoints") : tr("Inputs"));
+    const bool legend = row->kind == "legend";
+    series->setVisible(legend);
+    if (legend)
+        series->setText(tr("Series (%1)").arg(row->inputs.size() - 1));
+    inputsLabel->setText(row->isLabel() ? tr("Anchor") :
+                         row->kind == "segment" || row->kind == "arrow" || row->kind == "axis"
+                             ? tr("Endpoints") : tr("Inputs"));
+    const auto count = legend ? 1 : row->inputs.size();
     for (int i = 0; i < inputs.size(); ++i) {
         auto *link = inputs[i];
-        link->setVisible(i < row->inputs.size());
-        if (i >= row->inputs.size())
+        link->setVisible(i < count);
+        if (i >= count)
             continue;
         auto ref = byId.value(row->inputs[i]).item->text(0);
         const bool circle = row->kind == "circle";
         if (circle)
             ref = (i == 0 ? tr("Center %1") : tr("Through %1")).arg(ref);
-        link->setFixedWidth(circle || row->kind == "formula" ? 92 : 48);
+        link->setFixedWidth(legend ? 58 : circle || count == 1 ? 92 : count == 2 ? 82 : 48);
         link->setText(link->fontMetrics().elidedText(ref, Qt::ElideRight, link->width() - 10));
         link->setAccessibleName(tr("Select %1").arg(ref));
     }
     showMeasure(*row);
     locate->setText(tr("Locate source  ·  Line %1").arg(row->line));
     source->setDeclarationLine(draft ? 0 : row->line);
-    emit selectionChanged(id, row->inputs);
+    // A visible construction can be temporarily undefined. Its inputs still
+    // need handles so the user can separate coincident endpoints.
+    emit selectionChanged(id, row->hidden ? QList<qint64>{} : row->inputs);
 }
 
 std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
@@ -367,13 +518,20 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
     auto number = [](QJsonValue v) { return QString::number(v.toDouble(), 'g', 6); };
     if (value.isArray()) {
         const auto point = value.toArray();
-        return {object.kind == "formula" ? tr("Anchor position") : tr("Position"),
+        return {object.isLabel() ? tr("Anchor position") : tr("Position"),
                 QString("(%1, %2)").arg(number(point.at(0)), number(point.at(1)))};
     }
-    const auto key = object.kind == "formula" ? tr("Anchor position")
-                     : object.kind == "segment" || object.kind == "arrow" ? tr("Length")
-                     : object.kind == "triangle" ? tr("Area") : tr("Radius");
-    return {key, value.isDouble() ? number(value) : tr("Undefined")};
+    const auto &kind = object.kind;
+    const auto result = value.isDouble() ? number(value) : tr("Undefined");
+    const bool angle = kind == "angle" || kind == "rightangle";
+    if (angle || kind == "line" || kind == "parallel" || kind == "perpendicular"
+              || kind == "bisector" || kind == "tangent")
+        return {angle ? tr("Angle") : tr("Direction"), value.isDouble() ? result + "°" : result};
+    if (kind == "segment" || kind == "arrow" || kind == "ticks" || kind == "parallelmark" || kind == "axis")
+        return {tr("Length"), result};
+    if (object.isPoint() || object.isLabel())
+        return {object.isLabel() ? tr("Anchor position") : tr("Position"), result};
+    return {kind == "triangle" ? tr("Area") : tr("Radius"), result};
 }
 
 void Inspector::showMeasure(const Object &object) {
@@ -382,8 +540,8 @@ void Inspector::showMeasure(const Object &object) {
     measure->setText(value);
     for (int i = 0; i < inputs.size() && i < object.inputs.size(); ++i)
         inputs[i]->setToolTip(objectTip(object.inputs[i]));
-    measure->setToolTip(object.kind == "point" ? tr("Drag the point to move it.")
-                                              : tr("Calculated from the construction."));
+    measure->setToolTip(object.kind != "point" ? tr("Calculated from the construction.")
+                       : object.locked ? tr("Locked") : tr("Drag the point to move it."));
 }
 
 void Inspector::setDraft(bool pending) {
@@ -398,14 +556,17 @@ void Inspector::setDraft(bool pending) {
 }
 
 void Inspector::setBusy(bool busy) {
-    if (busy || draft)
+    if (busy || draft) {
         hover(0);
+        pressedEye = 0;
+        objects->viewport()->unsetCursor();
+    }
     source->setReadOnly(busy);
     properties->setEnabled(!draft && !busy);
 }
 
 void Inspector::rename() {
-    if (!selectedId() || draft || source->isReadOnly())
+    if (!selectedId() || draft || source->isReadOnly() || byId.value(selectedId()).locked)
         return;
     auto original = objects->currentItem()->text(0);
     bool ok;
@@ -416,12 +577,22 @@ void Inspector::rename() {
 }
 
 void Inspector::changeColor(QColor color) {
-    if (!selectedId() || draft || source->isReadOnly())
-        return;
     const auto row = byId.value(selectedId());
+    if (!row.item || row.locked || draft || source->isReadOnly())
+        return;
     const auto target = row.item->text(0);
     if (!color.isValid())
-        color = QColorDialog::getColor(row.color, this, tr("Object color"));
-    if (color.isValid() && color != row.color)
+        color = QColorDialog::getColor(row.color(), this, tr("Object color"));
+    if (color.isValid() && color != row.color())
         emit editRequested({{"op", "style"}, {"name", target}, {"color", color.name()}});
+}
+
+void Inspector::editStyle() {
+    const auto row = byId.constFind(selectedId());
+    if (row == byId.cend() || row->locked || draft || source->isReadOnly())
+        return;
+    auto *dialog = new StyleEditor(row->item->text(0), row->kind, row->appearance, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &StyleEditor::editRequested, this, &Inspector::editRequested);
+    dialog->open();
 }

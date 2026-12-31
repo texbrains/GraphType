@@ -10,8 +10,9 @@
 class Canvas;
 class Inspector;
 class QLabel;
+class QMenu;
 class QPlainTextEdit;
-class QPushButton;
+class QAbstractButton;
 
 class Studio final : public QWidget {
     Q_OBJECT
@@ -23,7 +24,7 @@ public:
     bool idle() const;
     void openFile(const QString &filename, Completion done = {});
     void saveFile(const QString &filename, Completion done = {});
-    void exportFile(const QString &filename, Completion done = {});
+    void exportFile(const QString &filename, const QString &format, Completion done = {});
 
 signals:
     void previewApplied(double x, double y);
@@ -46,13 +47,17 @@ private:
     void updateControls();
     void createCommands();
     void updateCommands();
-    static void bindButton(QPushButton *button, QAction *command);
+    static void bindButton(QAbstractButton *button, QAction *command);
+    enum class DependencyAction { Inspect, Delete };
+    void checkDependencies(DependencyAction action);
+    void showDependents(const QString &name, const QStringList &dependents);
+    void confirmDeletion(const QString &name, const QStringList &dependents, const QStringList &locked, Completion finish);
     void showContextMenu(qint64 id, QPoint globalPosition);
     void showShortcuts();
     void showPalette();
     void showExamples();
     void openExample(const QString &id);
-    void addFormula(qint64 id);
+    void addAnnotation(qint64 id, bool formula);
     void showNotice(const QString &message, bool problem = false);
     void updateDocument(const QJsonObject &reply, bool newDocument);
     QWidget *createHeader();
@@ -67,7 +72,8 @@ private:
     void save(bool copy);
     QString savePath(bool copy);
     void storeDrawing(const QString &filename, Completion done);
-    void exportSvg();
+    void exportDrawing();
+    void printDrawing();
 
     Session session;
     std::deque<Job> jobs;
@@ -89,11 +95,13 @@ private:
     QLabel *notice;
     QLabel *summary;
     struct Commands {
-        QAction *newFile, *open, *save, *saveAs, *exportSvg;
+        QAction *newFile, *open, *save, *saveAs, *exportDrawing, *print;
         QAction *undo, *redo, *sidebar, *fit, *shortcuts;
         QAction *palette, *examples, *zoomIn, *zoomOut, *resetView, *resetLabel;
-        QAction *rename, *color, *locate, *apply, *restore;
+        QAction *rename, *color, *style, *locate, *apply, *restore;
+        QAction *visibility, *pointLabel, *lock, *dependents, *deleteObject;
         QAction *select, *cancel;
         QList<QAction *> tools;
+        QMenu *constructions, *marks;
     } commands;
 };

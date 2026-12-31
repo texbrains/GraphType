@@ -1,5 +1,5 @@
 #include "studio.h"
-#include "canvas.h"
+#include "canvas/canvas.h"
 #include "inspector.h"
 
 #include <QFileInfo>
@@ -86,7 +86,7 @@ void Studio::edit(const QJsonObject &command, Completion done) {
         const bool preview = command["preview"].toBool();
         const bool ok = reply["ok"].toBool();
         if (!ok || !canvas->display(reply)) {
-            const auto error = ok ? tr("Could not display the generated SVG.") : reply["error"].toString();
+            const auto error = ok ? tr("Could not display the drawing.") : reply["error"].toString();
             // A rejected release must restore the accepted scene. A missing
             // base also invalidates the document patch, so recover both together.
             if ((ok && !reply["reset"].toBool()) || (!ok && !preview && command.contains("preview"))) {
@@ -142,10 +142,19 @@ void Studio::updateDocument(const QJsonObject &reply, bool newDocument) {
             for (const auto row : reply["objects"].toArray()) {
                 const auto item = row.toObject();
                 QJsonObject object{{"id", item["id"]}, {"color", item["color"]}};
-                if (item.contains("offset"))
-                    object["offset"] = item["offset"];
+                for (const auto *key : {"offset", "hidden", "labelHidden", "locked",
+                                        "width", "dash", "fill", "opacity", "arrow", "fontSize"}) {
+                    if (item.contains(key))
+                        object[key] = item[key];
+                }
                 items.insert(item["name"].toString(), object);
             }
+            document["objects"] = items;
+        } else if (reply.contains("itemUpdates")) {
+            auto items = document["objects"].toObject();
+            const auto updates = reply["itemUpdates"].toObject();
+            for (auto it = updates.begin(); it != updates.end(); ++it)
+                items.insert(it.key(), it.value());
             document["objects"] = items;
         }
     }
@@ -208,23 +217,26 @@ void Studio::updateControls() {
         showNotice(canvas->instruction());
 }
 
-void Studio::addFormula(qint64 id) {
+void Studio::addAnnotation(qint64 id, bool formula) {
     const QString anchor = panel->nameOf(id);
     if (anchor.isEmpty() || !idle() || pending())
         return;
     auto *dialog = new QInputDialog(this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setObjectName("formulaInput");
-    dialog->setWindowTitle(tr("Formula on %1").arg(anchor));
-    dialog->setLabelText(tr("LaTeX, for example \\vec{F}"));
+    dialog->setObjectName(formula ? "formulaInput" : "textInput");
+    dialog->setWindowTitle((formula ? tr("Formula on %1") : tr("Text on %1")).arg(anchor));
+    dialog->setOption(QInputDialog::UsePlainTextEditForTextInput, !formula);
+    dialog->setLabelText(formula ? tr("LaTeX, for example \\vec{F}")
+                                 : tr("Start a new line with Enter. Put math between $ signs."));
     dialog->setOkButtonText(tr("Insert"));
     dialog->setCancelButtonText(tr("Cancel"));
-    dialog->resize(360, dialog->sizeHint().height());
-    connect(dialog, &QInputDialog::textValueSelected, this, [this, anchor](const QString &input) {
+    dialog->resize(formula ? 360 : 440, dialog->sizeHint().height());
+    connect(dialog, &QInputDialog::textValueSelected, this, [this, anchor, formula](const QString &input) {
         if (input.trimmed().isEmpty())
             return;
         const auto quoted = QJsonDocument(QJsonArray{input}).toJson(QJsonDocument::Compact);
-        addObject("note", "formula(" + anchor + ", " + QString::fromUtf8(quoted.sliced(1, quoted.size() - 2)) + ")");
+        const auto argument = QString::fromUtf8(quoted.sliced(1, quoted.size() - 2));
+        addObject("note", (formula ? "formula(" : "text(") + anchor + ", " + argument + ")");
     });
     dialog->open();
 }

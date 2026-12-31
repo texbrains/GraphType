@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="ui/icons/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="ui/icons/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -43,7 +43,7 @@ Select a circle and press <kbd>F4</kbd> to find its declaration. Click a declara
 <td width="50%" valign="top">
 <a href="docs/assets/circles.svg"><img src="docs/assets/formats.svg" width="100%" alt="Save and export"></a><br>
 <b>Save and export</b><br>
-Save the editable drawing as JSON. Export an SVG for your paper with vector lines and labels.
+Save the editable drawing as JSON. Print it or export PDF, EMF or TikZ. For <a href="docs/development.md#publication-from-a-desktop-session">SVG</a>, choose text outlines, editable text or embedded font subsets.
 </td>
 <td width="50%" valign="top">
 <a href="docs/development.md#mcp"><img src="docs/assets/preview.svg" width="100%" alt="MCP server"></a><br>
@@ -57,7 +57,7 @@ Inspect a drawing and preview edits before applying them. The MCP server runs in
 
 GraphType is a scientific drawing editor in early development. The desktop app supports English and Simplified Chinese. To switch, click the globe icon, choose a language and restart the editor.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
 ```sh
 git clone https://github.com/texbrains/GraphType.git
@@ -74,6 +74,8 @@ Open **File → Examples** to start from an editable drawing. Use **Ctrl+Shift+P
 ## Examples
 
 [Triangle with incircle and circumcircle](examples/triangle.txt) · [Two circles on a diameter](examples/circles.txt)
+
+[Orthocenter of a triangle](examples/orthocenter.txt) · [Tangents from an external point](examples/tangents.txt)
 
 [Triangle midline](examples/midline.txt) · [Similar triangles](examples/similar.txt) · [Inscribed angle](examples/inscribed.txt) · [Forces on an incline](examples/incline.txt)
 
@@ -103,6 +105,6 @@ Read the revision with `scene.inspect`. Use [`scene.apply`](docs/development.md#
 
 ## How it works
 
-The Qt canvas and source editor share one Rust drawing model. GraphType uses the [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) typesetting library for point labels. The TexType app is optional.
+The Qt canvas and source editor share one Rust drawing model. GraphType uses the [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) typesetting library for point labels, formulas and text blocks. The TexType app is optional.
 
 [Development guide](docs/development.md) · <a href="docs/README.md">Design notes (Chinese)</a> · [License](LICENSE)

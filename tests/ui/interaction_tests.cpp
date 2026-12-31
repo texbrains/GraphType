@@ -3,14 +3,20 @@
 #include <QContextMenuEvent>
 #include <QDialog>
 #include <QFile>
+#include <QFileDialog>
 #include <QInputDialog>
 #include <QJsonDocument>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
+#include <QPrinter>
+#include <QPushButton>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QWheelEvent>
@@ -150,6 +156,41 @@ void checkWorkspace(Studio &studio) {
     check(editor->toPlainText().contains("formula(weight,") && !studio.isWindowModified()
               && !studio.findChild<QAction *>("undo")->isEnabled(), "Example did not start a fresh drawing");
     action("examples")->trigger();
+    choose("exampleLibrary", "axes");
+    check(editor->toPlainText().contains("axis(O, X") && editor->toPlainText().contains("legend(Y,")
+              && canvas->isEnabled(), "The scientific chart did not open");
+    check(action("print")->shortcut().matches(QKeySequence::Print) == QKeySequence::ExactMatch,
+          "Missing platform print shortcut");
+    QTemporaryDir output;
+    QPrinter printer(QPrinter::HighResolution);
+    printer.setOutputFormat(QPrinter::PdfFormat);
+    printer.setOutputFileName(output.filePath("print.pdf"));
+    printer.setPageOrientation(QPageLayout::Landscape);
+    check(canvas->printPage(printer), "Could not render the chart to the print device");
+    QFile printed(printer.outputFileName());
+    check(printed.open(QIODevice::ReadOnly) && printed.read(5) == "%PDF-" && printed.size() > 2000,
+          "The chart did not produce a printable page");
+
+    editor->appendPlainText(R"(third = segment(A, D)
+allSeries = legend(Y, constant, "I", rising, "II", third, "III"))");
+    ctrlEnter(editor);
+    waitIdle(studio);
+    auto *objects = studio.findChild<QTreeWidget *>();
+    const auto legends = objects->findItems("allSeries", Qt::MatchExactly);
+    check(legends.size() == 1, "Could not add a three-series legend");
+    objects->setCurrentItem(legends.first());
+    auto *series = studio.findChild<QMenu *>("legendSeries");
+    check(series && series->parentWidget()->isVisible(), "Missing legend series selector");
+    series->popup(studio.mapToGlobal(QPoint(100, 100)));
+    check(series->actions().size() == 3 && series->actions().last()->text() == "third",
+          "The legend must expose every series in declaration order");
+    series->setActiveAction(series->actions().last());
+    QTest::keyClick(series, Qt::Key_Return);
+    check(objects->currentItem() && objects->currentItem()->text(0) == "third",
+          "The series selector did not navigate to the referenced object");
+    action("undo")->trigger();
+    waitIdle(studio);
+    action("examples")->trigger();
     choose("exampleLibrary", "midline");
     const auto original = editor->toPlainText();
     check(original.contains("midline = segment(D, E)"), "Midline example not loaded");
@@ -253,4 +294,67 @@ void checkWorkspace(Studio &studio) {
     QTest::keyClick(search, Qt::Key_Return);
     waitIdle(studio);
     check(canvas->isEnabled() && editor->toPlainText() == applied, "Palette did not revert the rejected draft");
+
+    action("text")->trigger();
+    tap(location(*canvas, handles["A"]));
+    input = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+    check(input && input->testOption(QInputDialog::UsePlainTextEditForTextInput),
+          "Text tool did not offer multiline input");
+    input->setTextValue("Time $t$ / ms\nSeries A");
+    input->accept();
+    waitIdle(studio);
+    check(editor->toPlainText().contains("text(A, \"Time $t$ / ms\\nSeries A\")") && canvas->isEnabled(),
+          "Multiline text did not round-trip through the drawing source");
+
+    auto exportAs = [&](int filter, const QString &name) {
+        const auto target = folder.filePath(name);
+        QTimer::singleShot(0, &studio, [&] {
+            auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            check(dialog && dialog->nameFilters().size() == 6, "Missing publication modes");
+            dialog->selectNameFilter(dialog->nameFilters().at(filter));
+            dialog->selectFile(target);
+            static_cast<QDialog *>(dialog)->accept();
+        });
+        action("export")->trigger();
+        waitIdle(studio);
+        QFile result(target);
+        check(result.open(QIODevice::ReadOnly), "Export dialog did not write the requested file");
+        return result.readAll();
+    };
+    const auto fixed = exportAs(0, "outlined.svg");
+    check(fixed.contains("<path ") && !fixed.contains("<text"), "Missing outlines in the fixed SVG");
+    check(exportAs(1, "editable.svg").contains("<text"), "Editable SVG lost the note text");
+    check(exportAs(3, "figure.tex").contains("\\begin{tikzpicture}"), "Missing TikZ picture");
+    const auto pdf = exportAs(4, "figure.pdf");
+    check(pdf.startsWith("%PDF-") && pdf.contains("/MediaBox [0 0 675 480]"), "Wrong PDF page");
+    const auto emf = exportAs(5, "figure.emf");
+    check(emf.mid(40, 4) == " EMF" && emf.size() > 88, "Missing EMF records");
+
+    const auto existing = folder.filePath("outlined.svg");
+    std::optional<bool> wrongSuffix;
+    studio.exportFile(existing, "tikz", [&](bool ok) { wrongSuffix = ok; });
+    waitIdle(studio);
+    QFile previous(existing);
+    check(wrongSuffix == false && previous.open(QIODevice::ReadOnly) && previous.readAll() == fixed,
+          "Exporting TikZ to an SVG file must preserve its contents");
+    previous.close();
+
+    QTimer::singleShot(0, &studio, [] {
+        auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        const bool chinese = QLocale().language() == QLocale::Chinese;
+        check(prompt && prompt->windowTitle() == (chinese ? "嵌入字体" : "Embed fonts"),
+              "Missing font embedding confirmation in the selected language");
+        check(prompt->buttonRole(prompt->defaultButton()) == QMessageBox::RejectRole,
+              "Embedding requires an explicit choice");
+        prompt->defaultButton()->click();
+    });
+    std::optional<bool> embedded;
+    studio.exportFile(existing, "svg-embedded", [&](bool ok) { embedded = ok; });
+    waitIdle(studio);
+    QFile afterCancel(existing);
+    check(embedded == false && afterCancel.open(QIODevice::ReadOnly) && afterCancel.readAll() == fixed,
+          "Canceling font embedding must leave the output file unchanged");
+    action("undo")->trigger();
+    waitIdle(studio);
+    check(editor->toPlainText() == applied, "One undo did not remove the inserted text");
 }

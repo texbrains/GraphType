@@ -67,10 +67,19 @@ private:
     }
 
     void read() {
-        if (!process.canReadLine())
+        // An export can contain entire fonts. Scan each chunk once, and treat progress
+        // on the pipe as a response even when the final newline has not arrived.
+        const auto chunk = process.readAllStandardOutput();
+        const auto end = chunk.indexOf('\n');
+        if (command.isEmpty() || (end >= 0 && end != chunk.size() - 1))
+            return fail(Session::tr("The drawing engine returned an invalid response."));
+        incoming.append(chunk);
+        if (end < 0) {
+            timeout.start();
             return;
-        const auto response = QJsonDocument::fromJson(process.readLine()).object();
-        if (command.isEmpty() || !response["ok"].isBool() || process.bytesAvailable())
+        }
+        const auto response = QJsonDocument::fromJson(incoming).object();
+        if (!response["ok"].isBool())
             return fail(Session::tr("The drawing engine returned an invalid response."));
         complete(response);
     }
@@ -102,6 +111,7 @@ private:
     void complete(QJsonObject response) {
         timeout.stop();
         command.clear();
+        incoming.clear();
         // The QThread object lives on the UI thread and drops queued replies on destruction.
         QMetaObject::invokeMethod(&ui.thread, [session = &ui, response = std::move(response)] {
             std::exchange(session->pending, {})(response);
@@ -112,6 +122,7 @@ private:
     QProcess process{this};
     QTimer timeout{this};
     QByteArray command;
+    QByteArray incoming;
     QJsonObject failure;
 };
 

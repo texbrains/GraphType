@@ -93,9 +93,55 @@ message!(
     "“{name}”不是点"
 );
 message!(
+    not_segment(name),
+    "Cannot mark “{name}”. Choose a segment or arrow.",
+    "无法在“{name}”上标记，请选择线段或箭头"
+);
+message!(
+    not_linear(name),
+    "“{name}” must be a line, segment or arrow.",
+    "“{name}”应为直线、线段或箭头"
+);
+message!(
+    not_circle(name),
+    "“{name}” must be a circle.",
+    "“{name}”应为圆"
+);
+message!(
+    not_curve(name),
+    "Cannot intersect “{name}”. Choose a line, segment, arrow or circle.",
+    "无法对“{name}”求交，请选择直线、线段、箭头或圆"
+);
+message!(mark_count, "Use 1, 2 or 3 marks.", "标记数量应为 1、2 或 3");
+message!(
+    branch_number,
+    "Choose solution 1 or 2.",
+    "解的序号应为 1 或 2"
+);
+message!(
     invalid_anchor(name),
-    "Cannot attach a formula to “{name}”. Choose a point, segment or arrow.",
-    "无法将公式标注附在“{name}”上，请选择点、线段或箭头"
+    "Cannot attach a label to “{name}”. Choose a point, segment or arrow.",
+    "无法将标注附在“{name}”上，请选择点、线段或箭头"
+);
+message!(
+    text_string,
+    "Use a nonempty JSON string of up to 4096 bytes. Only line breaks are allowed as control characters.",
+    "请输入非空 JSON 字符串，解码后最多 4096 字节，控制字符只允许换行符"
+);
+message!(
+    text_options,
+    "After the text, specify width (auto or 1–10000), alignment (left, center, right), rotation in degrees, size (1–512) and line spacing (0.5–10) in order. Trailing options may be omitted.",
+    "正文后依次填写宽度（auto 或 1 到 10000）、对齐（left、center、right）、旋转角度（度）、字号（1 到 512）和行距倍数（0.5 到 10），末尾选项可省略"
+);
+message!(
+    inline_math,
+    "Close each inline formula with $. For a literal dollar sign, type \\\\$ in the JSON string.",
+    "请用 $ 闭合行内公式。要显示美元符号，请在 JSON 字符串中输入 \\\\$"
+);
+message!(
+    text_overflow(width),
+    "An unbreakable part of the label exceeds {width} page units. Increase the width or reduce the text size.",
+    "标注中不可拆分的片段超出 {width} 的纸面宽度，请增大宽度或缩小字号"
 );
 message!(
     formula_string,
@@ -118,6 +164,46 @@ message!(
     "公式的花括号最多可嵌套 32 层"
 );
 message!(
+    invalid_ink(value),
+    "Choose an opaque SVG color instead of “{value}”.",
+    "请将“{value}”替换为不透明的 SVG 颜色。"
+);
+message!(
+    tikz_formula(token),
+    "Cannot export {token} as editable TikZ math. Use outlined SVG or simplify the formula.",
+    "无法将 {token} 导出为可编辑的 TikZ 公式。请改用轮廓 SVG 或简化公式。"
+);
+message!(
+    tikz_dimensions,
+    "TikZ coordinates exceed TeX limits. Refit the drawing or use SVG.",
+    "TikZ 坐标超出 TeX 限制。请重新适配图稿或改用 SVG。"
+);
+message!(
+    font_unavailable,
+    "The selected font is unavailable.",
+    "所选字体不可用。"
+);
+message!(
+    embedding_denied(family),
+    "Cannot subset “{family}”. Use outlined SVG or a standalone font that permits embedding and subsetting.",
+    "无法嵌入“{family}”的子集。请改用轮廓 SVG，或使用允许嵌入和子集化的独立字体文件。"
+);
+message!(
+    subset_failed(family, reason),
+    "Could not build the font subset for “{family}”. {reason}",
+    "生成“{family}”的字体子集失败。{reason}"
+);
+message!(
+    unknown_format,
+    "Choose svg, svg-text, svg-embedded, tikz, pdf or emf.",
+    "请选择 svg、svg-text、svg-embedded、tikz、pdf 或 emf。"
+);
+message!(
+    label_error(name, reason),
+    "Label “{name}”. {reason}",
+    "标注“{name}”。{reason}"
+);
+message!(
     formula_layout(reason),
     "Could not typeset the formula. {reason}",
     "公式排版失败。{reason}"
@@ -129,8 +215,18 @@ message!(
 );
 message!(
     no_label(name),
-    "Cannot position a label on “{name}”. Choose a point name or a formula.",
-    "无法调整“{name}”的标注位置，请选择点名或公式"
+    "Cannot position a label on “{name}”. Choose a point name, formula, text block or legend.",
+    "无法调整“{name}”的标注位置，请选择点名、公式、文本块或图例"
+);
+message!(
+    axis_range,
+    "Choose two distinct axis values with a finite difference.",
+    "请选择两个不同的轴端数值，且差值须为有限数。"
+);
+message!(
+    legend_pairs,
+    "After the anchor point, give each object a quoted legend entry.",
+    "请在锚点后依次填写对象名和用双引号括起的图例文字。"
 );
 message!(
     offset_range,
@@ -153,6 +249,21 @@ message!(
     "图稿最多包含 512 条声明"
 );
 
+message!(
+    unsupported_style(kind),
+    "This style does not apply to {kind}.",
+    "该样式不适用于 {kind}。"
+);
+message!(
+    empty_style,
+    "Specify at least one style property.",
+    "请至少指定一项样式属性。"
+);
+message!(
+    style_range,
+    "Use a width of 0.25–24, opacity of 0–1 and font size of 1–512.",
+    "线宽范围为 0.25–24，不透明度为 0–1，字号为 1–512。"
+);
 message!(invalid_color, "Use #RRGGBB for colors.", "颜色应为 #RRGGBB");
 message!(
     inconsistent_objects,
@@ -165,6 +276,16 @@ message!(
     "找不到对象“{name}”"
 );
 message!(
+    locked(name),
+    "Unlock “{name}” before editing or deleting it.",
+    "请先解锁“{name}”，再修改或删除它"
+);
+message!(
+    in_use(name, dependents),
+    "Cannot delete “{name}” alone. Delete its dependents ({dependents}) first or together with it.",
+    "无法单独删除“{name}”。请先删除依赖它的 {dependents}，或一起删除"
+);
+message!(
     invalid_id(name),
     "Object “{name}” has an invalid or duplicate ID.",
     "对象 {name} 的标识无效或重复"
@@ -174,6 +295,22 @@ message!(no_undo, "Nothing to undo.", "没有可撤销的修改");
 message!(no_redo, "Nothing to redo.", "没有可重做的修改");
 message!(warning(name, text), "{name}: {text}", "{name}：{text}");
 message!(coincident, "The two points coincide.", "两点重合");
+message!(
+    no_intersection,
+    "The requested intersection is undefined.",
+    "指定的交点不存在或无法确定"
+);
+message!(
+    no_tangent,
+    "The requested tangent is undefined. Choose a point on or outside the circle.",
+    "指定的切线不存在。请选圆上或圆外的点"
+);
+message!(not_right, "The angle is not a right angle.", "此角不是直角");
+message!(
+    unstable_geometry,
+    "The construction exceeds numerical precision.",
+    "此构造超出可计算的精度范围"
+);
 message!(
     degenerate,
     "The vertices coincide or lie on or near a straight line.",
@@ -212,20 +349,41 @@ message!(
     "读取当前图稿的源码、修订号、对象和诊断。"
 );
 message!(
+    dependencies,
+    "List all direct and indirect dependents of an object in source order and identify locked dependents before deleting.",
+    "按声明顺序列出直接或间接依赖指定对象的所有对象，并指出其中已锁定的对象，供删除前检查。"
+);
+message!(
     apply,
     "Edit the current revision in one batch. Set preview to true to try edits without committing. \
      Use apply to replace the source, append to add declarations and fit to frame the drawing. \
      Write one declaration per line, e.g. A=(0,0), B=(4,0), M=midpoint(A,B), s=segment(A,B), c=circle(M,A). \
+     Use line(A,B), foot(P,s), parallel(P,s), perpendicular(P,s) or bisector(A,B,C). \
+     Use intersect(s,c) or tangent(P,c) with an optional last argument 1 or 2 for the solution. \
+     Mark angles with angle(A,B,C) or rightangle(A,B,C) at B, segments or arrows with ticks(s) or parallelmark(s) and an optional count 1–3. \
      The triangle, incircle and circumcircle constructions take three point names. Use #RRGGBB for colors. \
      Use force=arrow(A,B) and f=formula(force,\"\\\\vec{F}\") for an annotated arrow. \
      Formulas take a point, segment or arrow and a JSON string of LaTeX. \
-     The label edit sets a point name or formula offset to [dx,dy] in page units (right, down) or null for automatic placement.",
+     For mixed text use title=text(A,\"Time $t$ / ms\\nSeries 1\",240,center,-90,24,1.2). Width (auto or numeric), alignment (left/center/right), clockwise degrees, size and line spacing are optional trailing arguments. \
+     Use style with one or more properties, or resetstyle to restore defaults. Width and dash apply to strokes, fill to circles and triangles, arrow to arrows, fontSize to point names and annotations. Opacity ranges from 0 to 1. \
+     Use axis(A,B,0,10,\"Time $t$ / s\") for automatic ticks and legend(P,s,\"Sample\",f,\"Fit\") for named swatches at a point. \
+     The label edit sets a point name, formula, text or legend offset to [dx,dy] in page units (right, down) or null for automatic placement. \
+     Set visible with visibility for an object or pointlabel for a point name. Use lock with locked=true to prevent direct edits. \
+     Check scene.dependencies before delete. Set cascade=true only to delete all dependents together.",
     "按当前修订号整批改图。preview 为 true 时只试算。apply 替换全文，append 追加声明，fit 适配画布。\
      每行一个声明，如 A=(0,0)、B=(4,0)、M=midpoint(A,B)、s=segment(A,B)、c=circle(M,A)。\
+     可用 line(A,B)、foot(P,s)、parallel(P,s)、perpendicular(P,s)、bisector(A,B,C) 构造直线、垂足、平行线、垂线、角平分线。\
+     intersect(s,c) 求交点，tangent(P,c) 作切线，可在末尾加 1 或 2 选解。\
+     angle(A,B,C)、rightangle(A,B,C) 以 B 为顶点标记角。ticks(s)、parallelmark(s) 标记线段或箭头，可在末尾指定数量 1 至 3。\
      triangle、incircle、circumcircle 接受三个点名。颜色用 #RRGGBB。\
      例如 force=arrow(A,B)、f=formula(force,\"\\\\vec{F}\") 可创建带标注的箭头。\
      公式接受点、线段或箭头以及用 JSON 字符串书写的 LaTeX。\
-     用 label 设置点名或公式的 offset 为纸面偏移 [dx,dy]（向右、向下），设为 null 恢复自动布局。"
+     混排用 title=text(A,\"时间 $t$ / ms\\n系列 1\",240,center,-90,24,1.2)。宽度（auto 或数字）、对齐（left/center/right）、顺时针角度、字号和行距可从末尾开始省略。\
+     用 style 调整一项或多项样式，用 resetstyle 恢复默认值。线条支持 width 和 dash，圆和三角形支持 fill，箭头支持 arrow，点名与标注支持 fontSize。opacity 取值 0 到 1。\
+     用 axis(A,B,0,10,\"时间 $t$ / s\") 自动排刻度，用 legend(P,s,\"实测\",f,\"拟合\") 在点旁排列图例。\
+     用 label 设置点名、公式、文本块或图例的 offset 为纸面偏移 [dx,dy]（向右、向下），设为 null 恢复自动布局。\
+     用 visibility 或 pointlabel 的 visible 控制对象或点名显隐，用 lock 的 locked 锁定或解锁对象。\
+     删除前用 scene.dependencies 检查依赖关系，仅在确认一起删除所有依赖对象时才将 delete 的 cascade 设为 true。"
 );
 message!(
     preview,
@@ -238,6 +396,11 @@ message!(
     "需要非负整数 revision、布尔值 preview 和非空数组 edits"
 );
 message!(
+    dependency_args,
+    "Provide only “name” as a nonempty string.",
+    "scene.dependencies 只接受一个非空字符串参数 name"
+);
+message!(
     no_args(name),
     "{name} takes no arguments.",
     "{name} 不接受参数"
@@ -247,3 +410,13 @@ message!(invalid_request, "Invalid Request", "无效的请求");
 message!(invalid_params, "Invalid params", "无效的参数");
 message!(unknown_method, "Method not found", "找不到方法");
 message!(parse_error, "Parse error", "解析错误");
+message!(
+    emf_transparency,
+    "EMF requires opaque objects. Set opacity to 100% or export PDF or SVG.",
+    "EMF 需要不透明的对象。请将不透明度设为 100%，或改用 PDF 或 SVG。"
+);
+message!(
+    vector_dimensions,
+    "Coordinates exceed the vector export range. Refit the drawing or use SVG.",
+    "坐标超出矢量导出范围。请重新适配图稿或改用 SVG。"
+);

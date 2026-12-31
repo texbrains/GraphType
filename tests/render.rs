@@ -15,6 +15,24 @@ fn scene(source: &str) -> Editor {
 }
 
 #[test]
+fn boxed_native_text_reuses_outlines_by_weight_and_keeps_local_color() {
+    let e = scene(
+        r#"A=(0,0)
+L=formula(A,"\\mbox{中\\textcolor{red}{\\textbf{中}}中}")"#,
+    );
+    let svg = render(e.current()).unwrap().svg;
+    let uses: Vec<_> = svg
+        .split("<use xlink:href=\"")
+        .skip(1)
+        .map(|s| s.split_once('"').unwrap())
+        .collect();
+    let [(regular, _), (bold, style), (again, _)] = uses.last_chunk::<3>().unwrap();
+    assert_eq!(regular, again);
+    assert_ne!(regular, bold);
+    assert!(style.starts_with(" fill=\"#ff0000\""));
+}
+
+#[test]
 fn placement_drag_and_reopen_keep_the_page_until_fit() {
     let mut editor = Editor::default();
     let page = editor.current().frame();
@@ -145,10 +163,11 @@ fn incremental_picture_matches_a_full_render_after_structural_edits() {
             name: "M".into(),
             to: "Center".into(),
         },
-        Edit::Style {
+        Edit::Style(graphtype::StyleEdit {
             name: "Center".into(),
-            color: "#ba3456".into(),
-        },
+            color: Some("#ba3456".into()),
+            ..Default::default()
+        }),
         Edit::Apply {
             source: "B=(1,2)\nA=(0,0)".into(),
         },
@@ -226,4 +245,88 @@ fn manual_labels_reserve_space_follow_anchors_and_survive_reopen() {
         },
     );
     assert_ne!(changed.svg(), auto.svg());
+}
+
+#[test]
+fn hidden_arrow_endpoints_leave_clean_tips_and_independent_formula_labels() {
+    let mut editor = scene(include_str!("../examples/incline.txt"));
+    let original = DisplayList::build(editor.current(), None).unwrap();
+    let mut list = DisplayList::build(editor.current(), Some(&original)).unwrap();
+    let hide = |name: &str| Edit::Visibility {
+        name: name.into(),
+        visible: false,
+    };
+    for (name, arrow) in [("P", "weight"), ("Q", "normal"), ("R", "friction")] {
+        list = update(&mut editor, &list, hide(name));
+        let items = &editor.current().document().objects;
+        assert_eq!(list.frame, original.frame);
+        assert!(!list.nodes.values().any(|node| node.id == items[name].id));
+        let handle = &list.hidden_points.last().unwrap().point;
+        assert_eq!(handle.name, name);
+        let tip = |drawing: &DisplayList| {
+            let node = drawing
+                .nodes
+                .values()
+                .find(|n| n.id == items[arrow].id)
+                .unwrap();
+            let body = serde_json::to_value(node.body()).unwrap();
+            (
+                body["arrow"][2].as_f64().unwrap(),
+                body["arrow"][3].as_f64().unwrap(),
+            )
+        };
+        assert_eq!(tip(&list), (handle.px, handle.py));
+        assert_ne!(tip(&original), tip(&list));
+    }
+    assert_eq!(list.svg().matches("<line ").count(), 3);
+    list = update(&mut editor, &list, hide("weight"));
+    assert_eq!(list.svg().matches("<line ").count(), 2);
+    for formula in ["w", "n", "f"] {
+        assert!(list
+            .nodes
+            .values()
+            .any(|node| node.label().is_some_and(|(name, _)| name == formula)));
+    }
+    for _ in 0..4 {
+        editor.undo().unwrap();
+    }
+    assert_eq!(render(editor.current()).unwrap().svg, original.svg());
+}
+
+#[test]
+fn hidden_locked_annotations_keep_their_dependencies_across_all_exports() {
+    use graphtype::Format;
+    let mut editor = scene("A=(0,0)\ncaption=text(A,\"Time $t$\")");
+    let hide = |name: &str| Edit::Visibility {
+        name: name.into(),
+        visible: false,
+    };
+    let initial = DisplayList::build(editor.current(), None).unwrap();
+    let caption = update(&mut editor, &initial, hide("A"));
+    assert_eq!(caption.nodes.len(), 1);
+    let locked = update(
+        &mut editor,
+        &caption,
+        Edit::Lock {
+            name: "caption".into(),
+            locked: true,
+        },
+    );
+    let hidden = update(&mut editor, &locked, hide("caption"));
+    let empty = DisplayList::build(&Scene::default(), None).unwrap();
+    for format in [Format::Svg, Format::Text, Format::Embedded, Format::Tikz] {
+        assert_eq!(
+            hidden.export(format).unwrap(),
+            empty.export(format).unwrap()
+        );
+    }
+    assert_eq!(editor.current().dependents("A").unwrap(), ["caption"]);
+    let delete = Edit::Delete {
+        name: "A".into(),
+        cascade: true,
+    };
+    let error = editor.edit(vec![delete], false, |_, _| Ok(())).unwrap_err();
+    assert!(error.contains("caption"), "{error}");
+    editor.undo().unwrap();
+    assert_eq!(render(editor.current()).unwrap().svg, caption.svg());
 }

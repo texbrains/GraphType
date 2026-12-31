@@ -1,14 +1,16 @@
 #include "studio.h"
-#include "canvas.h"
-#include "icons.h"
+#include "canvas/canvas.h"
+#include "icons/icons.h"
 #include "inspector.h"
 
 #include <QActionGroup>
+#include <QCheckBox>
 #include <QDialog>
 #include <QGridLayout>
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 
 namespace {
@@ -27,7 +29,7 @@ QString hint(const QAction *action, const QString &detail = {}) {
 }
 
 // Keep the button's own presentation (for example, the current line number).
-void Studio::bindButton(QPushButton *button, QAction *command) {
+void Studio::bindButton(QAbstractButton *button, QAction *command) {
     button->setObjectName(command->objectName());
     auto sync = [button, command] {
         button->setEnabled(command->isEnabled());
@@ -35,7 +37,7 @@ void Studio::bindButton(QPushButton *button, QAction *command) {
     };
     sync();
     connect(command, &QAction::changed, button, sync);
-    connect(button, &QPushButton::clicked, command, &QAction::trigger);
+    connect(button, &QAbstractButton::clicked, command, &QAction::trigger);
 }
 
 void Studio::createCommands() {
@@ -56,8 +58,9 @@ void Studio::createCommands() {
     c.open = add("open", tr("Open"), QKeySequence::Open, &Studio::open);
     c.save = add("save", tr("Save"), QKeySequence::Save, [this] { save(false); });
     c.saveAs = add("saveAs", tr("Save as"), QKeySequence("Ctrl+Shift+S"), [this] { save(true); });
-    c.exportSvg = add("export", tr("Export SVG"), QKeySequence("Ctrl+E"), &Studio::exportSvg);
-    c.exportSvg->setIcon(Icons::get(Icons::Export));
+    c.exportDrawing = add("export", tr("Export"), QKeySequence("Ctrl+E"), &Studio::exportDrawing);
+    c.exportDrawing->setIcon(Icons::get(Icons::Export));
+    c.print = add("print", tr("Print…"), QKeySequence::Print, &Studio::printDrawing);
     c.undo = add("undo", tr("Undo"), QKeySequence::Undo, [this] { submit({{"op", "undo"}}); });
     c.redo = add("redo", tr("Redo"), QKeySequence::Redo, [this] { submit({{"op", "redo"}}); });
     c.undo->setIcon(Icons::get(Icons::Undo));
@@ -85,8 +88,8 @@ void Studio::createCommands() {
     c.fit->setIcon(Icons::get(Icons::Fit));
 
     auto *tools = new QActionGroup(this);
-    auto tool = [&](const QString &id, const QString &label, Qt::Key key, Icons::Shape shape,
-                    Canvas::Tool mode, const QString &detail) {
+    auto tool = [&](const QString &id, const QString &label, QKeySequence key, Icons::Shape shape,
+                    Canvas::Tool mode, const QString &detail, QMenu *menu = nullptr) {
         auto *action = add(id, label, key, [this, mode] {
             canvas->setTool(mode);
             canvas->setFocus();
@@ -97,7 +100,10 @@ void Studio::createCommands() {
         action->setStatusTip(detail);
         action->setToolTip(hint(action, detail));
         tools->addAction(action);
-        c.tools.append(action);
+        if (menu)
+            menu->addAction(action);
+        else
+            c.tools.append(action);
         return action;
     };
     c.select = tool("select", tr("Select"), Qt::Key_V, Icons::Select, Canvas::Tool::Select,
@@ -114,6 +120,33 @@ void Studio::createCommands() {
          tr("Choose the tail and tip of the arrow."));
     tool("formula", tr("Formula"), Qt::Key_T, Icons::Formula, Canvas::Tool::Formula,
          tr("Attach a LaTeX formula to a point, segment or arrow."));
+    tool("text", tr("Text"), Qt::Key_N, Icons::Text, Canvas::Tool::Text,
+         tr("Add a multiline note with optional inline math."));
+    c.constructions = new QMenu(tr("Construct"), this);
+    tool("line", tr("Line"), {}, Icons::Line, Canvas::Tool::Line,
+         tr("Draw a straight line through two points."), c.constructions);
+    tool("intersect", tr("Intersection"), {}, Icons::Intersect, Canvas::Tool::Intersect,
+         tr("Choose two lines, segments, arrows or circles. Shift-click the second for the other intersection."),
+         c.constructions);
+    tool("foot", tr("Foot of perpendicular"), {}, Icons::Foot, Canvas::Tool::Foot,
+         tr("Project a point onto a line, segment or arrow."), c.constructions);
+    tool("parallel", tr("Parallel line"), {}, Icons::Parallel, Canvas::Tool::Parallel,
+         tr("Choose a point, then a line, segment or arrow to draw a parallel line."), c.constructions);
+    tool("perpendicular", tr("Perpendicular line"), {}, Icons::Perpendicular, Canvas::Tool::Perpendicular,
+         tr("Choose a point, then a line, segment or arrow to draw a perpendicular line."), c.constructions);
+    tool("bisector", tr("Angle bisector"), {}, Icons::Bisector, Canvas::Tool::Bisector,
+         tr("Choose three points to bisect the angle at the second point."), c.constructions);
+    tool("tangent", tr("Tangent"), {}, Icons::Tangent, Canvas::Tool::Tangent,
+         tr("Choose a point, then a circle. Shift-click the circle for the other tangent."), c.constructions);
+    c.marks = new QMenu(tr("Marks"), this);
+    tool("angle", tr("Angle arc"), {}, Icons::Angle, Canvas::Tool::Angle,
+         tr("Choose three points to mark the angle at the second point."), c.marks);
+    tool("rightangle", tr("Right angle"), {}, Icons::RightAngle, Canvas::Tool::RightAngle,
+         tr("Choose three points with a right angle at the second point."), c.marks);
+    tool("ticks", tr("Length ticks"), {}, Icons::Ticks, Canvas::Tool::Ticks,
+         tr("Add tick marks to a segment or arrow."), c.marks);
+    tool("parallelmark", tr("Parallel marks"), {}, Icons::ParallelMark, Canvas::Tool::ParallelMark,
+         tr("Add parallel marks to a segment or arrow."), c.marks);
     c.cancel = add("cancel", tr("Return to Select"), Qt::Key_Escape, [this] { commands.select->trigger(); });
 
     c.rename = add("rename", panel->editName->accessibleName(), Qt::Key_F2, [this] { panel->rename(); });
@@ -121,6 +154,25 @@ void Studio::createCommands() {
     c.rename->setStatusTip(panel->editName->toolTip());
     c.color = add("color", panel->custom->accessibleName(), {}, [this] { panel->changeColor({}); });
     c.color->setIcon(panel->custom->icon());
+    c.style = add("style", panel->editStyleButton->accessibleName(), {}, [this] { panel->editStyle(); });
+    c.style->setIcon(panel->editStyleButton->icon());
+    auto setFlag = [this](const QString &op, const QString &key, QCheckBox *check) {
+        return [this, op, key, check] {
+            submit({{"op", op}, {"name", panel->nameOf(panel->selectedId())},
+                    {key, !check->isChecked()}});
+        };
+    };
+    c.visibility = add("visibility", tr("Hide object"), {}, setFlag("visibility", "visible", panel->visibleCheck));
+    c.pointLabel = add("pointLabel", tr("Hide point name"), {}, setFlag("pointlabel", "visible", panel->pointLabelCheck));
+    c.lock = add("lock", tr("Lock object"), {}, setFlag("lock", "locked", panel->lockedCheck));
+    c.dependents = add("dependents", tr("Check dependencies"), {}, [this] {
+        checkDependencies(DependencyAction::Inspect);
+    });
+    c.deleteObject = add("deleteObject", tr("Delete object"), QKeySequence::Delete, [this] {
+        checkDependencies(DependencyAction::Delete);
+    }, canvas);
+    c.deleteObject->setAutoRepeat(false);
+    panel->objects->addAction(c.deleteObject);
     c.locate = add("locate", tr("Locate source"), Qt::Key_F4, [this] {
         panel->show();
         panel->locateSource();
@@ -131,9 +183,13 @@ void Studio::createCommands() {
     c.restore = add("restore", panel->restore->text(), {}, [this] {
         source->setPlainText(document["source"].toString());
     });
+    bindButton(panel->visibleCheck, c.visibility);
+    bindButton(panel->pointLabelCheck, c.pointLabel);
+    bindButton(panel->lockedCheck, c.lock);
     bindButton(panel->locate, c.locate);
     bindButton(panel->editName, c.rename);
     bindButton(panel->custom, c.color);
+    bindButton(panel->editStyleButton, c.style);
     bindButton(panel->apply, c.apply);
     bindButton(panel->restore, c.restore);
 
@@ -163,6 +219,11 @@ void Studio::updateCommands() {
     auto &c = commands;
     for (auto *action : c.tools)
         enable(action, drawing);
+    for (auto *menu : {c.constructions, c.marks}) {
+        enable(menu->menuAction(), drawing);
+        for (auto *action : menu->actions())
+            enable(action, drawing);
+    }
     c.cancel->setEnabled(drawing);
     enable(c.fit, drawing && document.contains("frame"), tr("The drawing is already fitted."));
     enable(c.undo, drawing && canUndo, tr("Nothing to undo."));
@@ -175,11 +236,34 @@ void Studio::updateCommands() {
     for (auto *action : {c.zoomIn, c.zoomOut, c.resetView})
         enable(action, drawing);
     const auto selected = document["objects"].toObject().value(panel->nameOf(panel->selectedId())).toObject();
-    enable(c.resetLabel, object && selected.contains("offset"), tr("Drag a label to set its position."));
+    const bool hidden = selected["hidden"].toBool();
+    const bool labelHidden = selected["labelHidden"].toBool();
+    const bool locked = selected["locked"].toBool();
+    const auto unlock = locked ? tr("Unlock the object to edit it.") : QString();
+    auto updateAction = [](QAction *action, const QString &label, Icons::Shape shape) {
+        if (action->text() != label || action->icon().isNull()) {
+            action->setText(label);
+            action->setIcon(Icons::get(shape));
+        }
+    };
+    updateAction(c.visibility, hidden ? tr("Show object") : tr("Hide object"),
+                 hidden ? Icons::Visible : Icons::Hidden);
+    c.pointLabel->setText(labelHidden ? tr("Show point name") : tr("Hide point name"));
+    updateAction(c.lock, locked ? tr("Unlock object") : tr("Lock object"),
+                 locked ? Icons::Unlock : Icons::Lock);
+    enable(c.visibility, object);
+    enable(c.pointLabel, object && panel->selectedIsPoint(), tr("Select a point first."));
+    enable(c.lock, object);
+    enable(c.dependents, object);
+    enable(c.deleteObject, object && !locked, unlock);
+    enable(c.resetLabel, object && !locked && selected.contains("offset"),
+           locked ? unlock : tr("Drag a label to set its position."));
     enable(c.sidebar, drawing);
-    enable(c.exportSvg, drawing);
-    enable(c.rename, object);
-    enable(c.color, object);
+    enable(c.exportDrawing, drawing);
+    enable(c.print, drawing);
+    enable(c.rename, object && !locked, unlock);
+    enable(c.color, object && !locked, unlock);
+    enable(c.style, object && !locked, unlock);
     enable(c.locate, object);
     for (auto *action : {c.apply, c.restore}) {
         action->setEnabled(ready && draft);
@@ -197,11 +281,20 @@ void Studio::showContextMenu(qint64 id, QPoint globalPosition) {
     menu->setAttribute(Qt::WA_DeleteOnClose);
     const auto &c = commands;
     if (id) {
-        menu->addActions({c.rename, c.color, c.locate});
-        if (canvas->canLabel(id))
+        menu->addActions({c.rename, c.color, c.style, c.locate});
+        if (canvas->canLabel(id) || c.resetLabel->isEnabled())
             menu->addAction(c.resetLabel);
+        menu->addSeparator();
+        menu->addAction(c.visibility);
+        if (panel->selectedIsPoint())
+            menu->addAction(c.pointLabel);
+        menu->addAction(c.lock);
+        menu->addSeparator();
+        menu->addActions({c.dependents, c.deleteObject});
     } else {
         menu->addActions(c.tools);
+        menu->addMenu(c.constructions);
+        menu->addMenu(c.marks);
         menu->addSeparator();
         menu->addActions({c.resetView, c.fit, c.sidebar, c.palette});
     }
@@ -233,12 +326,12 @@ void Studio::showShortcuts() {
         }
     };
     const auto &c = commands;
-    section(0, 0, tr("Document"), {c.newFile, c.open, c.save, c.saveAs, c.exportSvg, c.undo, c.redo});
+    section(0, 0, tr("Document"), {c.newFile, c.open, c.save, c.saveAs, c.exportDrawing, c.print, c.undo, c.redo});
     section(0, 2, tr("Canvas"), c.tools + QList<QAction *>{c.fit, c.cancel});
     const auto next = grid->rowCount();
-    section(next, 0, tr("Object and source"), {c.rename, c.locate, c.apply});
+    section(next, 0, tr("Object and source"), {c.rename, c.locate, c.deleteObject, c.apply});
     section(next, 2, tr("Workspace"), {c.sidebar, c.palette, c.examples, c.shortcuts});
-    section(next + 4, 0, tr("View"), {c.zoomIn, c.zoomOut, c.resetView});
+    section(next + 5, 0, tr("View"), {c.zoomIn, c.zoomOut, c.resetView});
     auto *note = new QLabel(tr("Use single-letter shortcuts on the canvas. Scroll to zoom. Drag with Space or the middle button to pan."));
     note->setWordWrap(true);
     note->setObjectName("key");

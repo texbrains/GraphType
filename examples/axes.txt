@@ -1,0 +1,14 @@
+# Constant velocity and constant acceleration over the same time interval
+O = (0, 0)
+X = (12, 0)
+Y = (0, 8)
+time = axis(O, X, 0, 12, "Time $t$ / s")
+speed = axis(O, Y, 0, 8, "Velocity $v$ / (m/s)")
+
+A = (2, 1)
+B = (10, 6)
+C = (2, 4)
+D = (10, 4)
+constant = segment(C, D)
+rising = arrow(A, B)
+key = legend(Y, constant, "Constant $v$", rising, "Constant $a>0$")

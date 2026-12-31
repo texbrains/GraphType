@@ -1,5 +1,4 @@
-// Runs against the real sibling engine. Usage: GraphTypeSmoke [screenshot.png|benchmark] [--language locale].
-#include "benchmark.h"
+// Runs against the real sibling engine. Usage: GraphTypeSmoke [screenshot.png] [--language locale].
 #include "test_helpers.h"
 #include "theme.h"
 #include "translations.h"
@@ -49,6 +48,21 @@ void checkCanvasUpdates() {
     check(canvas.display(noLabels) && canvas.grab().toImage() != original, "Point labels are invisible");
     check(canvas.display(initial), "Cannot restore full frame");
 
+    auto malformed = initial;
+    auto entries = malformed["upsert"].toArray();
+    for (auto entry : entries) {
+        auto label = entry.toObject();
+        if (label["layer"].toInt() == 3) {
+            const QJsonObject incomplete{{"d", QJsonArray{0, 0, 0, 3, 12, 16}}, {"fill", "#123456"}};
+            label["body"] = QJsonObject{{"paths", QJsonArray{incomplete}}};
+            entry = label;
+            break;
+        }
+    }
+    malformed["upsert"] = entries;
+    check(!canvas.display(malformed) && canvas.grab().toImage() == original,
+          "An incomplete cubic curve changed the last valid frame");
+
     QJsonObject move{{"op", "move"}, {"name", "C"}, {"x", 3}, {"y", 0.5}, {"preview", true}};
     const auto patch = request(engine, move);
     bool reusedLabel = false;
@@ -92,12 +106,25 @@ void checkCanvasUpdates() {
     check(!reduced["remove"].toArray().isEmpty() && canvas.display(reduced)
               && canvas.grab().toImage() != resized, "Removing a point left stale ink");
     checkSnapshot();
+
+    // A long note spans many pipe reads. Verify the last vector and the next response too.
+    const auto paragraph = QString("AV ").repeated(120);
+    const auto text = "A=(0,0)\nn=text(A,\"" + paragraph + "\",440,left,-15,14)";
+    const auto note = request(engine, {{"op", "apply"}, {"source", text}});
+    check(note["ok"].toBool() && canvas.display(note), "Cannot display the multiline text frame");
+    qsizetype glyphs = 0;
+    for (const auto item : note["upsert"].toArray()) {
+        const auto part = item.toObject();
+        if (part["label"].toObject()["name"] == "n")
+            glyphs = part["body"].toObject()["paths"].toArray().size();
+    }
+    check(glyphs == 240, "Incomplete text vectors from the drawing engine");
+    checkSnapshot();
 }
 
-bool fileAction(Studio &studio, void (Studio::*action)(const QString &, Studio::Completion),
-                const QString &path) {
+bool fileAction(Studio &studio, auto action, const QString &path, const auto &...options) {
     std::optional<bool> result;
-    (studio.*action)(path, [&](bool ok) { result = ok; });
+    (studio.*action)(path, options..., [&](bool ok) { result = ok; });
     waitIdle(studio);
     check(result.has_value(), "File operation did not complete");
     return *result;
@@ -168,7 +195,7 @@ void checkInspector(Studio &studio, const QJsonObject &scene, const QString &scr
           "Recoloring must preserve the declaration and selection");
     QTemporaryDir output;
     QFile svg(output.filePath("styled.svg"));
-    check(output.isValid() && fileAction(studio, &Studio::exportFile, svg.fileName()) && svg.open(QIODevice::ReadOnly),
+    check(output.isValid() && fileAction(studio, &Studio::exportFile, svg.fileName(), "svg") && svg.open(QIODevice::ReadOnly),
           "Cannot export the recolored circle");
     const auto color = swatches.at(3)->property("shade").value<QColor>();
     check(svg.readAll().contains("stroke=\"" + color.name().toLatin1() + "\""), "SVG lost the selected stroke");
@@ -219,13 +246,11 @@ int main(int argc, char **argv) {
         waitIdle(studio);
     };
     waitIdle(studio);
-    if (app.arguments().value(1) == "benchmark") {
-        benchmarkDrag(studio);
-        return 0;
-    }
     const bool chinese = QLocale().language() == QLocale::Chinese;
     auto *blank = studio.findChild<QAction *>("new");
     check(blank && blank->isEnabled() && blank->text() == (chinese ? "新建" : "New"), "Incorrect menu language");
+    auto *textTool = studio.findChild<QAction *>("text");
+    check(textTool && textTool->text() == (chinese ? "文字" : "Text"), "Incorrect text tool language");
     check(tabs && tabs->tabText(1) == (chinese ? "源码" : "Source"), "Incorrect source tab language");
     check(canvas->isEnabled() && editor->toPlainText().isEmpty(), "Expected a blank document");
     auto place = [&](QPointF page) {
@@ -369,11 +394,11 @@ int main(int argc, char **argv) {
     editor->appendPlainText("# 中线与圆");
     const auto saved = editor->toPlainText();
     check(fileAction(studio, &Studio::saveFile, file) && !studio.isWindowModified(), "Native save failed");
-    check(!fileAction(studio, &Studio::exportFile, file), "Export must protect the native document");
+    check(!fileAction(studio, &Studio::exportFile, file, "svg"), "Export must protect the native document");
     const auto expected = chinese ? "请选择其他文件，以免覆盖图稿。"
                                   : "Choose a different file to avoid overwriting the drawing.";
     check(notice && notice->text() == expected, "Incorrect error language");
-    check(fileAction(studio, &Studio::exportFile, svg), "SVG export failed");
+    check(fileAction(studio, &Studio::exportFile, svg, "svg"), "SVG export failed");
     auto read = [](const QString &path) {
         QFile input(path);
         check(input.open(QIODevice::ReadOnly), "Cannot open saved file");
@@ -384,7 +409,7 @@ int main(int argc, char **argv) {
     blank->trigger();
     waitIdle(studio);
     check(fileAction(studio, &Studio::openFile, file) && editor->toPlainText() == saved, "Reopening lost source");
-    check(fileAction(studio, &Studio::exportFile, svg) && read(svg) == exported, "Reopening changed the SVG");
+    check(fileAction(studio, &Studio::exportFile, svg, "svg") && read(svg) == exported, "Reopening changed the SVG");
     check(!fileAction(studio, &Studio::openFile, svg) && editor->toPlainText() == saved, "Invalid input replaced the drawing");
     editor->appendPlainText("X=invalid");
     check(!fileAction(studio, &Studio::saveFile, file) && editor->toPlainText().endsWith("X=invalid"), "Invalid draft was lost");
@@ -392,5 +417,9 @@ int main(int argc, char **argv) {
     check(fileAction(studio, &Studio::openFile, file) && editor->toPlainText() == saved, "Invalid draft overwrote the file");
     checkCanvasUpdates();
     checkWorkspace(studio);
+    checkObjectState();
+    checkDeletion();
+    checkConstructionTools();
+    checkStyles();
     qInfo("GraphType UI smoke passed");
 }

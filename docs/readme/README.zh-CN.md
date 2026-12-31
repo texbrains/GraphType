@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/icons/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/icons/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -43,7 +43,7 @@
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="保存与导出"></a><br>
 <b>保存与导出</b><br>
-保存为 JSON，保留构造关系和样式。导出 SVG 插入论文，线条和点名都保留为矢量。
+保存为 JSON，保留构造关系和样式。可直接打印，或导出 PDF、EMF 和 TikZ 源码。<a href="../05-publishing.md#字体与文字交付">导出 SVG</a> 时可选择文字转轮廓、保留可编辑文字或嵌入字体子集。
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP 服务"></a><br>
@@ -59,7 +59,7 @@
 
 GraphType 是 TeXBrains 旗下的科研绘图编辑器，目前处于开发初期。桌面端支持英文和简体中文。单击地球图标，选择语言后重启编辑器即可生效。
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
 本地可使用 Qt 6.12 LTS 的任一补丁版本。三平台 CI 固定使用 Qt 6.12.1。Windows 请在与 Qt 套件匹配的 MSVC 开发环境中构建，并把该套件的 `bin` 目录加入 PATH。如果 CMake 找不到 Qt，在以 `cmake -S` 开头的配置命令末尾加上 `-DCMAKE_PREFIX_PATH=<Qt 套件目录>`。
 
@@ -82,6 +82,8 @@ ctest --test-dir build -C Release --output-on-failure
 ## 示例
 
 [三角形的内切圆与外接圆](../../examples/triangle.txt) · [同一直径上的两个圆](../../examples/circles.txt)
+
+[三角形的垂心](../../examples/orthocenter.txt) · [过圆外一点作切线](../../examples/tangents.txt)
 
 [三角形中位线](../../examples/midline.txt) · [相似三角形](../../examples/similar.txt) · [圆周角](../../examples/inscribed.txt) · [斜面受力图](../../examples/incline.txt)
 
@@ -113,6 +115,6 @@ cargo run --locked -- --mcp
 
 ## 工作原理
 
-Qt 画布与源码编辑器共用一份 Rust 图稿模型。点名由 [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) 排版库绘制，无需安装 TexType 应用。
+Qt 画布与源码编辑器共用一份 Rust 图稿模型。点名、公式和文本块由 [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) 排版库绘制，无需安装 TexType 应用。
 
 [开发指南](../development.md) · [MCP 调用示例](../06-mcp.md) · <a href="../README.md">设计文档</a> · [许可证](../../LICENSE)

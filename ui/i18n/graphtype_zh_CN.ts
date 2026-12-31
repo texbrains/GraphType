@@ -36,8 +36,52 @@
         <translation>请选择箭头的终点。按 Esc 取消。</translation>
     </message>
     <message>
+        <source>Select a line, segment, arrow or circle.</source>
+        <translation>选择直线、线段、箭头或圆。</translation>
+    </message>
+    <message>
+        <source>Select another line, segment, arrow or circle. Shift-click for the second intersection.</source>
+        <translation>再选一个对象。按住 Shift 点击可取第二个交点。</translation>
+    </message>
+    <message>
+        <source>Select a point.</source>
+        <translation>选择一个点。</translation>
+    </message>
+    <message>
+        <source>Select a line, segment or arrow. Press Esc to cancel.</source>
+        <translation>选择直线、线段或箭头。按 Esc 取消。</translation>
+    </message>
+    <message>
+        <source>Select a point on or outside a circle.</source>
+        <translation>选择圆上或圆外的点。</translation>
+    </message>
+    <message>
+        <source>Select the circle. Shift-click for the second tangent.</source>
+        <translation>选择圆。按住 Shift 点击可作第二条切线。</translation>
+    </message>
+    <message>
+        <source>Select a point on the first arm of the angle.</source>
+        <translation>在角的一条边上选择一个点。</translation>
+    </message>
+    <message>
+        <source>Select the vertex of the angle.</source>
+        <translation>选择角的顶点。</translation>
+    </message>
+    <message>
+        <source>Select a point on the other arm. Press Esc to cancel.</source>
+        <translation>在另一条边上选择一个点。按 Esc 取消。</translation>
+    </message>
+    <message>
+        <source>Select a segment or arrow. Shift-click for two marks, %1-click for three.</source>
+        <translation>选择线段或箭头。按住 Shift 点击添加两个标记，按住 %1 点击添加三个标记。</translation>
+    </message>
+    <message>
         <source>Select a point, segment or arrow to attach a formula.</source>
         <translation>选择点、线段或箭头，为其添加公式。</translation>
+    </message>
+    <message>
+        <source>Select a point, segment or arrow to attach text.</source>
+        <translation>选择点、线段或箭头，为其添加文字。</translation>
     </message>
 </context>
 <context>
@@ -75,6 +119,18 @@
         <translation>同步更新所有引用，并保留对象样式。</translation>
     </message>
     <message>
+        <source>Visible</source>
+        <translation>显示</translation>
+    </message>
+    <message>
+        <source>Point name</source>
+        <translation>点名</translation>
+    </message>
+    <message>
+        <source>Locked</source>
+        <translation>锁定</translation>
+    </message>
+    <message>
         <source>Color</source>
         <translation>颜色</translation>
     </message>
@@ -87,8 +143,28 @@
         <translation>自定义颜色</translation>
     </message>
     <message>
+        <source>Style…</source>
+        <translation>样式…</translation>
+    </message>
+    <message>
+        <source>Edit object style</source>
+        <translation>编辑对象样式</translation>
+    </message>
+    <message>
         <source>Line %1</source>
         <translation>第 %1 行</translation>
+    </message>
+    <message>
+        <source>Hidden</source>
+        <translation>已隐藏</translation>
+    </message>
+    <message>
+        <source>Point name hidden</source>
+        <translation>点名已隐藏</translation>
+    </message>
+    <message>
+        <source>Manual label position</source>
+        <translation>标注位置已手动调整</translation>
     </message>
     <message>
         <source>Free point</source>
@@ -127,6 +203,70 @@
         <translation>公式</translation>
     </message>
     <message>
+        <source>Text</source>
+        <translation>文字</translation>
+    </message>
+    <message>
+        <source>Show object</source>
+        <translation>显示对象</translation>
+    </message>
+    <message>
+        <source>Hide object</source>
+        <translation>隐藏对象</translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation>直线</translation>
+    </message>
+    <message>
+        <source>Intersection</source>
+        <translation>交点</translation>
+    </message>
+    <message>
+        <source>Axis</source>
+        <translation>坐标轴</translation>
+    </message>
+    <message>
+        <source>Legend</source>
+        <translation>图例</translation>
+    </message>
+    <message>
+        <source>Foot of perpendicular</source>
+        <translation>垂足</translation>
+    </message>
+    <message>
+        <source>Parallel line</source>
+        <translation>平行线</translation>
+    </message>
+    <message>
+        <source>Perpendicular line</source>
+        <translation>垂线</translation>
+    </message>
+    <message>
+        <source>Angle bisector</source>
+        <translation>角平分线</translation>
+    </message>
+    <message>
+        <source>Tangent</source>
+        <translation>切线</translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>角</translation>
+    </message>
+    <message>
+        <source>Right angle</source>
+        <translation>直角</translation>
+    </message>
+    <message>
+        <source>Tick marks</source>
+        <translation>等长标记</translation>
+    </message>
+    <message>
+        <source>Parallel marks</source>
+        <translation>平行标记</translation>
+    </message>
+    <message>
         <source>Anchor</source>
         <translation>锚点</translation>
     </message>
@@ -135,8 +275,12 @@
         <translation>端点</translation>
     </message>
     <message>
+        <source>Series (%1)</source>
+        <translation>系列 (%1)</translation>
+    </message>
+    <message>
         <source>Inputs</source>
-        <translation>构造点</translation>
+        <translation>输入对象</translation>
     </message>
     <message>
         <source>Center %1</source>
@@ -161,6 +305,10 @@
     <message>
         <source>Anchor position</source>
         <translation>锚点位置</translation>
+    </message>
+    <message>
+        <source>Direction</source>
+        <translation>方向角</translation>
     </message>
     <message>
         <source>Length</source>
@@ -217,6 +365,22 @@
 <context>
     <name>Studio</name>
     <message>
+        <source>Check dependencies</source>
+        <translation>检查依赖</translation>
+    </message>
+    <message>
+        <source>Objects that depend on %1</source>
+        <translation>依赖 %1 的对象</translation>
+    </message>
+    <message>
+        <source>Search dependent objects</source>
+        <translation>搜索下游对象</translation>
+    </message>
+    <message>
+        <source>No objects depend on %1.</source>
+        <translation>没有对象依赖 %1。</translation>
+    </message>
+    <message>
         <source>Apply the source changes and save the drawing?</source>
         <translation>要应用源码修改并保存图稿吗？</translation>
     </message>
@@ -231,6 +395,26 @@
     <message>
         <source>Discard changes</source>
         <translation>放弃修改</translation>
+    </message>
+    <message>
+        <source>Delete %1 and its dependent objects?</source>
+        <translation>删除 %1 及所有依赖它的对象？</translation>
+    </message>
+    <message>
+        <source>Cannot delete %1 while dependent objects are locked.</source>
+        <translation>有依赖 %1 的对象已锁定，无法删除 %1。</translation>
+    </message>
+    <message>
+        <source>Unlock these objects first</source>
+        <translation>请先解除以下对象的锁定</translation>
+    </message>
+    <message>
+        <source>Dependent objects (%1)</source>
+        <translation>受影响的对象（%1 个）</translation>
+    </message>
+    <message>
+        <source>Delete all</source>
+        <translation>全部删除</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -269,8 +453,60 @@
         <translation>保存图稿</translation>
     </message>
     <message>
-        <source>Export SVG</source>
-        <translation>导出 SVG</translation>
+        <source>Export</source>
+        <translation>导出</translation>
+    </message>
+    <message>
+        <source>Export drawing</source>
+        <translation>导出图稿</translation>
+    </message>
+    <message>
+        <source>SVG with outlined text (*.svg)</source>
+        <translation>SVG 文字转轮廓 (*.svg)</translation>
+    </message>
+    <message>
+        <source>Could not print the drawing. Check the printer and try again.</source>
+        <translation>无法打印图稿，请检查打印机后重试。</translation>
+    </message>
+    <message>
+        <source>SVG with editable text (*.svg)</source>
+        <translation>SVG 可编辑文字 (*.svg)</translation>
+    </message>
+    <message>
+        <source>TikZ source (*.tex)</source>
+        <translation>TikZ 源码 (*.tex)</translation>
+    </message>
+    <message>
+        <source>SVG with embedded font subsets (*.svg)</source>
+        <translation>SVG 嵌入字体子集 (*.svg)</translation>
+    </message>
+    <message>
+        <source>PDF document (*.pdf)</source>
+        <translation>PDF 文档 (*.pdf)</translation>
+    </message>
+    <message>
+        <source>Enhanced Metafile (*.emf)</source>
+        <translation>增强型图元文件 (*.emf)</translation>
+    </message>
+    <message>
+        <source>Embed fonts</source>
+        <translation>嵌入字体</translation>
+    </message>
+    <message>
+        <source>Choose a file name ending in %1.</source>
+        <translation>请使用以 %1 结尾的文件名。</translation>
+    </message>
+    <message>
+        <source>Include the used glyphs in the SVG?</source>
+        <translation>在 SVG 中嵌入用到的字形吗？</translation>
+    </message>
+    <message>
+        <source>The SVG will contain a subset of the bundled font. Use outlines for readers that do not support embedded fonts.</source>
+        <translation>SVG 将包含内置字体的子集。如果阅读器不支持嵌入字体，请选择文字转轮廓。</translation>
+    </message>
+    <message>
+        <source>The drawing engine returned an empty file.</source>
+        <translation>绘图引擎返回了空文件。</translation>
     </message>
     <message>
         <source>Choose a different file to avoid overwriting the drawing.</source>
@@ -401,12 +637,132 @@
         <translation>公式</translation>
     </message>
     <message>
+        <source>Text</source>
+        <translation>文字</translation>
+    </message>
+    <message>
         <source>Attach a LaTeX formula to a point, segment or arrow.</source>
         <translation>将 LaTeX 公式附加到点、线段或箭头。</translation>
     </message>
     <message>
+        <source>Print…</source>
+        <translation>打印…</translation>
+    </message>
+    <message>
+        <source>Construct</source>
+        <translation>构造</translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation>直线</translation>
+    </message>
+    <message>
+        <source>Draw a straight line through two points.</source>
+        <translation>选择两点，作过这两点的直线。</translation>
+    </message>
+    <message>
+        <source>Intersection</source>
+        <translation>交点</translation>
+    </message>
+    <message>
+        <source>Choose two lines, segments, arrows or circles. Shift-click the second for the other intersection.</source>
+        <translation>选择两条直线、线段、箭头或圆。按住 Shift 点击第二个对象可取另一个交点。</translation>
+    </message>
+    <message>
+        <source>Foot of perpendicular</source>
+        <translation>垂足</translation>
+    </message>
+    <message>
+        <source>Project a point onto a line, segment or arrow.</source>
+        <translation>选择一个点，再选择直线、线段或箭头，作出垂足。</translation>
+    </message>
+    <message>
+        <source>Parallel line</source>
+        <translation>平行线</translation>
+    </message>
+    <message>
+        <source>Choose a point, then a line, segment or arrow to draw a parallel line.</source>
+        <translation>先选点，再选直线、线段或箭头，作过该点的平行线。</translation>
+    </message>
+    <message>
+        <source>Perpendicular line</source>
+        <translation>垂线</translation>
+    </message>
+    <message>
+        <source>Choose a point, then a line, segment or arrow to draw a perpendicular line.</source>
+        <translation>先选点，再选直线、线段或箭头，作过该点的垂线。</translation>
+    </message>
+    <message>
+        <source>Angle bisector</source>
+        <translation>角平分线</translation>
+    </message>
+    <message>
+        <source>Choose three points to bisect the angle at the second point.</source>
+        <translation>依次选择三个点，以第二个点为顶点作角平分线。</translation>
+    </message>
+    <message>
+        <source>Tangent</source>
+        <translation>切线</translation>
+    </message>
+    <message>
+        <source>Choose a point, then a circle. Shift-click the circle for the other tangent.</source>
+        <translation>先选点，再选圆。按住 Shift 点击圆可作另一条切线。</translation>
+    </message>
+    <message>
+        <source>Marks</source>
+        <translation>标记</translation>
+    </message>
+    <message>
+        <source>Angle arc</source>
+        <translation>角弧</translation>
+    </message>
+    <message>
+        <source>Choose three points to mark the angle at the second point.</source>
+        <translation>依次选择三个点，标出以第二个点为顶点的角。</translation>
+    </message>
+    <message>
+        <source>Right angle</source>
+        <translation>直角</translation>
+    </message>
+    <message>
+        <source>Choose three points with a right angle at the second point.</source>
+        <translation>依次选择三个点，第二个点应为直角顶点。</translation>
+    </message>
+    <message>
+        <source>Length ticks</source>
+        <translation>等长标记</translation>
+    </message>
+    <message>
+        <source>Add tick marks to a segment or arrow.</source>
+        <translation>在线段或箭头上添加等长标记。</translation>
+    </message>
+    <message>
+        <source>Parallel marks</source>
+        <translation>平行标记</translation>
+    </message>
+    <message>
+        <source>Add parallel marks to a segment or arrow.</source>
+        <translation>在线段或箭头上添加平行标记。</translation>
+    </message>
+    <message>
         <source>Return to Select</source>
         <translation>返回选择工具</translation>
+    </message>
+    <message>
+        <source>Hide object</source>
+        <translation>隐藏对象</translation>
+    </message>
+    <message>
+        <source>Hide point name</source>
+        <translation>隐藏点名</translation>
+    </message>
+    <message>
+        <source>Lock object</source>
+        <translation>锁定对象</translation>
+    </message>
+    <message>
+        <source>Delete object</source>
+        <translation>删除对象</translation>
     </message>
     <message>
         <source>Locate source</source>
@@ -427,6 +783,26 @@
     <message>
         <source>Nothing to redo.</source>
         <translation>暂无可重做的操作。</translation>
+    </message>
+    <message>
+        <source>Unlock the object to edit it.</source>
+        <translation>请先解锁对象再编辑。</translation>
+    </message>
+    <message>
+        <source>Show object</source>
+        <translation>显示对象</translation>
+    </message>
+    <message>
+        <source>Show point name</source>
+        <translation>显示点名</translation>
+    </message>
+    <message>
+        <source>Unlock object</source>
+        <translation>解锁对象</translation>
+    </message>
+    <message>
+        <source>Select a point first.</source>
+        <translation>请先选择一个点。</translation>
     </message>
     <message>
         <source>Drag a label to set its position.</source>
@@ -469,8 +845,8 @@
         <translation>适配画布</translation>
     </message>
     <message>
-        <source>Could not display the generated SVG.</source>
-        <translation>无法显示生成的 SVG。</translation>
+        <source>Could not display the drawing.</source>
+        <translation>无法显示图稿。</translation>
     </message>
     <message>
         <source>Untitled</source>
@@ -493,6 +869,18 @@
     <message>
         <source>Formula on %1</source>
         <translation>为 %1 添加公式</translation>
+    </message>
+    <message>
+        <source>Text on %1</source>
+        <translation>为 %1 添加文字</translation>
+    </message>
+    <message>
+        <source>Start a new line with Enter. Put math between $ signs.</source>
+        <translation>按 Enter 换行，用两个 $ 包围行内公式。</translation>
+    </message>
+    <message>
+        <source>Add a multiline note with optional inline math.</source>
+        <translation>添加多行注释，可包含行内公式。</translation>
     </message>
     <message>
         <source>LaTeX, for example \vec{F}</source>
@@ -547,6 +935,22 @@
         <translation>移动 C，观察经过 A、B、C 三点的圆。</translation>
     </message>
     <message>
+        <source>Orthocenter of a triangle</source>
+        <translation>三角形的垂心</translation>
+    </message>
+    <message>
+        <source>Move A. The three altitudes meet at H.</source>
+        <translation>拖动 A，观察三条高线交于 H。</translation>
+    </message>
+    <message>
+        <source>Tangents from an external point</source>
+        <translation>过圆外一点作切线</translation>
+    </message>
+    <message>
+        <source>Drag P toward the circle. Watch the two points of tangency.</source>
+        <translation>拖动 P 靠近圆，观察两个切点的位置变化。</translation>
+    </message>
+    <message>
         <source>Incircle and circumcircle</source>
         <translation>内切圆与外接圆</translation>
     </message>
@@ -569,6 +973,105 @@
     <message>
         <source>Inspect weight, normal force and static friction.</source>
         <translation>查看重力、支持力和静摩擦力。</translation>
+    </message>
+    <message>
+        <source>Speed over time</source>
+        <translation>速度与时间</translation>
+    </message>
+    <message>
+        <source>Explore automatic ticks, axis titles and a two-series legend.</source>
+        <translation>查看自动刻度、坐标轴标题和两组数据的图例。</translation>
+    </message>
+</context>
+<context>
+    <name>StyleEditor</name>
+    <message>
+        <source>Apply</source>
+        <translation>应用</translation>
+    </message>
+    <message>
+        <source>Style · %1</source>
+        <translation>样式 · %1</translation>
+    </message>
+    <message>
+        <source>Color</source>
+        <translation>颜色</translation>
+    </message>
+    <message>
+        <source>Font size</source>
+        <translation>字号</translation>
+    </message>
+    <message>
+        <source>Point name size</source>
+        <translation>点名字号</translation>
+    </message>
+    <message>
+        <source>Line width</source>
+        <translation>线宽</translation>
+    </message>
+    <message>
+        <source>Line style</source>
+        <translation>线型</translation>
+    </message>
+    <message>
+        <source>Solid</source>
+        <translation>实线</translation>
+    </message>
+    <message>
+        <source>Dashed</source>
+        <translation>虚线</translation>
+    </message>
+    <message>
+        <source>Dotted</source>
+        <translation>点线</translation>
+    </message>
+    <message>
+        <source>Dash-dot</source>
+        <translation>点划线</translation>
+    </message>
+    <message>
+        <source>Arrowheads</source>
+        <translation>箭头样式</translation>
+    </message>
+    <message>
+        <source>End</source>
+        <translation>终点</translation>
+    </message>
+    <message>
+        <source>Start</source>
+        <translation>起点</translation>
+    </message>
+    <message>
+        <source>Both ends</source>
+        <translation>两端</translation>
+    </message>
+    <message>
+        <source>Open end</source>
+        <translation>开口箭头</translation>
+    </message>
+    <message>
+        <source>None</source>
+        <translation>无</translation>
+    </message>
+    <message>
+        <source>Fill</source>
+        <translation>填充</translation>
+    </message>
+    <message>
+        <source>Opacity</source>
+        <translation>不透明度</translation>
+    </message>
+    <message>
+        <source>Reset style</source>
+        <translation>重置样式</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Enter a six-digit hex color, for example #3565ed.</source>
+        <translation>请输入六位十六进制颜色值，例如 #3565ed。</translation>
     </message>
 </context>
 </TS>

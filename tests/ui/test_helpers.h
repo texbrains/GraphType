@@ -1,6 +1,6 @@
 #pragma once
 
-#include "canvas.h"
+#include "canvas/canvas.h"
 #include "studio.h"
 
 #include <QApplication>
@@ -73,3 +73,7 @@ inline void mouse(QWidget *target, QEvent::Type type, QPointF position) {
 
 void checkInteractions(Studio &studio, const QJsonObject &scene);
 void checkWorkspace(Studio &studio);
+void checkObjectState();
+void checkDeletion();
+void checkConstructionTools();
+void checkStyles();

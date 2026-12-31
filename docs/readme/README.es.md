@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/icons/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/icons/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -43,7 +43,7 @@ Selecciona una circunferencia y pulsa <kbd>F4</kbd> para ir a su declaración. H
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Guardado y exportación"></a><br>
 <b>Guardado y exportación</b><br>
-Guarda la construcción en JSON. Para tu artículo, exporta un SVG con trazos y etiquetas vectoriales.
+Guarda la construcción en JSON. Imprímela o expórtala en PDF, EMF o TikZ. En SVG puedes convertir el texto en trazados, mantenerlo editable o incrustar solo los glifos utilizados.
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="Servidor MCP"></a><br>
@@ -59,7 +59,7 @@ Usa MCP para examinar el dibujo y previsualizar los cambios antes de aplicarlos.
 
 GraphType está en una fase temprana de desarrollo. La interfaz de escritorio está disponible en inglés y chino simplificado. Haz clic en el icono del globo terráqueo, elige el idioma y reinicia el editor.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
 ```sh
 git clone https://github.com/texbrains/GraphType.git
@@ -78,6 +78,8 @@ Abre **File → Keyboard shortcuts** para consultar los atajos de teclado. [Guí
 ## Ejemplos
 
 [Triángulo y circunferencias inscrita y circunscrita](../../examples/triangle.txt) · [Dos circunferencias sobre un diámetro](../../examples/circles.txt)
+
+[Ortocentro de un triángulo](../../examples/orthocenter.txt) · [Tangentes desde un punto exterior](../../examples/tangents.txt)
 
 [Segmento medio de un triángulo](../../examples/midline.txt) · [Triángulos semejantes](../../examples/similar.txt) · [Ángulo inscrito](../../examples/inscribed.txt) · [Fuerzas en un plano inclinado](../../examples/incline.txt)
 
@@ -109,6 +111,6 @@ Consulta la revisión con `scene.inspect`, previsualiza y confirma los cambios c
 
 ## Cómo funciona
 
-El lienzo de Qt y el editor de código comparten un modelo de dibujo escrito en Rust. GraphType usa la biblioteca de composición tipográfica de [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) para las etiquetas. La aplicación TexType es opcional.
+El lienzo de Qt y el editor de código comparten un modelo de dibujo escrito en Rust. GraphType usa la biblioteca de composición tipográfica de [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) para las etiquetas. La aplicación TexType es opcional.
 
 [Guía de desarrollo](../development.md) · <a href="../README.md">Notas de diseño (en chino)</a> · [Licencia](../../LICENSE)

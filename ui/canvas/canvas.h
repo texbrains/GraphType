@@ -2,20 +2,26 @@
 
 #include <QJsonObject>
 #include <QList>
+#include <QPainterPath>
 #include <QPen>
 #include <QPixmap>
 #include <QPolygonF>
-#include <QSvgRenderer>
 #include <QWidget>
 
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
+class QPrinter;
+
 class Canvas final : public QWidget {
     Q_OBJECT
 public:
-    enum class Tool { Select, Point, Segment, Midpoint, Circle, Arrow, Formula };
+    enum class Tool {
+        Select, Point, Segment, Midpoint, Circle, Arrow, Formula, Text,
+        Line, Intersect, Foot, Parallel, Perpendicular, Bisector, Tangent,
+        Angle, RightAngle, Ticks, ParallelMark
+    };
     explicit Canvas(QWidget *parent);
     void setTool(Tool next);
     void setSelection(qint64 id, const QList<qint64> &inputs);
@@ -24,6 +30,7 @@ public:
     QPointF toWidget(QPointF px) const;
     bool display(const QJsonObject &scene);
     bool canLabel(qint64 id) const;
+    bool printPage(QPrinter &printer) const;
     void resetView();
     void zoomBy(double factor);
 
@@ -35,7 +42,7 @@ signals:
     void contextRequested(qint64 id, QPoint globalPosition);
     void moved(const QString &name, double x, double y, bool preview);
     void labelMoved(const QString &name, double dx, double dy, bool preview);
-    void formulaRequested(qint64 id);
+    void annotationRequested(qint64 id, bool formula);
     void zoomChanged(double zoom);
 
 private:
@@ -51,19 +58,30 @@ private:
     void contextMenuEvent(QContextMenuEvent *) override;
 
     QRectF sheet() const;
+    static QRect inkRect(const QRectF &paper, const QRectF &bounds, bool highlighted);
     void zoomAt(QPointF position, double factor);
     void sendMove(QPointF position, bool preview);
 
     struct Ink {
+        struct FilledPath {
+            QPainterPath path;
+            QColor color;
+        };
+
         QPen pen;
         QBrush fill;
         QPolygonF vertices;
+        QList<QPolygonF> strokes;
+        QPolygonF tail;
+        bool openHead = false;
         double radius = 0;
-        std::unique_ptr<QSvgRenderer> renderer;
+        std::vector<FilledPath> paths;
         QPixmap label;
         double labelZoom = 0;
 
         bool readGeometry(const QJsonObject &body, int layer);
+        bool readLabel(const QJsonArray &paths);
+        void drawLabel(QPainter &painter, QPointF origin, double zoom) const;
         void draw(QPainter &painter) const;
         double outlineDistance(QPointF p) const;
     };
@@ -71,9 +89,14 @@ private:
     enum class Highlight { Off, Selected, Input };
 
     struct Fragment {
-        qint64 id;
-        int layer;
-        qint64 order;
+        qint64 key = 0;
+        qint64 id = 0;
+        int layer = 0;
+        qint64 order = 0;
+        bool locked = false;
+        QString name;
+        QString kind;
+        double opacity = 1;
         QRectF bounds;
         QPointF offset;
         QJsonObject point;
@@ -82,24 +105,34 @@ private:
         std::unique_ptr<Ink> ink;
 
         bool read(const QJsonObject &item);
+        bool draggable() const { return !locked && ((layer == 3 && kind != "axis") || point["free"].toBool()); }
         void paint(QPainter &painter, const QRectF &paper, Highlight highlight, bool hovered);
     };
 
+    struct Pick {
+        qint64 id;
+        QString name;
+    };
+    bool hasPicked(qint64 id) const;
+    bool accepts(const Fragment &part, Tool mode) const;
     const Fragment *hit(QPointF position, Tool mode) const;
-    void construct(const Fragment &part);
+    void construct(const Fragment &part, Qt::KeyboardModifiers modifiers);
     Highlight highlight(const Fragment &part) const;
     QRegion selectionBounds() const;
+    QList<const Fragment *> handles() const;
+    QRectF handleRect(const Fragment &handle) const;
+    QRegion handleBounds() const;
 
     QBrush desk;
     qint64 serial = -1;
     std::unordered_map<qint64, Fragment> fragments;
+    std::unordered_map<qint64, Fragment> hiddenPoints;
     std::vector<Fragment *> paintOrder;
     Tool tool = Tool::Select;
     qint64 selectedId = 0;
     qint64 hoverId = 0;
     QList<qint64> inputIds;
-    qint64 firstId = 0;
-    QString firstName;
+    QList<Pick> picks;
     QPointF center;
     double scale = 0;
     double viewZoom = 1;

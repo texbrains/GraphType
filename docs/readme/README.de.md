@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/icons/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/icons/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -43,7 +43,7 @@ Wähle einen Kreis aus und drücke <kbd>F4</kbd>, um zu seiner Deklaration zu sp
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Speichern und Exportieren"></a><br>
 <b>Speichern und Exportieren</b><br>
-Speichere die Konstruktion als JSON. Exportiere für deine Publikation eine SVG-Datei mit Linien und Beschriftungen als Vektoren.
+Speichere die Konstruktion als JSON. Drucke sie aus oder exportiere sie als PDF, EMF oder TikZ. Für SVG kannst du Text in Pfade umwandeln, bearbeitbar lassen oder nur die verwendeten Zeichen einbetten.
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP-Server"></a><br>
@@ -59,7 +59,7 @@ Speichere die Konstruktion als JSON. Exportiere für deine Publikation eine SVG-
 
 GraphType befindet sich in einer frühen Entwicklungsphase. Die Desktop-Oberfläche ist auf Englisch und in vereinfachtem Chinesisch verfügbar. Klicke auf das Globussymbol, wähle die Sprache und starte den Editor neu.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
 ```sh
 git clone https://github.com/texbrains/GraphType.git
@@ -78,6 +78,8 @@ Alle Tastenkürzel findest du unter **File → Keyboard shortcuts**. [Entwicklun
 ## Beispiele
 
 [Dreieck mit Inkreis und Umkreis](../../examples/triangle.txt) · [Zwei Kreise auf einem Durchmesser](../../examples/circles.txt)
+
+[Höhenschnittpunkt im Dreieck](../../examples/orthocenter.txt) · [Tangenten von einem äußeren Punkt](../../examples/tangents.txt)
 
 [Mittellinie im Dreieck](../../examples/midline.txt) · [Ähnliche Dreiecke](../../examples/similar.txt) · [Umfangswinkel](../../examples/inscribed.txt) · [Kräfte an der schiefen Ebene](../../examples/incline.txt)
 
@@ -109,6 +111,6 @@ Lies mit `scene.inspect` die aktuelle Revision aus. Prüfe und übernimm die Än
 
 ## So funktioniert’s
 
-Die Qt-Zeichenfläche und der Quelltexteditor nutzen dasselbe Zeichenmodell in Rust. Für den Satz der Beschriftungen nutzt GraphType die Bibliothek von [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset). Die TexType-App ist optional.
+Die Qt-Zeichenfläche und der Quelltexteditor nutzen dasselbe Zeichenmodell in Rust. Für den Satz der Beschriftungen nutzt GraphType die Bibliothek von [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset). Die TexType-App ist optional.
 
 [Entwicklungsleitfaden](../development.md) · <a href="../README.md">Entwurfsnotizen (Chinesisch)</a> · [Lizenz](../../LICENSE)

@@ -93,10 +93,11 @@ fn explicit_rename_keeps_styled_identity_and_references_after_reopening() {
     commit(
         &mut editor,
         vec![
-            Edit::Style {
+            Edit::Style(graphtype::StyleEdit {
                 name: "M".into(),
-                color: "#4a91BC".into(),
-            },
+                color: Some("#4a91BC".into()),
+                ..Default::default()
+            }),
             Edit::Rename {
                 name: "M".into(),
                 to: "P".into(),
@@ -284,4 +285,180 @@ fn repeated_moves_track_utf8_offsets_across_rename_history_and_failed_batches() 
     );
     assert_eq!(editor.current().document().source, source);
     check_recomputed(editor.current());
+}
+
+fn delete(name: &str, cascade: bool) -> Edit {
+    Edit::Delete {
+        name: name.into(),
+        cascade,
+    }
+}
+
+fn lock(name: &str, locked: bool) -> Edit {
+    Edit::Lock {
+        name: name.into(),
+        locked,
+    }
+}
+
+#[test]
+fn cascade_follows_shared_forward_references_and_preserves_unrelated_source() {
+    let mut editor = drawing(concat!(
+        "# 前向引用\r\n  label=formula(v,\"x#y\") # retain this\r\n",
+        "v=arrow(M,N)\r\nM=midpoint(A,B)\r\nN=midpoint(M,A)\r\n\r\n",
+        "B = (3,4) # 保留 B\r\nA=(0,0)\r\nX=(8,4)"
+    ));
+    let before = editor.current().document().clone();
+    let frame = editor.current().frame();
+    let revision = editor.revision();
+    assert_eq!(
+        editor.current().dependents("A").unwrap(),
+        ["label", "v", "M", "N"]
+    );
+    assert!(editor.current().dependents("X").unwrap().is_empty());
+    assert!(editor.current().dependents("missing").is_err());
+    let single = serde_json::from_str(r#"{"op":"delete","name":"A"}"#).unwrap();
+    let error = editor.edit(vec![single], false, |_, _| Ok(())).unwrap_err();
+    assert!(error.contains("label, v, M, N"), "{error}");
+    let preview = editor
+        .edit(vec![delete("A", true)], true, |draft, _| {
+            Ok(draft.document().clone())
+        })
+        .unwrap();
+    assert_eq!(editor.revision(), revision);
+    assert_eq!(editor.current().document(), &before);
+    assert_eq!(
+        preview.source,
+        "# 前向引用\r\n  # retain this\r\n\r\nB = (3,4) # 保留 B\r\nX=(8,4)"
+    );
+    assert_eq!(preview.objects["B"], before.objects["B"]);
+    assert_eq!(preview.objects["X"], before.objects["X"]);
+    commit(&mut editor, vec![delete("A", true)]);
+    assert_eq!(editor.current().document(), &preview);
+    assert_eq!(editor.current().frame(), frame);
+    editor.undo().unwrap();
+    assert_eq!(editor.current().document(), &before);
+    editor.redo().unwrap();
+    assert_eq!(editor.current().document(), &preview);
+    commit(&mut editor, vec![delete("X", false), move_to("B", 12., 4.)]);
+    assert!(editor
+        .current()
+        .document()
+        .source
+        .ends_with("B = (12,4) # 保留 B\r\n"));
+    check_recomputed(editor.current());
+}
+
+#[test]
+fn locked_objects_block_direct_edits_and_implicit_changes_in_a_batch() {
+    let mut editor = drawing("A=(0,0)\nB=(4,0)\nM=midpoint(A,B)");
+    commit(&mut editor, vec![lock("A", true), lock("M", true)]);
+    let before = editor.current().document().clone();
+    let revision = editor.revision();
+    for (target, edit) in [
+        ("A", move_to("A", 1., 2.)),
+        (
+            "A",
+            Edit::Rename {
+                name: "A".into(),
+                to: "C".into(),
+            },
+        ),
+        (
+            "M",
+            Edit::Style(graphtype::StyleEdit {
+                name: "M".into(),
+                color: Some("#112233".into()),
+                ..Default::default()
+            }),
+        ),
+        (
+            "M",
+            Edit::Label {
+                name: "M".into(),
+                offset: Some((10., 10.)),
+            },
+        ),
+        ("M", delete("M", false)),
+        ("M", delete("B", true)),
+        ("A", apply("A=(1,0)\nB=(4,0)\nM=midpoint(A,B)")),
+        ("M", apply("A=(0,0)\nB=(4,0)\nM=midpoint(A,A)")),
+        ("M", apply("A=(0,0)\nB=(4,0)\nM=(2,0)")),
+        ("M", apply("A=(0,0)\nB=(4,0)")),
+    ] {
+        let error = editor
+            .edit(vec![move_to("B", 2., 2.), edit], false, |_, _| Ok(()))
+            .unwrap_err();
+        assert!(error.contains(&format!("“{target}”")), "{error}");
+        assert_eq!(editor.current().document(), &before);
+        assert_eq!(editor.revision(), revision);
+    }
+    commit(
+        &mut editor,
+        vec![
+            apply("M = midpoint(A, B) # 中点\nA=(0,0)\nB=(6,0)"),
+            Edit::Rename {
+                name: "B".into(),
+                to: "P".into(),
+            },
+            move_to("P", 8., 4.),
+        ],
+    );
+    assert_eq!(editor.current().shape("M"), Some(Shape::Point((4., 2.))));
+    assert_eq!(
+        editor.current().document().objects["M"],
+        before.objects["M"]
+    );
+    commit(&mut editor, vec![lock("M", false), delete("P", true)]);
+    assert_eq!(editor.current().document().source, "# 中点\nA=(0,0)\n");
+}
+
+#[test]
+fn hidden_objects_and_point_names_are_independent_and_survive_reopening() {
+    let mut editor = drawing("A=(0,0)\nB=(0,0)\nM=midpoint(A,B)\ns=segment(M,B)");
+    let visibility = |visible| Edit::Visibility {
+        name: "M".into(),
+        visible,
+    };
+    let point_label = |name: &str, visible| Edit::PointLabel {
+        name: name.into(),
+        visible,
+    };
+    commit(
+        &mut editor,
+        vec![
+            Edit::Label {
+                name: "M".into(),
+                offset: Some((12., -6.)),
+            },
+            lock("M", true),
+            point_label("M", false),
+            visibility(false),
+        ],
+    );
+    assert_eq!(editor.current().dependents("A").unwrap(), ["M", "s"]);
+    assert_eq!(editor.current().shape("s"), None);
+    let saved = serde_json::to_value(editor.current().document()).unwrap();
+    let item = &saved["objects"]["M"];
+    assert_eq!(item["hidden"], true);
+    assert_eq!(item["labelHidden"], true);
+    assert_eq!(item["locked"], true);
+    let mut editor = Editor::new(Scene::open(serde_json::from_value(saved).unwrap()).unwrap());
+    commit(&mut editor, vec![move_to("A", 2., 0.)]);
+    assert_eq!(
+        editor.current().shape("s"),
+        Some(Shape::Segment([(1., 0.), (0., 0.)]))
+    );
+    commit(&mut editor, vec![visibility(true)]);
+    let midpoint = &editor.current().document().objects["M"];
+    assert!(!midpoint.hidden && midpoint.label_hidden && midpoint.locked);
+    assert_eq!(midpoint.offset, Some((12., -6.)));
+    commit(&mut editor, vec![point_label("M", true)]);
+    assert!(!editor.current().document().objects["M"].label_hidden);
+    assert!(editor
+        .edit(vec![point_label("s", false)], false, |_, _| Ok(()))
+        .is_err());
+    let mut invalid = editor.current().document().clone();
+    invalid.objects.get_mut("s").unwrap().label_hidden = true;
+    assert!(Scene::open(invalid).is_err());
 }

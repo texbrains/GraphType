@@ -1,4 +1,4 @@
-//! Spatial queries for point labels in page coordinates.
+//! Spatial queries for labels in page coordinates.
 use crate::Point;
 
 pub(crate) type Bounds = [f64; 4];
@@ -13,36 +13,66 @@ pub(crate) fn overlaps(a: Bounds, b: Bounds) -> bool {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Obstacle {
-    Edge(Point, Point),
-    Ring(Point, f64),
+    Edge(Point, Point, f64), // Half the stroke width extends beyond the centerline.
+    Ring(Point, f64, f64),
     Dot(Point, f64),
+    Block(Point, Point), // Center and half extents after rotation.
 }
 
 impl Obstacle {
     fn clearance(&self, (x, y): Point, limit: f64) -> f64 {
         match *self {
-            Self::Dot((a, b), r) => {
-                // A point outside this square cannot reduce the current clearance.
-                let dx = (x - a).abs();
-                let dy = (y - b).abs();
-                if dx >= limit + r || dy >= limit + r {
-                    return limit;
-                }
-                dx.hypot(dy) - r
-            }
-            Self::Ring((a, b), r) => ((x - a).hypot(y - b) - r).abs(),
-            Self::Edge((a, b), (c, d)) => {
+            Self::Block((a, b), half) => box_distance(x - a, y - b, half),
+            Self::Dot((a, b), r) => bounded_distance(x - a, y - b, r, limit),
+            Self::Ring((a, b), r, pad) => ((x - a).hypot(y - b) - r).abs() - pad,
+            Self::Edge((a, b), (c, d), pad) => {
                 let (u, v) = (c - a, d - b);
                 let t = ((x - a) * u + (y - b) * v) / (u * u + v * v);
                 let t = t.clamp(0.0, 1.0);
                 let (dx, dy) = (x - a - u * t, y - b - v * t);
-                if dx.abs() >= limit || dy.abs() >= limit {
-                    return limit;
-                }
-                dx.hypot(dy)
+                bounded_distance(dx, dy, pad, limit)
             }
         }
     }
+
+    fn block_clearance(&self, (x, y): Point, half: Point) -> f64 {
+        let (w, h) = half;
+        match *self {
+            Self::Dot((a, b), r) => box_distance(x - a, y - b, half) - r,
+            Self::Block((a, b), (u, v)) => box_distance(x - a, y - b, (w + u, h + v)),
+            Self::Ring((a, b), r, pad) => {
+                let (dx, dy) = ((x - a).abs(), (y - b).abs());
+                // The box can lie entirely inside the ring or entirely outside.
+                (r - (dx + w).hypot(dy + h)).max(box_distance(dx, dy, half) - r) - pad
+            }
+            Self::Edge((a, b), (c, d), pad) => {
+                // Separating axes of a segment and an axis-aligned rectangle.
+                let (u, v) = (c - a, d - b);
+                let along_x = (a.min(c) - x).max(x - a.max(c)) - w;
+                let along_y = (b.min(d) - y).max(y - b.max(d)) - h;
+                let normal =
+                    ((u * (y - b) - v * (x - a)).abs() - v.abs() * w - u.abs() * h) / u.hypot(v);
+                along_x.max(along_y).max(normal) - pad
+            }
+        }
+    }
+}
+
+// Candidate clearances are capped by the paper margins. Compare squares first
+// so distant obstacles do not require a square root or a scaled hypot.
+fn bounded_distance(dx: f64, dy: f64, pad: f64, limit: f64) -> f64 {
+    let reach = limit + pad;
+    let squared = dx * dx + dy * dy;
+    if reach <= 0. || squared >= reach * reach {
+        limit
+    } else {
+        squared.sqrt() - pad
+    }
+}
+
+fn box_distance(x: f64, y: f64, (w, h): Point) -> f64 {
+    let (dx, dy) = (x.abs() - w, y.abs() - h);
+    dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.)
 }
 
 const MAX_GAP: f64 = 58.;
@@ -99,26 +129,46 @@ pub(crate) fn search_area(point: Point, radius: f64) -> Bounds {
 pub(crate) fn label_position(
     (x, y): Point,
     radius: f64,
+    block: Option<Point>,
     angle: f64,
     obstacles: &Obstacles,
 ) -> Point {
+    let required = if block.is_some() {
+        PADDING
+    } else {
+        PADDING + radius
+    };
     let mut best = (x, y);
     let mut score = f64::NEG_INFINITY;
     for gap in [15.0, 36.0, MAX_GAP] {
         'candidate: for i in 0..16 {
             let step = if i % 2 == 0 { i / 2 } else { -(i + 1) / 2 };
             let (sin, cos) = (angle + f64::from(step) * std::f64::consts::FRAC_PI_8).sin_cos();
-            let px = x + cos * (radius + gap);
-            let py = y + sin * (radius + gap);
-            let margin = px.min(900.0 - px).min(py).min(640.0 - py);
-            let mut clearance = margin.min(radius + PADDING);
+            let reach = match block {
+                Some((w, h)) => (w / cos.abs()).min(h / sin.abs()).min(radius),
+                None => radius,
+            };
+            let px = x + cos * (reach + gap);
+            let py = y + sin * (reach + gap);
+            let mut clearance = match block {
+                Some((w, h)) => (px.min(900. - px) - w).min(py.min(640. - py) - h),
+                None => px.min(900. - px).min(py).min(640. - py),
+            }
+            .min(required);
+            if clearance <= score {
+                continue;
+            }
             for item in obstacles.near(around((px, py), radius + PADDING)) {
+                let distance = match block {
+                    Some(half) => item.block_clearance((px, py), half),
+                    None => item.clearance((px, py), clearance),
+                };
+                clearance = clearance.min(distance);
                 if clearance <= score {
                     continue 'candidate;
                 }
-                clearance = clearance.min(item.clearance((px, py), clearance));
             }
-            if clearance >= radius + PADDING {
+            if clearance >= required {
                 return (px, py);
             }
             if clearance > score {
@@ -154,8 +204,8 @@ mod tests {
         ] {
             for radius in [8., 24., 72.] {
                 assert_eq!(
-                    label_position(p, radius, 0., &grid),
-                    label_position(p, radius, 0., &exhaustive)
+                    label_position(p, radius, None, 0., &grid),
+                    label_position(p, radius, None, 0., &exhaustive)
                 );
             }
         }
@@ -167,8 +217,8 @@ mod tests {
         let obstacles = [
             Obstacle::Dot(point, 8.),
             Obstacle::Dot((840., 320.), 16.),
-            Obstacle::Edge((810., 320.), (895., 320.)),
-            Obstacle::Ring((870., 230.), 60.),
+            Obstacle::Edge((810., 320.), (895., 320.), 2.),
+            Obstacle::Ring((870., 230.), 60., 2.),
         ];
         let radius = 15.;
         let mut index = Obstacles::new();
@@ -176,7 +226,7 @@ mod tests {
         index.insert(obstacles[1], around((840., 320.), 16.));
         index.insert(obstacles[2], [810., 320., 895., 320.]);
         index.insert(obstacles[3], around((870., 230.), 60.));
-        let (x, y) = label_position(point, radius, 0., &index);
+        let (x, y) = label_position(point, radius, None, 0., &index);
         assert!(x + radius <= 900.);
         assert!(obstacles
             .iter()

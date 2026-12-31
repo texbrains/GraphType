@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/icons/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/icons/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -43,7 +43,7 @@ Markera en cirkel och tryck på <kbd>F4</kbd> för att gå till dess deklaration
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Spara och exportera"></a><br>
 <b>Spara och exportera</b><br>
-Spara konstruktionen som JSON. Exportera en SVG-fil med vektoriserade linjer och etiketter till din artikel.
+Spara konstruktionen som JSON. Skriv ut den eller exportera den som PDF, EMF eller TikZ. I SVG kan du omvandla texten till banor, behålla den redigerbar eller bädda in bara de tecken som används.
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP-server"></a><br>
@@ -59,7 +59,7 @@ Använd MCP för att granska ritningen och förhandsvisa ändringarna innan du t
 
 GraphType är i ett tidigt utvecklingsskede. Skrivbordsappen finns på engelska och förenklad kinesiska. Klicka på jordglobsikonen, välj språk och starta om redigeraren.
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
 ```sh
 git clone https://github.com/texbrains/GraphType.git
@@ -78,6 +78,8 @@ Kör · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./bui
 ## Exempel
 
 [Triangel med inskriven och omskriven cirkel](../../examples/triangle.txt) · [Två cirklar på en diameter](../../examples/circles.txt)
+
+[Triangelns höjdpunkt](../../examples/orthocenter.txt) · [Tangenter från en yttre punkt](../../examples/tangents.txt)
 
 [Triangelns mittlinje](../../examples/midline.txt) · [Likformiga trianglar](../../examples/similar.txt) · [Randvinkel](../../examples/inscribed.txt) · [Krafter på ett lutande plan](../../examples/incline.txt)
 
@@ -109,6 +111,6 @@ Läs av revisionen med `scene.inspect`, förhandsvisa och bekräfta ändringarna
 
 ## Så fungerar det
 
-Ritytan i Qt och källkodsredigeraren delar samma ritmodell i Rust. GraphType använder sättningsbiblioteket från [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) för etiketterna. Appen TexType är valfri.
+Ritytan i Qt och källkodsredigeraren delar samma ritmodell i Rust. GraphType använder sättningsbiblioteket från [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) för etiketterna. Appen TexType är valfri.
 
 [Utvecklingsguide](../development.md) · <a href="../README.md">Designanteckningar (på kinesiska)</a> · [Licens](../../LICENSE)

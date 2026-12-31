@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="../../ui/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/wordmark.svg" width="207" height="54" alt="GraphType">
+<img src="../../ui/icons/texbrains.svg" width="64" height="64" alt="">&ensp;<img src="../../ui/icons/wordmark.svg" width="207" height="54" alt="GraphType">
 
 <h3>Graphs, done right.</h3>
 
@@ -43,7 +43,7 @@
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="保存とエクスポート"></a><br>
 <b>保存とエクスポート</b><br>
-作図内容は JSON で保存できます。論文用に SVG で書き出すと、線もラベルもベクター形式で残ります。
+作図内容は JSON で保存できます。印刷のほか、PDF、EMF、TikZ への書き出しにも対応しています。SVG では文字のアウトライン化、編集可能なテキスト、フォントのサブセット埋め込みから選べます。
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP サーバー"></a><br>
@@ -59,7 +59,7 @@ MCP 経由で図の内容を調べ、変更を反映する前に仕上がりを�
 
 GraphType は開発初期の段階です。デスクトップ版の表示言語は英語と簡体字中国語です。地球儀のアイコンをクリックして言語を選び、エディターを再起動してください。
 
-**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, LinguistTools, Test)
+**Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
 ```sh
 git clone https://github.com/texbrains/GraphType.git
@@ -78,6 +78,8 @@ ctest --test-dir build -C Release --output-on-failure
 ## 作図例
 
 [三角形の内接円と外接円](../../examples/triangle.txt) · [直径上に中心を持つ 2 つの円](../../examples/circles.txt)
+
+[三角形の垂心](../../examples/orthocenter.txt) · [円外の点から引いた接線](../../examples/tangents.txt)
 
 [三角形の中点連結定理](../../examples/midline.txt) · [相似な三角形](../../examples/similar.txt) · [円周角](../../examples/inscribed.txt) · [斜面上の物体に働く力](../../examples/incline.txt)
 
@@ -109,6 +111,6 @@ cargo run --locked -- --mcp
 
 ## 仕組み
 
-Qt のキャンバスとソースエディターは、Rust で実装した共通の作図モデルを使います。ラベルの組版には [TexType](https://github.com/texbrains/TexType/tree/4624cc4e3e95adb49c8b64b0ef3977501dcd86f7/core/typeset) のライブラリを利用するため、TexType アプリのインストールは不要です。
+Qt のキャンバスとソースエディターは、Rust で実装した共通の作図モデルを使います。ラベルの組版には [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) のライブラリを利用するため、TexType アプリのインストールは不要です。
 
 [開発ガイド](../development.md) · <a href="../README.md">設計ノート（中国語）</a> · [ライセンス](../../LICENSE)

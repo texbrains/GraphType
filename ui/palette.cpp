@@ -1,4 +1,5 @@
 #include "studio.h"
+#include "inspector.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -176,14 +177,36 @@ void Studio::showPalette() {
     picker->open();
 }
 
+void Studio::showDependents(const QString &name, const QStringList &dependents) {
+    if (dependents.isEmpty()) {
+        showNotice(tr("No objects depend on %1.").arg(name));
+        return;
+    }
+    auto *picker = new Picker(this, "dependentObjects", tr("Objects that depend on %1").arg(name),
+                              tr("Search dependent objects"), [this](const QString &id) {
+        panel->show();
+        panel->select(id.toLongLong());
+    });
+    const auto items = document["objects"].toObject();
+    for (const auto &dependent : dependents) {
+        const auto id = items.value(dependent).toObject().value("id").toInteger();
+        const auto detail = panel->objectTip(id);
+        picker->add(QString::number(id), detail.section('\n', 0, 0), detail.section('\n', 1));
+    }
+    picker->open();
+}
+
 void Studio::showExamples() {
     auto *picker = new Picker(this, "exampleLibrary", commands.examples->text(), tr("Search examples"),
                               [this](const QString &id) { openExample(id); });
     picker->add("midline", tr("Triangle midline"), tr("Drag A. DE stays parallel to BC and half as long."));
     picker->add("similar", tr("Similar triangles"), tr("Move O. Triangle DEF stays half the size of ABC."));
     picker->add("inscribed", tr("Inscribed angle"), tr("Move C and watch the circle through A, B and C."));
+    picker->add("orthocenter", tr("Orthocenter of a triangle"), tr("Move A. The three altitudes meet at H."));
+    picker->add("tangents", tr("Tangents from an external point"), tr("Drag P toward the circle. Watch the two points of tangency."));
     picker->add("triangle", tr("Incircle and circumcircle"), tr("Drag a vertex to reshape both circles."));
     picker->add("circles", tr("Two circles on a diameter"), tr("Move A or B. Both centers follow the diameter."));
     picker->add("incline", tr("Forces on an incline"), tr("Inspect weight, normal force and static friction."));
+    picker->add("axes", tr("Speed over time"), tr("Explore automatic ticks, axis titles and a two-series legend."));
     picker->open();
 }

@@ -1,5 +1,5 @@
 //! Geometric evaluation in world coordinates. Projection and typesetting never enter this layer.
-use crate::geometry::circles;
+use crate::geometry::{circles, Angle, Axis};
 use crate::{messages as msg, Circle, Declaration, Kind, Point, Scene};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -9,13 +9,49 @@ pub enum Shape {
     Point(Point),
     Segment([Point; 2]),
     Arrow([Point; 2]),
+    Line([Point; 2]),
+    Angle([Point; 3], bool),
+    Ticks([Point; 2], u8, bool),
     Formula(Point),
     Triangle([Point; 3]),
     Circle(Circle),
 }
 
 fn midpoint([a, b]: [Point; 2]) -> Point {
-    ((a.0 + b.0) / 2., (a.1 + b.1) / 2.)
+    (a.0.midpoint(b.0), a.1.midpoint(b.1))
+}
+
+impl Shape {
+    fn axis(self) -> Option<Axis> {
+        match self {
+            Self::Line(pair) => Axis::new(pair, false),
+            Self::Segment(pair) | Self::Arrow(pair) => Axis::new(pair, true),
+            _ => None,
+        }
+    }
+
+    fn intersect(self, other: Self, branch: u8) -> Option<Point> {
+        match (self, other) {
+            (Self::Circle(a), Self::Circle(b)) => a.intersect(b, branch),
+            (Self::Circle(c), line) | (line, Self::Circle(c)) => {
+                line.axis()?.intersect_circle(c, branch)
+            }
+            (a, b) if branch == 1 => a.axis()?.intersect(b.axis()?),
+            _ => None,
+        }
+    }
+
+    fn finite(self) -> bool {
+        let valid = |(x, y): Point| x.is_finite() && y.is_finite();
+        match self {
+            Self::Point(p) | Self::Formula(p) => valid(p),
+            Self::Circle(c) => valid(c.center) && c.radius.is_finite() && c.radius > 0.,
+            Self::Line([p, q]) | Self::Segment([p, q]) | Self::Arrow([p, q]) => {
+                (q.0 - p.0).hypot(q.1 - p.1).is_finite() && p != q
+            }
+            Self::Triangle(_) | Self::Angle(..) | Self::Ticks(..) => true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -69,6 +105,22 @@ impl Construction {
         self.results[self.index(name)?].shape
     }
 
+    /// Follow every downstream reference, including currently degenerate shapes.
+    /// Return declaration indices so the result is in source order even with forward references.
+    pub fn dependents(&self, index: usize) -> BTreeSet<usize> {
+        let mut found = BTreeSet::new();
+        let mut pending = vec![index];
+        while let Some(parent) = pending.pop() {
+            for &rank in &self.plan.dependents[parent] {
+                let child = self.plan.order[rank];
+                if found.insert(child) {
+                    pending.push(child);
+                }
+            }
+        }
+        found
+    }
+
     pub fn warnings(&self) -> Vec<String> {
         self.plan
             .indices
@@ -114,30 +166,56 @@ impl Construction {
     }
 
     fn construct(&self, kind: &Kind) -> ResultShape {
-        let point = |name: &String| match self.shape(name) {
-            Some(Shape::Point(p)) => p,
-            _ => unreachable!("compiled point dependency"),
+        // A missing input hides its dependents until it recovers. Diagnose
+        // only the construction where the geometry first became undefined.
+        let Some(result) = self.construct_available(kind) else {
+            return ResultShape::default();
         };
+        if result.shape.is_some_and(|s| !s.finite()) {
+            return ResultShape {
+                shape: None,
+                warning: Some(msg::unstable_geometry()),
+            };
+        }
+        result
+    }
+
+    fn construct_available(&self, kind: &Kind) -> Option<ResultShape> {
+        let point = |name: &str| match self.shape(name)? {
+            Shape::Point(p) => Some(p),
+            _ => None,
+        };
+        let pair = |[a, b]: &[String; 2]| Some([point(a)?, point(b)?]);
+        let triple = |[a, b, c]: &[String; 3]| Some([point(a)?, point(b)?, point(c)?]);
         let mut warning = None;
         let shape = match kind {
             Kind::Point(x, y) => Some(Shape::Point((*x, *y))),
-            Kind::Midpoint(names) => Some(Shape::Point(midpoint(names.each_ref().map(point)))),
-            Kind::Formula { anchor, .. } => self.shape(anchor).map(|target| {
-                Shape::Formula(match target {
-                    Shape::Point(p) => p,
-                    Shape::Segment(pair) | Shape::Arrow(pair) => midpoint(pair),
-                    _ => unreachable!("compiled formula anchor"),
+            Kind::Midpoint(names) => Some(Shape::Point(midpoint(pair(names)?))),
+            Kind::Legend { inputs, .. } => Some(Shape::Formula(point(&inputs[0])?)),
+            Kind::Formula { anchor, .. } | Kind::Text { anchor, .. } => {
+                self.shape(anchor).map(|target| {
+                    Shape::Formula(match target {
+                        Shape::Point(p) => p,
+                        Shape::Segment(pair) | Shape::Arrow(pair) => midpoint(pair),
+                        _ => unreachable!("compiled label anchor"),
+                    })
                 })
-            }),
-            Kind::Segment(names) | Kind::Arrow(names) | Kind::Circle(names) => {
-                let [a, b] = names.each_ref().map(point);
+            }
+            Kind::Segment(names)
+            | Kind::Axis { ends: names, .. }
+            | Kind::Arrow(names)
+            | Kind::Line(names)
+            | Kind::Circle(names) => {
+                let [a, b] = pair(names)?;
                 if a == b {
                     warning = Some(msg::coincident());
                     None
-                } else if matches!(kind, Kind::Segment(_)) {
+                } else if matches!(kind, Kind::Segment(_) | Kind::Axis { .. }) {
                     Some(Shape::Segment([a, b]))
                 } else if matches!(kind, Kind::Arrow(_)) {
                     Some(Shape::Arrow([a, b]))
+                } else if matches!(kind, Kind::Line(_)) {
+                    Some(Shape::Line([a, b]))
                 } else {
                     Some(Shape::Circle(Circle {
                         center: a,
@@ -145,8 +223,58 @@ impl Construction {
                     }))
                 }
             }
+            Kind::Intersect([a, b], branch) => {
+                let intersection = self.shape(a)?.intersect(self.shape(b)?, *branch);
+                if intersection.is_none() {
+                    warning = Some(msg::no_intersection());
+                }
+                intersection.map(Shape::Point)
+            }
+            Kind::Foot([p, s]) => Some(Shape::Point(self.shape(s)?.axis()?.foot(point(p)?))),
+            Kind::Parallel([p, s]) | Kind::Perpendicular([p, s]) => {
+                let perpendicular = matches!(kind, Kind::Perpendicular(_));
+                Some(Shape::Line(
+                    self.shape(s)?.axis()?.through(point(p)?, perpendicular),
+                ))
+            }
+            Kind::Tangent([p, c], branch) => {
+                let Shape::Circle(circle) = self.shape(c)? else {
+                    return None;
+                };
+                let tangent = circle.tangent(point(p)?, *branch);
+                if tangent.is_none() {
+                    warning = Some(msg::no_tangent());
+                }
+                tangent.map(Shape::Line)
+            }
+            Kind::Bisector(names) | Kind::Angle(names) | Kind::RightAngle(names) => {
+                let corners = triple(names)?;
+                let right = matches!(kind, Kind::RightAngle(_));
+                match Angle::new(corners) {
+                    None => {
+                        warning = Some(msg::degenerate());
+                        None
+                    }
+                    Some(a) if right && !a.is_right() => {
+                        warning = Some(msg::not_right());
+                        None
+                    }
+                    Some(a) if matches!(kind, Kind::Bisector(_)) => Some(Shape::Line(a.bisector())),
+                    Some(_) => Some(Shape::Angle(corners, right)),
+                }
+            }
+            Kind::Ticks(s, count) | Kind::ParallelMark(s, count) => {
+                let (Shape::Segment(pair) | Shape::Arrow(pair)) = self.shape(s)? else {
+                    return None;
+                };
+                Some(Shape::Ticks(
+                    pair,
+                    *count,
+                    matches!(kind, Kind::ParallelMark(..)),
+                ))
+            }
             Kind::Triangle(names) | Kind::Incircle(names) | Kind::Circumcircle(names) => {
-                let corners = names.each_ref().map(point);
+                let corners = triple(names)?;
                 let pair = circles(corners);
                 if pair.is_none() {
                     warning = Some(msg::degenerate());
@@ -158,6 +286,6 @@ impl Construction {
                 }
             }
         };
-        ResultShape { shape, warning }
+        Some(ResultShape { shape, warning })
     }
 }

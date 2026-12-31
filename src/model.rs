@@ -1,18 +1,27 @@
 //! The saved drawing contains only editable input. Derived geometry and history live in memory.
 use crate::construction::Construction;
 use crate::syntax::{self, Declaration, Kind, Location, Program};
-use crate::{messages as msg, Frame, Point};
+use crate::{messages as msg, Frame, Point, Style, StyleEdit};
 use serde::{Deserialize, Serialize};
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Item {
     pub id: u32,
     pub color: String,
+    #[serde(flatten)]
+    pub style: Style,
     /// Label center relative to its anchor, in page units. None requests automatic placement.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offset: Option<Point>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub label_hidden: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -31,7 +40,7 @@ pub struct Scene {
     locations: Vec<Location>,
 }
 
-fn check_color(color: &str) -> Result<(), String> {
+pub(crate) fn check_color(color: &str) -> Result<(), String> {
     if color.len() == 7
         && color.starts_with('#')
         && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
@@ -45,10 +54,24 @@ fn check_color(color: &str) -> Result<(), String> {
 impl Kind {
     pub fn appearance(&self) -> (&'static str, &'static str) {
         match self {
+            Self::Line(_) => ("line", "#59657d"),
+            Self::Intersect(..) => ("intersect", "#8756c5"),
+            Self::Foot(_) => ("foot", "#8756c5"),
+            Self::Parallel(_) => ("parallel", "#59657d"),
+            Self::Perpendicular(_) => ("perpendicular", "#59657d"),
+            Self::Bisector(_) => ("bisector", "#3565ed"),
+            Self::Tangent(..) => ("tangent", "#3565ed"),
+            Self::Angle(_) => ("angle", "#e36545"),
+            Self::RightAngle(_) => ("rightangle", "#e36545"),
+            Self::Ticks(..) => ("ticks", "#252d41"),
+            Self::ParallelMark(..) => ("parallelmark", "#252d41"),
             Self::Midpoint(_) => ("midpoint", "#8756c5"),
             Self::Segment(_) => ("segment", "#59657d"),
             Self::Arrow(_) => ("arrow", "#3565ed"),
             Self::Formula { .. } => ("formula", "#252d41"),
+            Self::Text { .. } => ("text", "#252d41"),
+            Self::Axis { .. } => ("axis", "#45546c"),
+            Self::Legend { .. } => ("legend", "#252d41"),
             Self::Circle(_) => ("circle", "#3565ed"),
             Self::Point(..) => ("point", "#252d41"),
             Self::Triangle(_) => ("triangle", "#252d41"),
@@ -59,8 +82,20 @@ impl Kind {
 }
 
 impl Declaration {
+    fn check_point(&self) -> Result<(), String> {
+        if !self.kind.is_point() {
+            return Err(msg::line(self.line, msg::not_point(&self.name)));
+        }
+        Ok(())
+    }
+
     fn check_label(&self, offset: Option<Point>) -> Result<(), String> {
-        if !self.kind.is_point() && !matches!(self.kind, Kind::Formula { .. }) {
+        if !self.kind.is_point()
+            && !matches!(
+                self.kind,
+                Kind::Formula { .. } | Kind::Text { .. } | Kind::Legend { .. }
+            )
+        {
             return Err(msg::line(self.line, msg::no_label(&self.name)));
         }
         if let Some((x, y)) = offset {
@@ -96,9 +131,26 @@ pub enum Edit {
         name: String,
         to: String,
     },
-    Style {
+    Style(StyleEdit),
+    ResetStyle {
         name: String,
-        color: String,
+    },
+    Visibility {
+        name: String,
+        visible: bool,
+    },
+    PointLabel {
+        name: String,
+        visible: bool,
+    },
+    Lock {
+        name: String,
+        locked: bool,
+    },
+    Delete {
+        name: String,
+        #[serde(default)]
+        cascade: bool,
     },
 }
 
@@ -115,6 +167,49 @@ impl Scene {
 
     pub fn frame(&self) -> Frame {
         self.doc.frame.unwrap_or_else(|| Frame::fit(self))
+    }
+
+    fn index(&self, name: &str) -> Result<usize, String> {
+        self.geometry
+            .index(name)
+            .ok_or_else(|| msg::missing_object(name))
+    }
+
+    fn editable(&self, name: &str) -> Result<usize, String> {
+        let index = self.index(name)?;
+        if self.doc.objects[name].locked {
+            return Err(msg::locked(name));
+        }
+        Ok(index)
+    }
+
+    fn item_mut(&mut self, name: &str) -> Result<&mut Item, String> {
+        self.doc
+            .objects
+            .get_mut(name)
+            .ok_or_else(|| msg::missing_object(name))
+    }
+
+    pub fn dependents(&self, name: &str) -> Result<Vec<String>, String> {
+        Ok(self
+            .geometry
+            .dependents(self.index(name)?)
+            .into_iter()
+            .map(|i| self.decls[i].name.clone())
+            .collect())
+    }
+
+    fn delete_source(&self, name: &str, cascade: bool) -> Result<String, String> {
+        let index = self.editable(name)?;
+        let dependents = self.dependents(name)?;
+        if !cascade && !dependents.is_empty() {
+            return Err(msg::in_use(name, dependents.join(", ")));
+        }
+        let mut lines = HashSet::from([self.decls[index].line]);
+        for child in dependents {
+            lines.insert(self.decls[self.editable(&child)?].line);
+        }
+        Ok(syntax::remove_lines(&self.doc.source, &lines))
     }
 
     pub fn open(doc: Document) -> Result<Self, String> {
@@ -136,8 +231,14 @@ impl Scene {
                 .get(&d.name)
                 .ok_or_else(|| msg::missing_object(&d.name))?;
             check_color(&item.color)?;
+            item.style
+                .validate(&d.kind)
+                .map_err(|e| msg::line(d.line, e))?;
             if item.offset.is_some() {
                 d.check_label(item.offset)?;
+            }
+            if item.label_hidden {
+                d.check_point()?;
             }
             if item.id == 0 || !seen.insert(item.id) {
                 return Err(msg::invalid_id(&d.name));
@@ -153,6 +254,7 @@ impl Scene {
     }
 
     fn update(&mut self, edit: Edit, last_id: &mut u32) -> Result<(), String> {
+        let replacing = matches!(edit, Edit::Apply { .. });
         let source = match edit {
             Edit::Apply { source } => source,
             Edit::Append { source } => {
@@ -171,24 +273,32 @@ impl Scene {
                 self.doc.frame = None;
                 return Ok(());
             }
+            Edit::Visibility { name, visible } => {
+                self.item_mut(&name)?.hidden = !visible;
+                return Ok(());
+            }
+            Edit::PointLabel { name, visible } => {
+                self.decls[self.index(&name)?].check_point()?;
+                self.item_mut(&name)?.label_hidden = !visible;
+                return Ok(());
+            }
+            Edit::Lock { name, locked } => {
+                self.item_mut(&name)?.locked = locked;
+                return Ok(());
+            }
+            Edit::Delete { name, cascade } => {
+                let text = self.delete_source(&name, cascade)?;
+                self.doc.frame = Some(self.frame());
+                text
+            }
             Edit::Label { name, offset } => {
-                let index = self
-                    .geometry
-                    .index(&name)
-                    .ok_or_else(|| msg::missing_object(&name))?;
+                let index = self.editable(&name)?;
                 self.decls[index].check_label(offset)?;
-                self.doc
-                    .objects
-                    .get_mut(&name)
-                    .expect("compiled object")
-                    .offset = offset;
+                self.item_mut(&name)?.offset = offset;
                 return Ok(());
             }
             Edit::Move { name, x, y } => {
-                let index = self
-                    .geometry
-                    .index(&name)
-                    .ok_or_else(|| msg::missing_object(&name))?;
+                let index = self.editable(&name)?;
                 let frame = self.frame();
                 if syntax::move_point(
                     &mut self.doc.source,
@@ -203,6 +313,7 @@ impl Scene {
                 return Ok(());
             }
             Edit::Rename { name, to } => {
+                let index = self.editable(&name)?;
                 let text = syntax::rename(&self.doc.source, &name, &to)?;
                 let item = self
                     .doc
@@ -210,20 +321,21 @@ impl Scene {
                     .remove(&name)
                     .expect("renamed declaration exists");
                 self.doc.objects.insert(to.clone(), item);
-                self.decls
-                    .iter_mut()
-                    .find(|d| d.name == name)
-                    .expect("renamed declaration exists")
-                    .name = to;
+                self.decls[index].name = to;
                 text
             }
-            Edit::Style { name, color } => {
-                check_color(&color)?;
-                self.doc
-                    .objects
-                    .get_mut(&name)
-                    .ok_or_else(|| msg::missing_object(&name))?
-                    .color = color;
+            Edit::Style(edit) => {
+                let index = self.editable(&edit.name)?;
+                let item = self.doc.objects.get_mut(&edit.name).expect("editable item");
+                edit.apply(item, &self.decls[index].kind)?;
+                return Ok(());
+            }
+            Edit::ResetStyle { name } => {
+                let index = self.editable(&name)?;
+                let color = self.decls[index].kind.appearance().1;
+                let item = self.item_mut(&name)?;
+                item.color = color.into();
+                item.style = Style::default();
                 return Ok(());
             }
         };
@@ -232,6 +344,19 @@ impl Scene {
             order,
             locations,
         } = syntax::compile(&source)?;
+        let geometry = Construction::evaluate(&decls, order, Some(self));
+        // Compare parsed definitions so comments, formatting and line order stay editable.
+        if replacing {
+            for previous in &self.decls {
+                if self.doc.objects[&previous.name].locked
+                    && geometry
+                        .index(&previous.name)
+                        .is_none_or(|i| decls[i].kind != previous.kind)
+                {
+                    return Err(msg::locked(&previous.name));
+                }
+            }
+        }
         let old: BTreeMap<_, _> = self
             .decls
             .iter()
@@ -246,12 +371,16 @@ impl Scene {
                 Item {
                     id: *last_id,
                     color: d.kind.appearance().1.into(),
+                    style: Style::default(),
                     offset: None,
+                    hidden: false,
+                    label_hidden: false,
+                    locked: false,
                 }
             };
             objects.insert(d.name.clone(), item);
         }
-        self.geometry = Construction::evaluate(&decls, order, Some(self));
+        self.geometry = geometry;
         self.doc.source = source;
         self.doc.objects = objects;
         self.decls = decls;

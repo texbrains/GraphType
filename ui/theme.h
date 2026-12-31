@@ -32,6 +32,8 @@ inline void configureApplication(QApplication &app) {
         QLabel#title { font-weight: 600; }
         QLabel#notice, QLabel#summary, QLabel#kind, QLabel#key { font-size: 13px; color: #626978; }
         QLabel#objectName { font-size: 19px; font-weight: 600; }
+        QWidget#properties QCheckBox { font-size: 13px; spacing: 5px; }
+        QWidget#properties QCheckBox:disabled { color: #858b98; }
         QLabel#measure { font-weight: 500; }
         QLabel#empty { padding: 18px; color: #626978; }
         QPushButton, QToolButton {
@@ -44,11 +46,14 @@ inline void configureApplication(QApplication &app) {
         QPushButton:pressed { background: #e7ebf3; }
         QPushButton:focus, QToolButton:focus { border-color: #85a5f8; }
         QPushButton#file { padding-right: 23px; }
-        QPushButton#file::menu-indicator { image: url(:/down.svg); subcontrol-position: right center; right: 7px; }
+        QPushButton#file::menu-indicator, QPushButton#series::menu-indicator {
+            image: url(:/down.svg); subcontrol-position: right center; right: 7px;
+        }
         QPushButton#language::menu-indicator { image: none; width: 0; }
-        QPushButton#input { background: #f2f4f8; font-size: 14px; padding: 0 3px; }
+        QPushButton#input, QPushButton#series { background: #f2f4f8; font-size: 14px; padding: 0 3px; }
+        QPushButton#series { padding-right: 20px; }
         QPushButton#locate { background: #f4f6fa; color: #254fae; font-size: 13px; min-height: 21px; }
-        QPushButton#input:hover, QPushButton#locate:hover { background: #e7eeff; }
+        QPushButton#input:hover, QPushButton#series:hover, QPushButton#locate:hover { background: #e7eeff; }
         QPushButton#fit, QPushButton#resetView { padding: 4px 7px; font-size: 13px; }
         QToolButton { padding: 3px; min-width: 46px; font-size: 12px; }
         QToolButton:checked, QPushButton#apply, QPushButton#export {

@@ -8,20 +8,39 @@ fn tools() -> Value {
     let empty = json!({"type":"object", "additionalProperties":false});
     let edit = |op: &str, fields: &[&str]| {
         let mut properties = json!({"op":{"const":op}});
+        let mut required = vec!["op"];
         for &field in fields {
             properties[field] = match field {
                 "x" | "y" => json!({"type":"number"}),
+                "visible" | "locked" => json!({"type":"boolean"}),
+                "cascade" => json!({"type":"boolean","default":false}),
                 "offset" => json!({"type":["array","null"],"items":{"type":"number"},
                     "minItems":2,"maxItems":2}),
                 _ => json!({"type":"string"}),
             };
+            if field != "cascade" {
+                required.push(field);
+            }
         }
-        let required = [&["op"][..], fields].concat();
         json!({"type":"object", "properties":properties, "additionalProperties":false,
                "required":required})
     };
+    let style = json!({"type":"object","additionalProperties":false,"minProperties":3,
+    "required":["op","name"],"properties":{
+        "op":{"const":"style"},"name":{"type":"string"},
+        "color":{"type":"string","pattern":"^#[a-fA-F0-9]{6}$"},
+        "fill":{"type":"string","pattern":"^(none|#[a-fA-F0-9]{6})$"},
+        "width":{"type":"number","minimum":0.25,"maximum":24},
+        "dash":{"enum":["solid","dashed","dotted","dashdot"]},
+        "opacity":{"type":"number","minimum":0,"maximum":1},
+        "arrow":{"enum":["end","start","both","none","open"]},
+        "fontSize":{"type":"number","minimum":1,"maximum":512}
+    }});
     json!({"tools":[
         {"name":"scene.inspect", "description":msg::inspect(),"inputSchema":empty},
+        {"name":"scene.dependencies","description":msg::dependencies(),
+         "inputSchema":{"type":"object","additionalProperties":false,
+            "required":["name"],"properties":{"name":{"type":"string","minLength":1}}}},
         {"name":"scene.apply", "description":msg::apply(),
          "inputSchema":{"type":"object","additionalProperties":false,
             "required":["revision","preview","edits"],
@@ -32,7 +51,9 @@ fn tools() -> Value {
                     edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]),
                     edit("move",&["name","x","y"]),
                     edit("label",&["name","offset"]),
-                    edit("rename",&["name","to"]), edit("style",&["name","color"])
+                    edit("rename",&["name","to"]), style, edit("resetstyle",&["name"]),
+                    edit("visibility",&["name","visible"]), edit("pointlabel",&["name","visible"]),
+                    edit("lock",&["name","locked"]), edit("delete",&["name","cascade"])
                 ]}}
             }
         }},
@@ -41,6 +62,14 @@ fn tools() -> Value {
 }
 
 fn call(session: &mut Session, name: &str, args: &Map<String, Value>) -> Result<String, String> {
+    if name == "scene.dependencies" {
+        let object = args
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| args.len() == 1 && !s.is_empty())
+            .ok_or_else(msg::dependency_args)?;
+        return Ok(session.dependencies(object)?.to_string());
+    }
     let batch = if name == "scene.apply" {
         if args.len() != 3
             || !args.get("revision").is_some_and(Value::is_u64)
@@ -58,7 +87,7 @@ fn call(session: &mut Session, name: &str, args: &Map<String, Value>) -> Result<
             return Err(msg::no_args(name));
         }
         if name == "render.preview" {
-            return session.export();
+            return session.export(graphtype::Format::Svg);
         }
         None
     };
@@ -105,7 +134,10 @@ pub fn respond(session: &mut Session, message: Value) -> Option<Value> {
             let Some(name) = params["name"].as_str() else {
                 return bad_params();
             };
-            if !matches!(name, "scene.inspect" | "scene.apply" | "render.preview") {
+            if !matches!(
+                name,
+                "scene.inspect" | "scene.dependencies" | "scene.apply" | "render.preview"
+            ) {
                 return Some(error(id, -32602, msg::unknown_tool()));
             }
             let empty = Map::new();

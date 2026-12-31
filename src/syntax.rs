@@ -1,7 +1,7 @@
 //! Line-based geometry declarations. Edits target token spans in the original UTF-8 text.
 
 use crate::{messages as msg, Point};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -16,10 +16,37 @@ pub struct Declaration {
 pub enum Kind {
     Point(f64, f64),
     Segment([String; 2]),
+    Axis {
+        ends: [String; 2],
+        range: [f64; 2],
+        title: crate::text::Block,
+    },
+    Legend {
+        inputs: Vec<String>,
+        rows: Vec<crate::text::Block>,
+    },
     Arrow([String; 2]),
-    Formula { anchor: String, latex: String },
+    Formula {
+        anchor: String,
+        latex: String,
+    },
+    Text {
+        anchor: String,
+        block: crate::text::Block,
+    },
     Midpoint([String; 2]),
     Circle([String; 2]),
+    Line([String; 2]),
+    Intersect([String; 2], u8),
+    Foot([String; 2]),
+    Parallel([String; 2]),
+    Perpendicular([String; 2]),
+    Bisector([String; 3]),
+    Tangent([String; 2], u8),
+    Angle([String; 3]),
+    RightAngle([String; 3]),
+    Ticks(String, u8),
+    ParallelMark(String, u8),
     Triangle([String; 3]),
     Incircle([String; 3]),
     Circumcircle([String; 3]),
@@ -29,14 +56,84 @@ impl Kind {
     pub fn references(&self) -> &[String] {
         match self {
             Self::Point(..) => &[],
-            Self::Segment(p) | Self::Arrow(p) | Self::Midpoint(p) | Self::Circle(p) => p,
-            Self::Formula { anchor, .. } => std::slice::from_ref(anchor),
-            Self::Triangle(p) | Self::Incircle(p) | Self::Circumcircle(p) => p,
+            Self::Axis { ends, .. } => ends,
+            Self::Legend { inputs, .. } => inputs,
+            Self::Segment(p)
+            | Self::Arrow(p)
+            | Self::Midpoint(p)
+            | Self::Circle(p)
+            | Self::Line(p)
+            | Self::Intersect(p, _)
+            | Self::Foot(p)
+            | Self::Parallel(p)
+            | Self::Perpendicular(p)
+            | Self::Tangent(p, _) => p,
+            Self::Formula { anchor, .. }
+            | Self::Text { anchor, .. }
+            | Self::Ticks(anchor, _)
+            | Self::ParallelMark(anchor, _) => std::slice::from_ref(anchor),
+            Self::Triangle(p)
+            | Self::Incircle(p)
+            | Self::Circumcircle(p)
+            | Self::Bisector(p)
+            | Self::Angle(p)
+            | Self::RightAngle(p) => p,
         }
     }
 
     pub fn is_point(&self) -> bool {
-        matches!(self, Self::Point(..) | Self::Midpoint(_))
+        matches!(
+            self,
+            Self::Point(..) | Self::Midpoint(_) | Self::Intersect(..) | Self::Foot(_)
+        )
+    }
+
+    fn check_input(&self, index: usize, name: &str, target: &Self) -> Result<(), String> {
+        let finite = matches!(target, Self::Segment(_) | Self::Arrow(_));
+        let linear = finite
+            || matches!(
+                target,
+                Self::Line(_)
+                    | Self::Parallel(_)
+                    | Self::Perpendicular(_)
+                    | Self::Bisector(_)
+                    | Self::Tangent(..)
+            );
+        let circle = matches!(
+            target,
+            Self::Circle(_) | Self::Incircle(_) | Self::Circumcircle(_)
+        );
+        match (self, index) {
+            (Self::Legend { .. }, 1..) => {} // Swatches reference appearance, not geometry.
+            (Self::Text { .. } | Self::Formula { .. }, _) => {
+                if !target.is_point() && !finite {
+                    return Err(msg::invalid_anchor(name));
+                }
+            }
+            (Self::Ticks(..) | Self::ParallelMark(..), _) => {
+                if !finite {
+                    return Err(msg::not_segment(name));
+                }
+            }
+            (Self::Foot(_) | Self::Parallel(_) | Self::Perpendicular(_), 1) => {
+                if !linear {
+                    return Err(msg::not_linear(name));
+                }
+            }
+            (Self::Intersect(..), _) => {
+                if !linear && !circle {
+                    return Err(msg::not_curve(name));
+                }
+            }
+            (Self::Tangent(..), 1) => {
+                if !circle {
+                    return Err(msg::not_circle(name));
+                }
+            }
+            _ if !target.is_point() => return Err(msg::not_point(name)),
+            _ => {}
+        }
+        Ok(())
     }
 }
 
@@ -68,7 +165,7 @@ fn coordinate(value: f64) -> Result<f64, String> {
     }
 }
 
-// A formula's quoted JSON string can contain commas, parentheses and '#'.
+// Quoted JSON strings can contain commas, parentheses and '#'.
 fn delimiter_at(text: &str, delimiter: char) -> Option<usize> {
     let mut chars = text.char_indices();
     let mut quoted = false;
@@ -85,10 +182,15 @@ fn delimiter_at(text: &str, delimiter: char) -> Option<usize> {
     None
 }
 
-// The typesetter also accepts partial editor input. A committed annotation
-// needs complete groups, and nesting must be bounded before recursive layout.
 fn formula_text(token: &str) -> Result<String, String> {
     let latex: String = serde_json::from_str(token).map_err(|_| msg::formula_string())?;
+    validate_formula(&latex)?;
+    Ok(latex)
+}
+
+// The typesetter also accepts partial editor input. Both inline and standalone
+// formulas need complete groups and bounded nesting before recursive layout.
+pub(crate) fn validate_formula(latex: &str) -> Result<(), String> {
     if latex.trim().is_empty() || latex.len() > 1024 || latex.chars().any(char::is_control) {
         return Err(msg::formula_length().into());
     }
@@ -109,7 +211,40 @@ fn formula_text(token: &str) -> Result<String, String> {
     if depth != 0 {
         return Err(msg::formula_groups().into());
     }
-    Ok(latex)
+    Ok(())
+}
+
+// Only retain source spans of actual references. A quoted legend entry may
+// contain commas, a reference's name, or a literal '#'.
+fn legend(source: &str, arguments: &mut Vec<Range<usize>>) -> Result<Kind, String> {
+    let mut rest = arguments.pop().expect("legend entries");
+    let mut rows = Vec::new();
+    loop {
+        let comma = delimiter_at(&source[rest.clone()], ',').ok_or_else(msg::legend_pairs)?;
+        let name = &source[rest.start..rest.start + comma];
+        let first = rest.start + name.len() - name.trim_start().len();
+        arguments.push(first..first + name.trim().len());
+        rest.start += comma + 1;
+        let text = &source[rest.clone()];
+        let end = delimiter_at(text, ',').unwrap_or(text.len());
+        rows.push(crate::text::Block::parse(
+            text[..end].trim(),
+            std::iter::empty(),
+        )?);
+        if end == text.len() {
+            break;
+        }
+        rest.start += end + 1;
+    }
+    let inputs = arguments
+        .iter()
+        .map(|span| {
+            let name = &source[span.clone()];
+            identifier(name)?;
+            Ok::<_, String>(name.to_owned())
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Kind::Legend { inputs, rows })
 }
 
 fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, String> {
@@ -126,41 +261,98 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
     let name = take('=')?;
     identifier(&source[name.clone()])?;
     let function = &source[take('(')?];
-    let mut arguments = vec![take(',')?];
-    if matches!(function, "triangle" | "incircle" | "circumcircle") {
+    // Keep references first for renaming. A legend separates its captions below.
+    let required = match function {
+        "ticks" | "parallelmark" => 1,
+        "axis" => 5,
+        "triangle" | "incircle" | "circumcircle" | "angle" | "rightangle" | "bisector" => 3,
+        _ => 2,
+    };
+    let mut arguments = Vec::with_capacity(required);
+    for _ in 1..required {
         arguments.push(take(',')?);
     }
-    arguments.push(take(')')?);
+    let mut last = take(')')?;
     if !source[start..code.end].trim().is_empty() {
         return Err(msg::trailing_text().into());
     }
+    let mut choice = 1;
+    let mark = matches!(function, "ticks" | "parallelmark");
+    if mark || matches!(function, "intersect" | "tangent") {
+        let input = &source[last.clone()];
+        if let Some((reference, number)) = input.split_once(',') {
+            last.end = last.start + reference.trim_end().len();
+            choice = match number.trim() {
+                "1" => 1,
+                "2" => 2,
+                "3" if mark => 3,
+                _ if mark => return Err(msg::mark_count().into()),
+                _ => return Err(msg::branch_number().into()),
+            };
+        }
+    }
+    arguments.push(last);
     let arg = |i: usize| &source[arguments[i].clone()];
     let kind = if function.is_empty() {
         let value =
             |text: &str| coordinate(text.parse().map_err(|_| msg::invalid_coordinate(text))?);
         Kind::Point(value(arg(0))?, value(arg(1))?)
+    } else if function == "legend" {
+        legend(source, &mut arguments)?
     } else if function == "formula" {
         identifier(arg(0))?;
         Kind::Formula {
             anchor: arg(0).into(),
             latex: formula_text(arg(1))?,
         }
+    } else if function == "text" {
+        identifier(arg(0))?;
+        let args = arg(1);
+        let (literal, options) = args.split_at(delimiter_at(args, ',').unwrap_or(args.len()));
+        Kind::Text {
+            anchor: arg(0).into(),
+            block: crate::text::Block::parse(literal, options.split(',').skip(1).map(str::trim))?,
+        }
     } else {
-        let point = |index| {
+        let reference = |index| {
             let name = arg(index);
             identifier(name)?;
             Ok::<_, String>(name.to_owned())
         };
-        let a = point(0)?;
-        let b = point(1)?;
+        let pair = || Ok::<_, String>([reference(0)?, reference(1)?]);
+        let triple = || Ok::<_, String>([reference(0)?, reference(1)?, reference(2)?]);
         match function {
-            "segment" => Kind::Segment([a, b]),
-            "arrow" => Kind::Arrow([a, b]),
-            "midpoint" => Kind::Midpoint([a, b]),
-            "circle" => Kind::Circle([a, b]),
-            "triangle" => Kind::Triangle([a, b, point(2)?]),
-            "incircle" => Kind::Incircle([a, b, point(2)?]),
-            "circumcircle" => Kind::Circumcircle([a, b, point(2)?]),
+            "axis" => {
+                let number = |i| arg(i).parse::<f64>().map_err(|_| msg::axis_range());
+                let range = [number(2)?, number(3)?];
+                let span = range[1] - range[0];
+                if !span.is_finite() || span == 0. {
+                    return Err(msg::axis_range().into());
+                }
+                Kind::Axis {
+                    ends: pair()?,
+                    range,
+                    title: crate::text::Block::parse(arg(4), std::iter::empty())?,
+                }
+            }
+            "segment" => Kind::Segment(pair()?),
+            "arrow" => Kind::Arrow(pair()?),
+            "midpoint" => Kind::Midpoint(pair()?),
+            "circle" => Kind::Circle(pair()?),
+            "line" => Kind::Line(pair()?),
+            "intersect" => Kind::Intersect(pair()?, choice),
+            "foot" => Kind::Foot(pair()?),
+            "parallel" => Kind::Parallel(pair()?),
+            "perpendicular" => Kind::Perpendicular(pair()?),
+            "bisector" => Kind::Bisector(triple()?),
+            "tangent" => Kind::Tangent(pair()?, choice),
+            "angle" => Kind::Angle(triple()?),
+            "rightangle" => Kind::RightAngle(triple()?),
+            "ticks" => Kind::Ticks(reference(0)?, choice),
+            "parallelmark" => Kind::ParallelMark(reference(0)?, choice),
+            "triangle" => Kind::Triangle(triple()?),
+            "incircle" => Kind::Incircle(triple()?),
+            "circumcircle" => Kind::Circumcircle(triple()?),
             _ => return Err(msg::unknown_construction(function)),
         }
     };
@@ -188,7 +380,7 @@ fn resolve(
     }
     let decl = &lines[index].declaration;
     path.push(index);
-    for name in decl.kind.references() {
+    for (slot, name) in decl.kind.references().iter().enumerate() {
         let Some(&next) = names.get(name.as_str()) else {
             return Err(msg::line(decl.line, msg::undefined(name)));
         };
@@ -201,14 +393,9 @@ fn resolve(
                 .join(" -> ");
             return Err(msg::line(decl.line, msg::cycle(cycle)));
         }
-        let target = &lines[next].declaration.kind;
-        if matches!(decl.kind, Kind::Formula { .. }) {
-            if !target.is_point() && !matches!(target, Kind::Segment(_) | Kind::Arrow(_)) {
-                return Err(msg::line(decl.line, msg::invalid_anchor(name)));
-            }
-        } else if !target.is_point() {
-            return Err(msg::line(decl.line, msg::not_point(name)));
-        }
+        decl.kind
+            .check_input(slot, name, &lines[next].declaration.kind)
+            .map_err(|message| msg::line(decl.line, message))?;
         resolve(next, lines, names, done, path, order)?;
     }
     path.pop();
@@ -256,23 +443,16 @@ pub(crate) struct Program {
     pub locations: Vec<Location>,
 }
 
-#[derive(Clone)]
-pub(crate) struct Location {
-    first: Range<usize>,
-    second: Range<usize>,
-}
+/// Only free points have editable coordinate spans.
+pub(crate) type Location = Option<[Range<usize>; 2]>;
 
-/// Every construct takes at least two arguments. For a free point these are
-/// the exact UTF-8 byte ranges to patch during a drag.
 pub fn compile(source: &str) -> Result<Program, String> {
     let (lines, order) = read(source)?;
     let (decls, locations) = lines
         .into_iter()
         .map(|line| {
-            let location = Location {
-                first: line.arguments[0].clone(),
-                second: line.arguments[1].clone(),
-            };
+            let location = matches!(line.declaration.kind, Kind::Point(..))
+                .then(|| [line.arguments[0].clone(), line.arguments[1].clone()]);
             (line.declaration, location)
         })
         .unzip();
@@ -313,11 +493,11 @@ pub fn move_point(
     decl: &mut Declaration,
     (x, y): Point,
 ) -> Result<bool, String> {
-    let line = &mut locations[index];
-    let Kind::Point(old_x, old_y) = decl.kind else {
+    let (Kind::Point(old_x, old_y), Some([first, second])) = (&decl.kind, &mut locations[index])
+    else {
         return Err(msg::line(decl.line, msg::not_free(&decl.name)));
     };
-    if (old_x, old_y) == (x, y) {
+    if (*old_x, *old_y) == (x, y) {
         return Ok(false);
     }
     for value in [x, y] {
@@ -325,18 +505,32 @@ pub fn move_point(
     }
 
     // Patch right to left so both ranges refer to the original source.
-    let dy = replace_coordinate(source, &mut line.second, old_y, y);
-    let dx = replace_coordinate(source, &mut line.first, old_x, x);
-    shift(&mut line.second, dx);
+    let dy = replace_coordinate(source, second, *old_y, y);
+    let dx = replace_coordinate(source, first, *old_x, x);
+    shift(second, dx);
     let delta = dx + dy;
     if delta != 0 {
-        for next in &mut locations[index + 1..] {
-            shift(&mut next.first, delta);
-            shift(&mut next.second, delta);
+        for [a, b] in locations[index + 1..].iter_mut().flatten() {
+            shift(a, delta);
+            shift(b, delta);
         }
     }
     decl.kind = Kind::Point(x, y);
     Ok(true)
+}
+
+/// Retain standalone and inline comments, including their original line endings.
+pub fn remove_lines(source: &str, removed: &HashSet<usize>) -> String {
+    let mut result = String::with_capacity(source.len());
+    for (index, line) in source.split_inclusive('\n').enumerate() {
+        if !removed.contains(&(index + 1)) {
+            result.push_str(line);
+        } else if let Some(comment) = delimiter_at(line, '#') {
+            result.push_str(&line[..line.len() - line.trim_start().len()]);
+            result.push_str(&line[comment..]);
+        }
+    }
+    result
 }
 
 pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {

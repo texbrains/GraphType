@@ -1,4 +1,5 @@
 //! Editing transactions shared by the desktop and MCP. Only desktop views have frame serials.
+use base64::{engine::general_purpose::STANDARD, Engine};
 use graphtype::{messages as msg, DisplayList, Edit, Editor, Scene, Shape};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -18,7 +19,22 @@ fn measure(shape: Option<Shape>) -> Value {
     match shape {
         Some(Shape::Point(point) | Shape::Formula(point)) => json!(point),
         Some(Shape::Circle(circle)) => circle.radius.into(),
-        Some(Shape::Segment([a, b]) | Shape::Arrow([a, b])) => (b.0 - a.0).hypot(b.1 - a.1).into(),
+        Some(Shape::Line([a, b])) => (b.1 - a.1)
+            .atan2(b.0 - a.0)
+            .to_degrees()
+            .rem_euclid(180.)
+            .into(),
+        Some(Shape::Angle([a, b, c], _)) => {
+            let (u, v) = ((a.0 - b.0, a.1 - b.1), (c.0 - b.0, c.1 - b.1));
+            (u.0 * v.1 - u.1 * v.0)
+                .abs()
+                .atan2(u.0 * v.0 + u.1 * v.1)
+                .to_degrees()
+                .into()
+        }
+        Some(Shape::Segment([a, b]) | Shape::Arrow([a, b]) | Shape::Ticks([a, b], _, _)) => {
+            (b.0 - a.0).hypot(b.1 - a.1).into()
+        }
         Some(Shape::Triangle([a, b, c])) => {
             let cross = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
             (cross.abs() / 2.0).into()
@@ -31,19 +47,21 @@ fn objects(scene: &Scene, desktop: bool) -> Value {
     let items = &scene.document().objects;
     let rows = scene.declarations().iter().map(|d| {
         let item = &items[&d.name];
-        let mut row =
-            json!({"id":item.id,"name":d.name,"kind":d.kind.appearance().0,"color":item.color});
-        if let Some(offset) = item.offset {
-            row["offset"] = json!(offset);
-        }
+        let mut row = json!(item);
+        row["name"] = json!(d.name);
+        row["kind"] = d.kind.appearance().0.into();
+        row["inputs"] = d
+            .kind
+            .references()
+            .iter()
+            .map(|name| items[name].id)
+            .collect();
         if desktop {
+            row["defaultWidth"] = d.kind.default_width().into();
+            if let Some(size) = d.kind.default_font_size() {
+                row["defaultFontSize"] = size.into();
+            }
             row["line"] = d.line.into();
-            row["inputs"] = d
-                .kind
-                .references()
-                .iter()
-                .map(|name| items[name].id)
-                .collect();
             row["measure"] = measure(scene.shape(&d.name));
         }
         row
@@ -86,17 +104,29 @@ fn changes(scene: &Scene, before: &Scene) -> Value {
     if doc.frame != old.frame {
         delta["frame"] = json!(doc.frame);
     }
+    // The source and object identities are stable for style, lock and visibility edits.
+    if !source_changed {
+        for ((name, item), prior) in doc.objects.iter().zip(old.objects.values()) {
+            if item != prior {
+                delta["itemUpdates"][name] = json!(item);
+            }
+        }
+        return delta;
+    }
     if doc.objects != old.objects
         || scene
             .declarations()
             .iter()
             .zip(before.declarations())
             .any(|(a, b)| {
-                a.name != b.name || a.line != b.line || a.kind.references() != b.kind.references()
+                a.name != b.name
+                    || a.line != b.line
+                    || a.kind.default_font_size() != b.kind.default_font_size()
+                    || a.kind.references() != b.kind.references()
             })
     {
         delta["objects"] = objects(scene, true);
-    } else if source_changed {
+    } else {
         // Compare committed world geometry, even if the last preview already
         // drew the final positions. A moving object can retain its measurement.
         for d in scene.declarations() {
@@ -121,9 +151,21 @@ fn graphics(reply: &mut Value, list: &DisplayList, previous: Option<&DisplayList
             continue;
         }
         let mut item = json!({"key":key,"id":node.id,"layer":node.layer,"order":node.order,
-                             "offset":node.offset,"bounds":node.paint_bounds()});
+                             "locked":node.locked,"offset":node.offset,"bounds":node.paint_bounds()});
+        // Point and label records already carry their names. Construction tools
+        // need the source name and kind only for selectable geometry.
+        if node.layer < 2 {
+            item["name"] = node.name().into();
+            item["kind"] = node.kind.into();
+        }
+        if node.opacity() != 1. {
+            item["opacity"] = node.opacity().into();
+        }
         if old.is_none_or(|prior| !node.same_ink(prior)) {
             item["body"] = json!(node.body());
+            if let Some(pattern) = node.dash_pattern() {
+                item["body"]["dash"] = json!(pattern);
+            }
         }
         if let Some(point) = node.point() {
             item["point"] = json!(point);
@@ -138,6 +180,9 @@ fn graphics(reply: &mut Value, list: &DisplayList, previous: Option<&DisplayList
         .flat_map(|last| last.nodes.keys())
         .filter(|key| !list.nodes.contains_key(key))
         .map(|key| Value::from(*key));
+    if previous.is_none_or(|old| old.hidden_points != list.hidden_points) {
+        reply["hiddenPoints"] = json!(list.hidden_points);
+    }
     reply["upsert"] = Value::Array(updates);
     reply["remove"] = Value::Array(removed.collect());
     reply["center"] = json!(list.frame.center);
@@ -159,20 +204,25 @@ impl Session {
         result["canRedo"] = self.editor.can_redo().into();
     }
 
-    pub fn export(&self) -> Result<String, String> {
-        Ok(DisplayList::build(self.editor.current(), self.last.as_ref())?.svg())
+    pub fn export(&self, format: graphtype::Format) -> Result<String, String> {
+        DisplayList::build(self.editor.current(), self.last.as_ref())?.export(format)
     }
 
     pub fn automate(&mut self, batch: Option<Value>) -> Result<Value, String> {
         let describe = |scene: &Scene| {
             let list = DisplayList::build(scene, None)?;
-            let mut marks: Vec<_> = list
+            let handles: std::collections::HashMap<_, _> = list
                 .nodes
                 .values()
-                .filter(|n| n.point().is_some())
+                .filter_map(|node| node.point())
+                .chain(list.hidden_points.iter().map(|p| &p.point))
+                .map(|point| (&point.name, point))
                 .collect();
-            marks.sort_unstable_by_key(|n| n.order);
-            let points: Vec<_> = marks.iter().filter_map(|n| n.point()).collect();
+            let points: Vec<_> = scene
+                .declarations()
+                .iter()
+                .filter_map(|decl| handles.get(&decl.name))
+                .collect();
             Ok(
                 json!({"source":scene.document().source,"objects":objects(scene,false),"points":points,
                       "warnings":list.warnings,"center":list.frame.center,"scale":list.frame.scale}),
@@ -192,11 +242,27 @@ impl Session {
         Ok(result)
     }
 
+    pub fn dependencies(&self, name: &str) -> Result<Value, String> {
+        let scene = self.editor.current();
+        let dependents = scene.dependents(name)?;
+        let locked: Vec<_> = dependents
+            .iter()
+            .filter(|child| scene.document().objects[*child].locked)
+            .collect();
+        let mut result = json!({"dependents":dependents,"locked":locked});
+        self.status(&mut result);
+        Ok(result)
+    }
+
     pub fn request(&mut self, mut request: Value) -> Result<Value, String> {
         let op = request["op"]
             .as_str()
             .ok_or_else(msg::missing_op)?
             .to_owned();
+        if op == "dependencies" {
+            let name: String = decode(request["name"].take())?;
+            return self.dependencies(&name);
+        }
         let reset = self.last.is_none() || matches!(op.as_str(), "inspect" | "open" | "new");
         let previous = self.last.as_ref().filter(|_| !reset);
         let preview = if matches!(op.as_str(), "move" | "label") {
@@ -221,7 +287,29 @@ impl Session {
         };
         let editor = &mut self.editor;
         let (next, mut result) = match op.as_str() {
-            "export" => return Ok(json!({"ok":true,"svg":self.export()?})),
+            "export" => {
+                let name = request
+                    .get("format")
+                    .map(|v| v.as_str().ok_or_else(msg::unknown_format))
+                    .transpose()?
+                    .unwrap_or("svg");
+                if matches!(name, "pdf" | "emf") {
+                    let page = DisplayList::build(editor.current(), self.last.as_ref())?;
+                    let bytes = if name == "pdf" {
+                        page.pdf()?
+                    } else {
+                        page.emf()?
+                    };
+                    return Ok(json!({"ok":true,"base64":STANDARD.encode(bytes)}));
+                }
+                let format = graphtype::Format::parse(name)?;
+                let key = if format == graphtype::Format::Tikz {
+                    "tikz"
+                } else {
+                    "svg"
+                };
+                return Ok(json!({"ok":true,(key):self.export(format)?}));
+            }
             "inspect" => (DisplayList::build(editor.current(), None)?, json!({})),
             "open" | "new" => {
                 let scene = if op == "new" {

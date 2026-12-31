@@ -1,6 +1,6 @@
 #include "studio.h"
-#include "canvas.h"
-#include "icons.h"
+#include "canvas/canvas.h"
+#include "icons/icons.h"
 #include "inspector.h"
 
 #include <QActionGroup>
@@ -69,7 +69,7 @@ QWidget *Studio::createHeader() {
     auto *menu = new QMenu(file);
     menu->addActions({commands.newFile, commands.open, commands.examples});
     menu->addSeparator();
-    menu->addActions({commands.save, commands.saveAs});
+    menu->addActions({commands.save, commands.saveAs, commands.exportDrawing, commands.print});
     menu->addSeparator();
     menu->addActions({commands.palette, commands.shortcuts});
     file->setMenu(menu);
@@ -112,8 +112,8 @@ QWidget *Studio::createHeader() {
     auto *side = commands.sidebar;
     bindButton(iconButton(right, side->objectName(), side->text(), side->icon()), side);
     separator(right);
-    auto *exportButton = new QPushButton(commands.exportSvg->icon(), commands.exportSvg->text());
-    bindButton(exportButton, commands.exportSvg);
+    auto *exportButton = new QPushButton(commands.exportDrawing->icon(), commands.exportDrawing->text());
+    bindButton(exportButton, commands.exportDrawing);
     right->addWidget(exportButton);
     return header;
 }
@@ -123,18 +123,41 @@ QWidget *Studio::createTools() {
     rail->setObjectName("tools");
     auto *tools = new QVBoxLayout(rail);
     tools->setContentsMargins(7, 14, 8, 10);
-    tools->setSpacing(7);
-    for (auto *command : commands.tools) {
+    tools->setSpacing(4);
+    auto addTool = [&](QAction *command) {
         auto *button = new QToolButton;
         button->setDefaultAction(command);
         button->setObjectName(command->objectName());
         button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         button->setIconSize({21, 21});
-        button->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
-        button->setFixedHeight(53);
-        tools->addWidget(button);
+        button->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
+        button->setMinimumHeight(44);
+        button->setMaximumHeight(53);
+        tools->addWidget(button, 1);
+        return button;
+    };
+    for (auto *command : commands.tools)
+        addTool(command);
+    for (auto *menu : {commands.constructions, commands.marks}) {
+        const bool construct = menu == commands.constructions;
+        menu->setObjectName("drawingMenu");
+        menu->setToolTipsVisible(true);
+        auto *group = menu->menuAction();
+        const auto icon = Icons::get(construct ? Icons::Intersect : Icons::Angle);
+        group->setIcon(icon);
+        group->setCheckable(true);
+        group->setObjectName(construct ? "constructions" : "marks");
+        auto *button = addTool(group);
+        button->setPopupMode(QToolButton::InstantPopup);
+        for (auto *action : menu->actions()) {
+            connect(action, &QAction::toggled, group, [group, action, icon](bool checked) {
+                group->setChecked(checked);
+                group->setIcon(checked ? action->icon() : icon);
+                group->setStatusTip(checked ? action->text() : QString());
+            });
+        }
     }
-    tools->addStretch();
+    tools->addStretch(0);
     return rail;
 }
 
@@ -196,7 +219,7 @@ Studio::Studio() {
     connect(canvas, &Canvas::labelMoved, this, [this](const QString &name, double dx, double dy, bool preview) {
         queueDrag({{"op", "label"}, {"name", name}, {"offset", QJsonArray{dx, dy}}}, preview);
     });
-    connect(canvas, &Canvas::formulaRequested, this, &Studio::addFormula);
+    connect(canvas, &Canvas::annotationRequested, this, &Studio::addAnnotation);
     connect(canvas, &Canvas::selected, panel, &Inspector::select);
     connect(panel, &Inspector::selectionChanged, canvas, &Canvas::setSelection);
     connect(panel, &Inspector::editRequested, this, [this](const QJsonObject &cmd) { submit(cmd); });
