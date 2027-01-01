@@ -8,157 +8,46 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSignalBlocker>
 
 bool Studio::pending() const {
     return source->toPlainText() != document["source"].toString();
 }
 
-bool Studio::idle() const {
-    return !active && moves.empty() && jobs.empty();
+void Studio::updateSchedule() {
+    const bool offline = session.state() == Session::State::Offline;
+    const bool online = session.state() == Session::State::Online;
+    if (session.state() == Session::State::Restoring)
+        showNotice(tr("Restarting the drawing engine…"));
+    retryEngine->setVisible(offline);
+    saveSnapshotButton->setVisible(offline && !document.isEmpty());
+    canvas->setAttribute(Qt::WA_TransparentForMouseEvents, session.blockGestures());
+    canvas->setEnabled(online && !panel->hasDraft());
+    if (source->isReadOnly() != session.busy()) {
+        panel->setBusy(session.busy());
+        updateCommands();
+    }
+    for (auto *action : {commands.save, commands.saveAs, commands.newFile})
+        action->setEnabled(online);
 }
 
 void Studio::apply() {
     if (pending())
-        submit({{"op", "apply"}, {"source", source->toPlainText()}});
+        session.submit({{"op", "apply"}, {"source", source->toPlainText()}});
 }
 
-void Studio::enqueue(Operation start, Completion done) {
-    jobs.push_back({std::move(start), std::move(done)});
-    dispatch();
-}
-
-void Studio::queueDrag(QJsonObject command, bool preview) {
-    // Coalesce only the unsubmitted preview. Each release ends a gesture
-    // and must survive further input until the engine has committed it.
-    if (!moves.empty() && moves.back().value("preview").toBool())
-        moves.pop_back();
-    dragging = preview;
-    command["preview"] = preview;
-    moves.push_back(std::move(command));
-    dispatch();
-}
-
-void Studio::dispatch() {
-    // While a document operation is queued, let the current gesture finish
-    // but don't start another gesture against a soon-to-be replaced view.
-    if (!dragging && !jobs.empty())
-        canvas->setAttribute(Qt::WA_TransparentForMouseEvents);
-    if (active || (dragging && moves.empty()))
-        return;
-    if (idle()) {
-        panel->setBusy(false);
-        updateCommands();
-        canvas->setAttribute(Qt::WA_TransparentForMouseEvents, false);
-        return;
-    }
-
-    active = true;
-    if (!source->isReadOnly()) {
-        panel->setBusy(true);
-        updateCommands();
-    }
-    auto finish = [this] {
-        active = false;
-        dispatch();
-    };
-    if (!moves.empty()) {
-        auto command = std::move(moves.front());
-        moves.pop_front();
-        edit(command, [finish](bool) { finish(); });
-        return;
-    }
-    auto job = std::move(jobs.front());
-    jobs.pop_front();
-    job.start([finish, done = std::move(job.done)](bool ok) {
-        if (done)
-            done(ok);
-        finish();
-    });
-}
-
-void Studio::submit(const QJsonObject &command, Completion done) {
-    enqueue([this, command](Completion finish) { edit(command, finish); }, std::move(done));
-}
-
-void Studio::edit(const QJsonObject &command, Completion done) {
-    session.request(command, [this, command, done = std::move(done)](const QJsonObject &reply) {
-        const bool preview = command["preview"].toBool();
-        const bool ok = reply["ok"].toBool();
-        if (!ok || !canvas->display(reply)) {
-            const auto error = ok ? tr("Could not display the drawing.") : reply["error"].toString();
-            // A rejected release must restore the accepted scene. A missing
-            // base also invalidates the document patch, so recover both together.
-            if ((ok && !reply["reset"].toBool()) || (!ok && !preview && command.contains("preview"))) {
-                edit({{"op", "inspect"}}, [this, done, ok, error](bool recovered) {
-                    if (recovered && !ok)
-                        showNotice(error, true);
-                    done(ok && recovered);
-                });
-            } else {
-                showNotice(error, true);
-                done(false);
-            }
-            return;
-        }
-
-        if (preview) {
-            const auto offset = command["offset"].toArray();
-            const auto x = offset.isEmpty() ? command["x"].toDouble() : offset.at(0).toDouble();
-            const auto y = offset.isEmpty() ? command["y"].toDouble() : offset.at(1).toDouble();
-            showNotice(QString("%1   (%2, %3)").arg(command["name"].toString())
-                           .arg(x, 0, 'f', 3).arg(y, 0, 'f', 3));
-            emit previewApplied(x, y);
-        } else {
-            updateDocument(reply, command["op"] == "open" || command["op"] == "new");
-            updateControls();
-        }
-        // QWidget::update schedules painting. Start the next request now,
-        // before the event loop paints the frame we just accepted.
-        done(true);
-    });
-}
-
-void Studio::updateDocument(const QJsonObject &reply, bool newDocument) {
+void Studio::updateDocument(const QJsonObject &reply, Session::Change change) {
+    const bool restored = change == Session::Change::Restore;
+    const bool starting = saved.isEmpty();
+    const bool newDocument = change == Session::Change::Replace;
     canUndo = reply["canUndo"].toBool();
     canRedo = reply["canRedo"].toBool();
     diagnostics = reply["warnings"].toArray();
+    publicationError = reply["publicationError"].toString();
     const bool reset = reply["reset"].toBool();
-    if (reset) {
-        document = reply["document"].toObject();
-    } else {
-        if (reply.contains("textEdit")) {
-            const auto patch = reply["textEdit"].toArray();
-            auto text = document["source"].toString();
-            text.replace(patch[0].toInteger(), patch[1].toInteger(), patch[2].toString());
-            document["source"] = text;
-        }
-        if (reply["frame"].isNull())
-            document.remove("frame");
-        else if (reply.contains("frame"))
-            document["frame"] = reply["frame"];
-        if (reply.contains("objects")) {
-            QJsonObject items;
-            for (const auto row : reply["objects"].toArray()) {
-                const auto item = row.toObject();
-                QJsonObject object{{"id", item["id"]}, {"color", item["color"]}};
-                for (const auto *key : {"offset", "hidden", "labelHidden", "locked",
-                                        "width", "dash", "fill", "opacity", "arrow", "fontSize"}) {
-                    if (item.contains(key))
-                        object[key] = item[key];
-                }
-                items.insert(item["name"].toString(), object);
-            }
-            document["objects"] = items;
-        } else if (reply.contains("itemUpdates")) {
-            auto items = document["objects"].toObject();
-            const auto updates = reply["itemUpdates"].toObject();
-            for (auto it = updates.begin(); it != updates.end(); ++it)
-                items.insert(it.key(), it.value());
-            document["objects"] = items;
-        }
-    }
-    if ((reset || reply.contains("textEdit")) && pending()) {
+    const bool updateText = !restored && (reply.contains("textEdit") || (reset && (newDocument || pending())));
+    if (updateText && pending()) {
         const QSignalBlocker block(source);
         if (reset) {
             source->setPlainText(document["source"].toString());
@@ -170,15 +59,26 @@ void Studio::updateDocument(const QJsonObject &reply, bool newDocument) {
             cursor.insertText(patch[2].toString());
         }
     }
-    if (reset || reply.contains("textEdit"))
+    if (updateText)
         source->document()->clearUndoRedoStacks();
     panel->updateScene(reply, newDocument);
+    if (starting || newDocument) {
+        path.clear();
+        recoveredFrom.reset();
+        saved = document;
+        canvas->setFocus();
+    }
     if (newDocument) {
-        canvas->resetView();
+        canvas->resetDocumentView();
         commands.select->setChecked(true);
         canvas->setTool(Canvas::Tool::Select);
         canvas->setFocus();
     }
+    updateControls();
+    if (restored)
+        panel->pauseInput(false);
+    if (restored && !starting)
+        showNotice(tr("Engine restarted. The last confirmed drawing was restored. Unconfirmed actions were cancelled and drawing undo history was cleared."), true);
 }
 
 void Studio::showNotice(const QString &message, bool problem) {
@@ -191,13 +91,23 @@ void Studio::showNotice(const QString &message, bool problem) {
 void Studio::updateControls() {
     bool draft = pending();
     auto filename = path.isEmpty() ? tr("Untitled") : QFileInfo(path).fileName();
+    if (recoveredFrom)
+        filename = tr("Recovered · %1").arg(recoveredFrom->isEmpty() ? filename : QFileInfo(*recoveredFrom).fileName());
     setWindowTitle(filename + "[*]   —   GraphType");
-    setWindowModified(draft || document != saved);
+    setWindowModified(recoveredFrom.has_value() || draft || document != saved);
+    if (autosave && !document.isEmpty()) {
+        if (isWindowModified())
+            autosave->update(document, source->toPlainText(), recoveredFrom.value_or(path));
+        else {
+            recoveryStatus->hide();
+            autosave->clear();
+        }
+    }
     title->setToolTip(filename);
     title->setText(title->fontMetrics().elidedText(filename, Qt::ElideMiddle, 210)
                    + (isWindowModified() ? "  •" : ""));
 
-    canvas->setEnabled(!draft);
+    canvas->setEnabled(!draft && session.state() == Session::State::Online);
     panel->setDraft(draft);
     if (draft)
         panel->show();
@@ -222,7 +132,6 @@ void Studio::addAnnotation(qint64 id, bool formula) {
     if (anchor.isEmpty() || !idle() || pending())
         return;
     auto *dialog = new QInputDialog(this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setObjectName(formula ? "formulaInput" : "textInput");
     dialog->setWindowTitle((formula ? tr("Formula on %1") : tr("Text on %1")).arg(anchor));
     dialog->setOption(QInputDialog::UsePlainTextEditForTextInput, !formula);
@@ -238,7 +147,7 @@ void Studio::addAnnotation(qint64 id, bool formula) {
         const auto argument = QString::fromUtf8(quoted.sliced(1, quoted.size() - 2));
         addObject("note", (formula ? "formula(" : "text(") + anchor + ", " + argument + ")");
     });
-    dialog->open();
+    panel->openInput(dialog);
 }
 
 void Studio::addObject(const QString &prefix, const QString &expression) {
@@ -254,7 +163,7 @@ void Studio::addObject(const QString &prefix, const QString &expression) {
         ++i;
     const auto name = next(i);
     const auto declaration = name + " = " + expression;
-    submit({{"op", "append"}, {"source", declaration}}, [this, name, declaration](bool ok) {
+    session.submit({{"op", "append"}, {"source", declaration}}, [this, name, declaration](bool ok) {
         if (ok) {
             panel->select(document["objects"].toObject().value(name).toObject().value("id").toInteger());
         } else {
@@ -269,6 +178,10 @@ void Studio::addObject(const QString &prefix, const QString &expression) {
 
 // QPlainTextEdit accepts these keys before Qt dispatches window shortcuts.
 bool Studio::eventFilter(QObject *watched, QEvent *event) {
+    // Native file drops take precedence over the text editor's usual URI
+    // insertion; ordinary text drags and its keyboard shortcuts are unchanged.
+    if ((watched == canvas || watched == source || watched == source->viewport()) && handleFileDrag(event))
+        return true;
     if (watched == source && (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
         const auto *key = static_cast<QKeyEvent *>(event);
         // A text undo can exactly restore the applied source. Keep its redo local

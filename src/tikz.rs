@@ -3,6 +3,8 @@ use crate::{messages as msg, paint::Paint, Point};
 use std::{collections::BTreeSet, fmt::Write};
 use typeset::commands::{lookup, Package, Structure, What};
 
+use crate::publication::Sheet;
+
 const BP: f64 = 72. / 96.;
 
 fn number(value: f64) -> String {
@@ -158,7 +160,7 @@ fn math_source(source: &str) -> Result<String, String> {
 
 // PGF parses dimensionless coordinates as TeX dimensions before scaling.
 fn position(x: f64, y: f64) -> Result<String, String> {
-    if x.abs().max(y.abs()) > 16_383. {
+    if !x.is_finite() || !y.is_finite() || x.abs().max(y.abs()) > 16_383. {
         return Err(msg::tikz_dimensions().into());
     }
     Ok(format!("({},{})", number(x), number(y)))
@@ -167,11 +169,42 @@ fn position(x: f64, y: f64) -> Result<String, String> {
 pub(crate) fn write<'a>(
     nodes: impl Iterator<Item = (&'a Paint, Point, &'a crate::Style)>,
 ) -> Result<String, String> {
+    write_in(nodes, Sheet::default())
+}
+
+pub(crate) fn write_in<'a>(
+    nodes: impl Iterator<Item = (&'a Paint, Point, &'a crate::Style)>,
+    sheet: Sheet,
+) -> Result<String, String> {
+    // Work in final, translated CSS coordinates rather than large off-page
+    // workspace coordinates, including pen and text scaling.
+    let position = |x, y| {
+        let (x, y) = sheet.project((x, y));
+        position(x, y)
+    };
+    let opposite = self::position(sheet.width, sheet.height)?;
+    let bp = BP * sheet.scale;
     let mut body = String::new();
     let mut colors = BTreeSet::new();
     for (paint, (x, y), style) in nodes {
         if let Some(o) = style.opacity {
-            writeln!(body, r"\begin{{scope}}[opacity={}]", number(o)).unwrap();
+            writeln!(
+                body,
+                r"\begin{{scope}}[transparency group,opacity={}]",
+                number(o)
+            )
+            .unwrap();
+        }
+        let (fill, stroke) = paint.component_alpha(style);
+        let component = fill != 1. || stroke != 1.;
+        if component {
+            writeln!(
+                body,
+                r"\begin{{scope}}[fill opacity={},draw opacity={}]",
+                number(fill),
+                number(stroke)
+            )
+            .unwrap();
         }
         let mut dash = String::new();
         if let Some(d) = style.dash {
@@ -179,7 +212,7 @@ pub(crate) fn write<'a>(
                 if dash.is_empty() {
                     dash.push_str(",dash pattern=");
                 }
-                write!(dash, "on {}bp off {}bp ", number(on * BP), number(off * BP)).unwrap();
+                write!(dash, "on {}bp off {}bp ", number(on * bp), number(off * bp)).unwrap();
             }
         }
         match paint {
@@ -190,13 +223,14 @@ pub(crate) fn write<'a>(
                 fill,
             } => {
                 let at = position(*cx, *cy)?;
-                let radius = number(r * BP);
-                if cx.abs().max(cy.abs()) + r > 16_383. {
+                let radius = number(r * bp);
+                let (x, y) = sheet.project((*cx, *cy));
+                if x.abs().max(y.abs()) + r * sheet.scale > 16_383. {
                     return Err(msg::tikz_dimensions().into());
                 }
                 let stroke = color(&mut colors, stroke);
                 let fill = color(&mut colors, fill);
-                let width = number(width * BP);
+                let width = number(width * bp);
                 writeln!(
                     body,
                     r"\draw[draw={stroke},fill={fill},line width={width}bp{dash}] {at} circle[radius={radius}bp];"
@@ -219,7 +253,7 @@ pub(crate) fn write<'a>(
                 writeln!(
                     body,
                     r"\draw[{ink},line width={}bp{dash}] {} -- {tip};",
-                    number(width * BP),
+                    number(width * bp),
                     position(*a, *b)?
                 )
                 .expect("write to string");
@@ -234,7 +268,7 @@ pub(crate) fn write<'a>(
                         writeln!(
                             body,
                             r"\draw[{ink},line width={}bp,line join=round] {} -- {tip} -- {};",
-                            number(width * BP),
+                            number(width * bp),
                             position(*e, *f)?,
                             position(*g, *h)?
                         )
@@ -274,7 +308,7 @@ pub(crate) fn write<'a>(
                     writeln!(
                         body,
                         r"\draw[{ink},line width={}bp,line join=round{dash}] {};",
-                        number(width * BP),
+                        number(width * bp),
                         points.join(" -- ")
                     )
                     .unwrap();
@@ -291,7 +325,7 @@ pub(crate) fn write<'a>(
                 writeln!(
                     body,
                     r"\draw[draw={ink},fill={fill},line width={}bp,line join=round{dash}] {} -- {} -- {} -- cycle;",
-                    number(width * BP),
+                    number(width * bp),
                     position(*a, *b)?,
                     position(*c, *d)?,
                     position(*e, *f)?
@@ -305,8 +339,8 @@ pub(crate) fn write<'a>(
                 for (part, dx, dy) in &label.parts {
                     // Rotate each baseline origin about the text block, then rotate the node in TeX's y-up system.
                     let at = position(x + dx * cos - dy * sin, y + dx * sin + dy * cos)?;
-                    let size = number(part.size * BP);
-                    let leading = number(1.2 * part.size * BP);
+                    let size = number(part.size * bp);
+                    let leading = number(1.2 * part.size * bp);
                     let content = if part.math {
                         let style = if part.display { r"\displaystyle " } else { "" };
                         format!("${style}{}$", math_source(&part.source)?)
@@ -321,6 +355,9 @@ pub(crate) fn write<'a>(
                     .expect("write to string");
                 }
             }
+        }
+        if component {
+            body.push_str("\\end{scope}\n");
         }
         if style.opacity.is_some() {
             body.push_str("\\end{scope}\n");
@@ -339,11 +376,10 @@ pub(crate) fn write<'a>(
     for hex in colors {
         writeln!(out, r"\definecolor{{gt{hex}}}{{HTML}}{{{hex}}}").expect("write to string");
     }
-    out.push_str(r"\begin{document}
-\begin{tikzpicture}[x=0.75bp,y=-0.75bp,every node/.style={anchor=base west,inner sep=0pt,outer sep=0pt}]
-\clip (0,0) rectangle (900,640);
-\fill[white] (0,0) rectangle (900,640);
-");
+    writeln!(out, r"\begin{{document}}
+\begin{{tikzpicture}}[x=0.75bp,y=-0.75bp,every node/.style={{anchor=base west,inner sep=0pt,outer sep=0pt}}]
+\clip (0,0) rectangle {opposite};
+\fill[white] (0,0) rectangle {opposite};").expect("write to string");
     out.push_str(&body);
     out.push_str("\\end{tikzpicture}\n\\end{document}\n");
     Ok(out)

@@ -26,6 +26,7 @@ pub enum Kind {
         rows: Vec<crate::text::Block>,
     },
     Arrow([String; 2]),
+    Measure(String),
     Formula {
         anchor: String,
         latex: String,
@@ -38,6 +39,7 @@ pub enum Kind {
     Circle([String; 2]),
     Line([String; 2]),
     Intersect([String; 2], u8),
+    Common([String; 3]),
     Foot([String; 2]),
     Parallel([String; 2]),
     Perpendicular([String; 2]),
@@ -68,11 +70,13 @@ impl Kind {
             | Self::Parallel(p)
             | Self::Perpendicular(p)
             | Self::Tangent(p, _) => p,
-            Self::Formula { anchor, .. }
+            Self::Measure(anchor)
+            | Self::Formula { anchor, .. }
             | Self::Text { anchor, .. }
             | Self::Ticks(anchor, _)
             | Self::ParallelMark(anchor, _) => std::slice::from_ref(anchor),
-            Self::Triangle(p)
+            Self::Common(p)
+            | Self::Triangle(p)
             | Self::Incircle(p)
             | Self::Circumcircle(p)
             | Self::Bisector(p)
@@ -84,7 +88,11 @@ impl Kind {
     pub fn is_point(&self) -> bool {
         matches!(
             self,
-            Self::Point(..) | Self::Midpoint(_) | Self::Intersect(..) | Self::Foot(_)
+            Self::Point(..)
+                | Self::Midpoint(_)
+                | Self::Intersect(..)
+                | Self::Common(_)
+                | Self::Foot(_)
         )
     }
 
@@ -105,6 +113,11 @@ impl Kind {
         );
         match (self, index) {
             (Self::Legend { .. }, 1..) => {} // Swatches reference appearance, not geometry.
+            (Self::Measure(_), _) => {
+                if target.quantity().is_none() {
+                    return Err(msg::not_measurable(name));
+                }
+            }
             (Self::Text { .. } | Self::Formula { .. }, _) => {
                 if !target.is_point() && !finite {
                     return Err(msg::invalid_anchor(name));
@@ -120,7 +133,7 @@ impl Kind {
                     return Err(msg::not_linear(name));
                 }
             }
-            (Self::Intersect(..), _) => {
+            (Self::Intersect(..) | Self::Common(_), _) => {
                 if !linear && !circle {
                     return Err(msg::not_curve(name));
                 }
@@ -263,9 +276,10 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
     let function = &source[take('(')?];
     // Keep references first for renaming. A legend separates its captions below.
     let required = match function {
-        "ticks" | "parallelmark" => 1,
+        "ticks" | "parallelmark" | "measure" => 1,
         "axis" => 5,
-        "triangle" | "incircle" | "circumcircle" | "angle" | "rightangle" | "bisector" => 3,
+        "triangle" | "incircle" | "circumcircle" | "angle" | "rightangle" | "bisector"
+        | "common" => 3,
         _ => 2,
     };
     let mut arguments = Vec::with_capacity(required);
@@ -336,11 +350,13 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
                 }
             }
             "segment" => Kind::Segment(pair()?),
+            "measure" => Kind::Measure(reference(0)?),
             "arrow" => Kind::Arrow(pair()?),
             "midpoint" => Kind::Midpoint(pair()?),
             "circle" => Kind::Circle(pair()?),
             "line" => Kind::Line(pair()?),
             "intersect" => Kind::Intersect(pair()?, choice),
+            "common" => Kind::Common(triple()?),
             "foot" => Kind::Foot(pair()?),
             "parallel" => Kind::Parallel(pair()?),
             "perpendicular" => Kind::Perpendicular(pair()?),
@@ -553,6 +569,43 @@ pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {
         }
     }
     result.push_str(&source[start..]);
+    Ok(result)
+}
+
+/// Replace only declaration and reference token spans, and translate free coordinates.
+pub(crate) fn instantiate(
+    source: &str,
+    names: &std::collections::BTreeMap<String, String>,
+    (dx, dy): Point,
+) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let mut patches = Vec::new();
+    for line in lines {
+        let count = line.declaration.kind.references().len();
+        for span in std::iter::once(line.name).chain(line.arguments.iter().take(count).cloned()) {
+            let name = &source[span.clone()];
+            patches.push((
+                span,
+                names
+                    .get(name)
+                    .ok_or_else(|| msg::missing_object(name))?
+                    .clone(),
+            ));
+        }
+        if let Kind::Point(x, y) = line.declaration.kind {
+            for ((span, old), delta) in line.arguments.into_iter().zip([x, y]).zip([dx, dy]) {
+                let value = coordinate(old + delta)?;
+                if value != old {
+                    patches.push((span, value.to_string()));
+                }
+            }
+        }
+    }
+    patches.sort_by_key(|(span, _)| span.start);
+    let mut result = source.to_owned();
+    for (span, replacement) in patches.into_iter().rev() {
+        result.replace_range(span, &replacement);
+    }
     Ok(result)
 }
 

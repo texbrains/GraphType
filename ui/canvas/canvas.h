@@ -1,13 +1,18 @@
 #pragma once
 
+#include "snapping.h"
 #include <QJsonObject>
+#include <QJsonArray>
+#include <QSet>
 #include <QList>
+#include <QLineF>
 #include <QPainterPath>
 #include <QPen>
 #include <QPixmap>
 #include <QPolygonF>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -25,23 +30,52 @@ public:
     explicit Canvas(QWidget *parent);
     void setTool(Tool next);
     void setSelection(qint64 id, const QList<qint64> &inputs);
+    void setSelectionSet(const QList<qint64> &ids, qint64 primary, const QList<qint64> &inputs);
+    QList<qint64> visibleObjectIds() const;
+    QPointF worldDelta(QPointF pixels) const;
+    void revealObjects(const QList<qint64> &ids);
+    struct SnapSettings {
+        bool gridVisible = false;
+        bool enabled = false;
+        bool toGrid = true;
+        bool toGeometry = true;
+        bool guides = true;
+        double spacing = 0.; // zero is adaptive 1/2/5 grid
+    };
+    void setSnapSettings(SnapSettings settings);
+    SnapSettings snapSettings() const { return snapConfig; }
+    double gridWorldSpacing() const;
+    void setMotionResolver(std::function<QSet<qint64>(const QList<qint64>&)> resolver);
+
     void setHover(qint64 id);
     QString instruction() const;
     QPointF toWidget(QPointF px) const;
     bool display(const QJsonObject &scene);
     bool canLabel(qint64 id) const;
     bool printPage(QPrinter &printer) const;
+    bool printPage(QPrinter &printer, const QRectF &region, double width = 0.) const;
+    QRectF contentBounds() const { return contentRegion; }
+    double worldScale() const { return scale; }
+    QRectF visibleBounds() const;
+    void fitView();
+    void setPaperPreview(bool enabled);
     void resetView();
+    void resetDocumentView();
+    void cancelDrag();
     void zoomBy(double factor);
 
 signals:
     void toolChanged();
     void add(const QString &prefix, const QString &expression);
     void selected(qint64 id);
+    void selectionSetRequested(const QList<qint64> &ids, qint64 primary);
+    void groupMoved(const QList<qint64> &ids, double dx, double dy, bool preview);
+    void batchLabelsMoved(const QJsonArray &edits, bool preview);
     void hoverChanged(qint64 id);
     void contextRequested(qint64 id, QPoint globalPosition);
     void moved(const QString &name, double x, double y, bool preview);
     void labelMoved(const QString &name, double dx, double dy, bool preview);
+    void dragCancelled();
     void annotationRequested(qint64 id, bool formula);
     void zoomChanged(double zoom);
 
@@ -58,9 +92,20 @@ private:
     void contextMenuEvent(QContextMenuEvent *) override;
 
     QRectF sheet() const;
-    static QRect inkRect(const QRectF &paper, const QRectF &bounds, bool highlighted);
     void zoomAt(QPointF position, double factor);
-    void sendMove(QPointF position, bool preview);
+    void sendMove(QPointF position, bool preview, Qt::KeyboardModifiers modifiers);
+    QPointF worldToWidget(QPointF world) const;
+    QPointF widgetToWorld(QPointF widget) const;
+    Snap::Targets snapTargets(const QSet<qint64> &exclude) const;
+    QPointF snapPosition(QPointF raw, Qt::KeyboardModifiers modifiers, bool duringDrag);
+    void startSnapDrag(const QList<qint64> &ids, QPointF anchor);
+    void clearSnap();
+    QRegion snapOverlayBounds() const;
+    void paintSnapOverlay(QPainter &painter) const;
+    void paintGrid(QPainter &painter) const;
+    void finishMarquee();
+    QRectF marqueeRect() const;
+
 
     struct Ink {
         struct FilledPath {
@@ -82,8 +127,9 @@ private:
         bool readGeometry(const QJsonObject &body, int layer);
         bool readLabel(const QJsonArray &paths);
         void drawLabel(QPainter &painter, QPointF origin, double zoom) const;
-        void draw(QPainter &painter) const;
-        double outlineDistance(QPointF p) const;
+        void draw(QPainter &painter, bool infinite = false, const QRectF &clip = {}) const;
+        QLineF lineIn(const QRectF &clip) const;
+        double outlineDistance(QPointF p, bool infinite = false) const;
     };
 
     enum class Highlight { Off, Selected, Input };
@@ -94,9 +140,12 @@ private:
         int layer = 0;
         qint64 order = 0;
         bool locked = false;
+        bool infinite = false;
         QString name;
         QString kind;
         double opacity = 1;
+        double fillOpacity = 1;
+        double strokeOpacity = 1;
         QRectF bounds;
         QPointF offset;
         QJsonObject point;
@@ -104,15 +153,23 @@ private:
         QPointF labelAnchor;
         std::unique_ptr<Ink> ink;
 
+        bool visibleInk() const {
+            return opacity > 0. && (layer == 3 || strokeOpacity > 0.
+                       || (fillOpacity > 0. && ink && ink->fill.style() != Qt::NoBrush));
+        }
         bool read(const QJsonObject &item);
+        void drawStyled(QPainter &painter, const QRectF &clip) const;
         bool draggable() const { return !locked && ((layer == 3 && kind != "axis") || point["free"].toBool()); }
-        void paint(QPainter &painter, const QRectF &paper, Highlight highlight, bool hovered);
+        void paint(QPainter &painter, const QRectF &paper, const QRectF &clip, Highlight highlight, bool hovered);
     };
 
     struct Pick {
         qint64 id;
         QString name;
     };
+    bool inMarquee(const Fragment &part, const QRectF &box, bool crossing) const;
+    QRect inkRect(const QRectF &paper, const Fragment &part, bool highlighted) const;
+    QRectF drawingClip() const;
     bool hasPicked(qint64 id) const;
     bool accepts(const Fragment &part, Tool mode) const;
     const Fragment *hit(QPointF position, Tool mode) const;
@@ -123,6 +180,12 @@ private:
     QRectF handleRect(const Fragment &handle) const;
     QRegion handleBounds() const;
 
+    SnapSettings snapConfig;
+    std::function<QSet<qint64>(const QList<qint64>&)> motionResolver;
+    QSet<qint64> snapExcluded;
+    Snap::Targets dragSnapTargets;
+    QPointF dragSnapAnchor;
+    std::optional<Snap::Result> activeSnap;
     QBrush desk;
     qint64 serial = -1;
     std::unordered_map<qint64, Fragment> fragments;
@@ -130,13 +193,19 @@ private:
     std::vector<Fragment *> paintOrder;
     Tool tool = Tool::Select;
     qint64 selectedId = 0;
+    QList<qint64> selection;
+    QSet<qint64> selectionIds;
     qint64 hoverId = 0;
     QList<qint64> inputIds;
     QList<Pick> picks;
     QPointF center;
     double scale = 0;
+    QRectF contentRegion{0, 0, 900, 640};
+    bool paperPreview = false;
     double viewZoom = 1;
     QPointF viewShift;
+    double freeViewZoom = 1;
+    QPointF freeViewShift;
     bool spaceHeld = false;
     Qt::MouseButton panButton = Qt::NoButton;
     QPointF panStart;
@@ -146,4 +215,11 @@ private:
     QPointF origin;
     double pixelsPerUnit = 0;
     bool dragging = false;
+    QList<qint64> dragGroup;
+    struct LabelDrag { QString name; QPointF offset; };
+    QList<LabelDrag> dragLabels;
+    bool marquee = false;
+    QPointF marqueeEnd;
+    QList<qint64> marqueeBase;
+    Qt::KeyboardModifiers marqueeModifiers;
 };

@@ -31,7 +31,7 @@
 <td width="50%" valign="top">
 <a href="docs/assets/diameter.svg"><img src="docs/assets/geometry.svg" width="100%" alt="Dynamic geometry"></a><br>
 <b>Dynamic geometry</b><br>
-Construct the midpoint M of segment AB. Moving either endpoint keeps M halfway between A and B.
+Construct the midpoint M of segment AB. Add a length label to AB and drag an endpoint to update both M and the reading.
 </td>
 <td width="50%" valign="top">
 <a href="examples/triangle.txt"><img src="docs/assets/source.svg" width="100%" alt="Source editor"></a><br>
@@ -43,7 +43,7 @@ Select a circle and press <kbd>F4</kbd> to find its declaration. Click a declara
 <td width="50%" valign="top">
 <a href="docs/assets/circles.svg"><img src="docs/assets/formats.svg" width="100%" alt="Save and export"></a><br>
 <b>Save and export</b><br>
-Save the editable drawing as JSON. Print it or export PDF, EMF or TikZ. For <a href="docs/development.md#publication-from-a-desktop-session">SVG</a>, choose text outlines, editable text or embedded font subsets.
+Save the editable drawing as a native `.gtype` (UTF-8 JSON). Print from a single in-app device and page preview, or export PDF, EMF or TikZ. For <a href="docs/development.md#publication-from-a-desktop-session">SVG</a>, choose text outlines, editable text or embedded font subsets.
 </td>
 <td width="50%" valign="top">
 <a href="docs/development.md#mcp"><img src="docs/assets/preview.svg" width="100%" alt="MCP server"></a><br>
@@ -55,7 +55,7 @@ Inspect a drawing and preview edits before applying them. The MCP server runs in
 
 ## Get started
 
-GraphType is a scientific drawing editor in early development. The desktop app supports English and Simplified Chinese. To switch, click the globe icon, choose a language and restart the editor.
+GraphType is a scientific drawing editor in early development. The desktop app supports English and Simplified Chinese. Click the globe icon to switch languages immediately without restarting or losing your drawing history.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
@@ -69,27 +69,22 @@ ctest --test-dir build -C Release --output-on-failure
 
 Run · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./build/rust/release/GraphTypeStudio`
 
+The canvas extends beyond the reference paper: pan and zoom freely, fit the drawing view with **F**, or toggle **Paper preview**. Search and fold grouped objects, select with Ctrl/Shift or drag a marquee, move construction groups, copy/paste editable dependency closures, and batch-edit common styles. Fold source sections without changing declarations and collapse the properties panel. Use transient geometry/grid snapping, smart alignment guides, six alignments, and equal center or edge-gap distribution. Publication offers automatic, current-view, original-paper or custom regions, fixed world-to-paper scale or explicit physical size, and in-app printing preview. [Workspace guide](docs/workspace.md)
+
+On Windows, register the current built editor for `.gtype` files using **File → Register .gtype file type…**, or run `GraphTypeStudio.exe --register-file-association`. Registration is per-user, uses the same icon for the application and native drawings, adds GraphType to **Open with**, and assigns the fallback only if no default association exists; it leaves existing defaults untouched. Double-clicking an associated drawing launches the editor with that filename. Keep the registered executable (and its sibling engine and Qt runtime) at the same location, or register the new build again after moving it. On macOS and Linux, open a drawing by passing its path as a quoted command-line argument; automatic Finder/MIME registration is not supplied by the unpackaged build.
+Drag a local `.gtype` file onto the editor. An empty untitled workspace opens it directly; otherwise choose a new window, replace after the unsaved-changes check, or append as a single undoable editable merge. **File → Append drawing…** provides the same merge without dragging.
+
 Open **File → Examples** to start from an editable drawing. Use **Ctrl+Shift+P** to search commands or **File → Keyboard shortcuts** to see the bindings. [Development guide](docs/development.md#desktop)
 
 ## Examples
 
-[Triangle with incircle and circumcircle](examples/triangle.txt) · [Two circles on a diameter](examples/circles.txt)
+**Complete quadrilateral.** Open the native drawing and drag an endpoint of one of the four lines. The 16 in/excenters, 24 diameter circles, 16 additional triple intersections and eight eight-point circles retain their constructive relationships. The red and blue groups have radical axes through the Miquel point.
 
-[Orthocenter of a triangle](examples/orthocenter.txt) · [Tangents from an external point](examples/tangents.txt)
+<p align="center">
+<a href="docs/assets/complete_quadrilateral.svg"><img src="docs/assets/complete_quadrilateral.svg" width="760" alt="Complete quadrilateral circle configuration with two groups of circles"></a>
+</p>
 
-[Triangle midline](examples/midline.txt) · [Similar triangles](examples/similar.txt) · [Inscribed angle](examples/inscribed.txt) · [Forces on an incline](examples/incline.txt)
-
-Open **Source**, paste the example and choose **Apply changes**. Drag C, then undo the move in one step.
-
-```text
-A = (0, 0)
-B = (4, 0)
-C = (1, 3)
-
-frame = triangle(A, B, C)
-inner = incircle(A, B, C)
-outer = circumcircle(A, B, C)
-```
+[complete_quadrilateral.gtype](examples/complete_quadrilateral.gtype) · [Construction and verification (Chinese)](docs/complete-quadrilateral.md) · [More examples](examples)
 
 <a id="mcp"></a>
 
@@ -106,5 +101,7 @@ Read the revision with `scene.inspect`. Use [`scene.apply`](docs/development.md#
 ## How it works
 
 The Qt canvas and source editor share one Rust drawing model. GraphType uses the [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) typesetting library for point labels, formulas and text blocks. The TexType app is optional.
+
+If the drawing engine stops, the desktop editor tries to [restore the last confirmed drawing](docs/development.md#engine-recovery). Your source draft stays in the window. Drawing undo history starts over after a restart. The editor also autosaves the last confirmed drawing and any unapplied source draft locally; recovery opens a new editable drawing without overwriting the original.
 
 [Development guide](docs/development.md) · <a href="docs/README.md">Design notes (Chinese)</a> · [License](LICENSE)

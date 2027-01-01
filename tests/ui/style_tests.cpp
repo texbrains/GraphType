@@ -39,7 +39,7 @@ void checkStyles() {
     waitIdle(studio);
     panel->findChild<QTabWidget *>()->setCurrentIndex(0);
     auto select = [&](const QString &name) {
-        const auto rows = panel->objects->findItems(name, Qt::MatchExactly);
+        const auto rows = panel->objects->findItems(name, Qt::MatchExactly | Qt::MatchRecursive);
         check(rows.size() == 1 && !rows.first()->text(1).isEmpty(), "Missing object or type in inspector");
         panel->objects->setCurrentItem(rows.first());
         QApplication::processEvents();
@@ -89,14 +89,16 @@ void checkStyles() {
     auto *dash = field<QComboBox>(dialog, "dash");
     dash->setCurrentIndex(dash->findData("dashed"));
     field<QDoubleSpinBox>(dialog, "opacity")->setValue(65);
+    field<QDoubleSpinBox>(dialog, "strokeOpacity")->setValue(40);
     field<QCheckBox>(dialog, "fillEnabled")->click();
+    field<QDoubleSpinBox>(dialog, "fillOpacity")->setValue(25);
     auto *fill = field<QLineEdit>(dialog, "fill");
     fill->clear();
     check(!field<QPushButton>(dialog, "apply")->isEnabled(), "An incomplete fill color was accepted");
     fill->setText("#aabbcc");
     finish(dialog);
     const QJsonObject expected{{"op", "style"}, {"name", "c"}, {"width", 5.25}, {"dash", "dashed"},
-                               {"opacity", 0.65}, {"fill", "#aabbcc"}};
+                               {"opacity", 0.65}, {"strokeOpacity", 0.4}, {"fillOpacity", 0.25}, {"fill", "#aabbcc"}};
     const auto painted = canvas->grab().toImage();
     check(edits.size() == 1 && edits.first().first().toJsonObject() == expected && painted != before,
           "Apply should update the circle with one edit of just the changed fields");
@@ -118,13 +120,18 @@ void checkStyles() {
         auto *font = field<QDoubleSpinBox>(dialog, "fontSize");
         check(font->value() == (QString(id) == "n" ? 21 : 32), "Style editor ignored declared font size");
         font->setValue(27);
+        if (QString(id) == "H") {
+            auto *radius = field<QDoubleSpinBox>(dialog, "pointRadius");
+            check(radius->value() == 7.5, "Wrong default point radius");
+            radius->setValue(2.5);
+        }
         finish(dialog);
     }
     check(panel->source->toPlainText() == source, "Styling rewrote the source");
 
     QTemporaryDir folder;
     check(folder.isValid(), "Cannot create style test folder");
-    const auto file = folder.filePath("styles.json");
+    const auto file = folder.filePath("styles.gtype");
     studio.saveFile(file, [](bool ok) { check(ok, "Cannot save styles"); });
     waitIdle(studio);
     studio.openFile(file, [](bool ok) { check(ok, "Cannot reopen styles"); });
@@ -145,6 +152,8 @@ void checkStyles() {
     check(field<QLineEdit>(dialog, "fill")->text() == "#aabbcc"
               && field<QDoubleSpinBox>(dialog, "width")->value() == 5.25
               && field<QDoubleSpinBox>(dialog, "opacity")->value() == 65
+              && field<QDoubleSpinBox>(dialog, "strokeOpacity")->value() == 40
+              && field<QDoubleSpinBox>(dialog, "fillOpacity")->value() == 25
               && field<QComboBox>(dialog, "dash")->currentData() == "dashed", "Lost circle styles");
     field<QCheckBox>(dialog, "fillEnabled")->click();
     finish(dialog);
@@ -154,7 +163,9 @@ void checkStyles() {
     finish(open(), "resetStyle");
     dialog = open();
     check(!panel->visibleCheck->isChecked() && field<QDoubleSpinBox>(dialog, "width")->value() == originalWidth
-              && field<QDoubleSpinBox>(dialog, "opacity")->value() == 100,
+              && field<QDoubleSpinBox>(dialog, "opacity")->value() == 100
+              && field<QDoubleSpinBox>(dialog, "strokeOpacity")->value() == 100
+              && field<QDoubleSpinBox>(dialog, "fillOpacity")->value() == 100,
           "Reset should restore the original style without showing a hidden circle");
     finish(dialog, "cancelStyle");
 }

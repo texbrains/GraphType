@@ -1,0 +1,14 @@
+A = (0, 0)
+B = (4, 0)
+C = (0, 3)
+
+frame = triangle(A, B, C)
+edge = segment(C, B)
+outer = circumcircle(A, B, C)
+corner = angle(B, A, C)
+
+dist = measure(edge)
+radius = measure(outer)
+opening = measure(corner)
+area = measure(frame)
+coords = measure(C)

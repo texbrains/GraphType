@@ -2,6 +2,21 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="zh_CN" sourcelanguage="en">
 <context>
+    <name>Autosave</name>
+    <message>
+        <source>Cannot create the recovery folder. %1</source>
+        <translation>无法创建恢复文件夹。%1</translation>
+    </message>
+    <message>
+        <source>Cannot lock the recovery copy. %1</source>
+        <translation>无法锁定恢复副本。%1</translation>
+    </message>
+    <message>
+        <source>Could not remove the recovery copy. %1</source>
+        <translation>无法删除恢复副本。%1</translation>
+    </message>
+</context>
+<context>
     <name>Canvas</name>
     <message>
         <source>Select an object. Drag a free point or a label to move it.</source>
@@ -83,6 +98,57 @@
         <source>Select a point, segment or arrow to attach text.</source>
         <translation>选择点、线段或箭头，为其添加文字。</translation>
     </message>
+    <message>
+        <source>Drag the selection to move its construction inputs.</source>
+        <translation>拖动选区以移动其构造输入点。</translation>
+    </message>
+    <message>
+        <source>Point snap</source>
+        <translation>点吸附</translation>
+    </message>
+    <message>
+        <source>Midpoint snap</source>
+        <translation>中点吸附</translation>
+    </message>
+    <message>
+        <source>Center snap</source>
+        <translation>圆心吸附</translation>
+    </message>
+    <message>
+        <source>Intersection snap</source>
+        <translation>交点吸附</translation>
+    </message>
+    <message>
+        <source>Curve snap</source>
+        <translation>曲线吸附</translation>
+    </message>
+    <message>
+        <source>Alignment guide</source>
+        <translation>对齐辅助线</translation>
+    </message>
+    <message>
+        <source>Grid snap</source>
+        <translation>网格吸附</translation>
+    </message>
+</context>
+<context>
+    <name>Engine</name>
+    <message>
+        <source>The drawing engine returned an invalid response.</source>
+        <translation>绘图引擎返回了无法读取的数据。</translation>
+    </message>
+    <message>
+        <source>Could not start the drawing engine. Check the GraphType folder. %1</source>
+        <translation>无法启动绘图引擎，请检查 GraphType 目录。%1</translation>
+    </message>
+    <message>
+        <source>Could not send the command. %1</source>
+        <translation>发送命令失败。%1</translation>
+    </message>
+    <message>
+        <source>The drawing engine is not responding. %1</source>
+        <translation>绘图引擎无响应。%1</translation>
+    </message>
 </context>
 <context>
     <name>Inspector</name>
@@ -141,6 +207,14 @@
     <message>
         <source>Custom color</source>
         <translation>自定义颜色</translation>
+    </message>
+    <message>
+        <source>Add label</source>
+        <translation>标到图上</translation>
+    </message>
+    <message>
+        <source>Add measurement label</source>
+        <translation>添加测量标注</translation>
     </message>
     <message>
         <source>Style…</source>
@@ -229,6 +303,10 @@
     <message>
         <source>Legend</source>
         <translation>图例</translation>
+    </message>
+    <message>
+        <source>Measurement</source>
+        <translation>测量标注</translation>
     </message>
     <message>
         <source>Foot of perpendicular</source>
@@ -342,24 +420,342 @@
         <source>Object color</source>
         <translation>对象颜色</translation>
     </message>
+    <message>
+        <source>Search objects</source>
+        <translation>搜索对象</translation>
+    </message>
+    <message>
+        <source>Expand all</source>
+        <translation>全部展开</translation>
+    </message>
+    <message>
+        <source>Collapse all</source>
+        <translation>全部折叠</translation>
+    </message>
+    <message>
+        <source>Fold all</source>
+        <translation>全部折叠</translation>
+    </message>
+    <message>
+        <source>Unfold all</source>
+        <translation>全部展开</translation>
+    </message>
+    <message>
+        <source>Collapse properties</source>
+        <translation>折叠属性</translation>
+    </message>
+    <message>
+        <source>Expand properties</source>
+        <translation>展开属性</translation>
+    </message>
+    <message>
+        <source>Points</source>
+        <translation>点</translation>
+    </message>
+    <message>
+        <source>Lines and edges</source>
+        <translation>直线与线段</translation>
+    </message>
+    <message>
+        <source>Circles</source>
+        <translation>圆</translation>
+    </message>
+    <message>
+        <source>Shapes</source>
+        <translation>图形</translation>
+    </message>
+    <message>
+        <source>Marks</source>
+        <translation>几何标记</translation>
+    </message>
+    <message>
+        <source>Labels</source>
+        <translation>标注</translation>
+    </message>
+    <message>
+        <source>Charts</source>
+        <translation>统计图</translation>
+    </message>
+    <message>
+        <source>Other</source>
+        <translation>其他</translation>
+    </message>
+    <message>
+        <source>%1 (%2)</source>
+        <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>%1 (%2/%3)</source>
+        <translation>%1 (%2/%3)</translation>
+    </message>
+    <message>
+        <source>No matching objects.</source>
+        <translation>没有匹配的对象。</translation>
+    </message>
+    <message>
+        <source>%1 objects selected</source>
+        <translation>已选中 %1 个对象</translation>
+    </message>
+    <message>
+        <source>Primary object: %1</source>
+        <translation>主对象：%1</translation>
+    </message>
+    <message>
+        <source>Align and distribute</source>
+        <translation>对齐与分布</translation>
+    </message>
+    <message>
+        <source>Select at least three objects to distribute.</source>
+        <translation>至少选择三个对象才能分布。</translation>
+    </message>
+    <message>
+        <source>Select at least two objects to align.</source>
+        <translation>至少选择两个对象才能对齐。</translation>
+    </message>
+    <message>
+        <source>Unlock all selected objects before arranging.</source>
+        <translation>请先解锁所有选中对象。</translation>
+    </message>
+    <message>
+        <source>Arrange visible objects only.</source>
+        <translation>仅可排列可见对象。</translation>
+    </message>
+    <message>
+        <source>Arrange defined objects only.</source>
+        <translation>仅可排列已定义对象。</translation>
+    </message>
+    <message>
+        <source>Infinite lines cannot be arranged by finite bounds.</source>
+        <translation>无限直线无法按有限边界排列。</translation>
+    </message>
+    <message>
+        <source>Arrange geometry and annotations separately.</source>
+        <translation>请分别排列几何对象和标注。</translation>
+    </message>
+    <message>
+        <source>Selected geometry shares construction points and cannot be arranged independently.</source>
+        <translation>所选几何对象共享构造点，无法独立排列。</translation>
+    </message>
+    <message>
+        <source>Unlock the construction inputs before arranging.</source>
+        <translation>请先解锁构造输入对象。</translation>
+    </message>
+</context>
+<context>
+    <name>PrintPreview</name>
+    <message>
+        <source>Print preview</source>
+        <translation>打印预览</translation>
+    </message>
+    <message>
+        <source>Printer</source>
+        <translation>打印机</translation>
+    </message>
+    <message>
+        <source>Save as PDF</source>
+        <translation>另存为 PDF</translation>
+    </message>
+    <message>
+        <source>Destination</source>
+        <translation>目标设备</translation>
+    </message>
+    <message>
+        <source>Copies</source>
+        <translation>份数</translation>
+    </message>
+    <message>
+        <source>Page setup</source>
+        <translation>页面设置</translation>
+    </message>
+    <message>
+        <source>Paper</source>
+        <translation>纸张</translation>
+    </message>
+    <message>
+        <source>Portrait</source>
+        <translation>纵向</translation>
+    </message>
+    <message>
+        <source>Landscape</source>
+        <translation>横向</translation>
+    </message>
+    <message>
+        <source>Orientation</source>
+        <translation>方向</translation>
+    </message>
+    <message>
+        <source>Left margin (mm)</source>
+        <translation>左边距（mm）</translation>
+    </message>
+    <message>
+        <source>Top margin (mm)</source>
+        <translation>上边距（mm）</translation>
+    </message>
+    <message>
+        <source>Right margin (mm)</source>
+        <translation>右边距（mm）</translation>
+    </message>
+    <message>
+        <source>Bottom margin (mm)</source>
+        <translation>下边距（mm）</translation>
+    </message>
+    <message>
+        <source>Drawing layout</source>
+        <translation>图形排版</translation>
+    </message>
+    <message>
+        <source>Automatic (visible objects)</source>
+        <translation>自动（可见对象）</translation>
+    </message>
+    <message>
+        <source>Current view</source>
+        <translation>当前视图</translation>
+    </message>
+    <message>
+        <source>Original paper (900 × 640)</source>
+        <translation>原始图纸（900 × 640）</translation>
+    </message>
+    <message>
+        <source>Custom region</source>
+        <translation>自定义范围</translation>
+    </message>
+    <message>
+        <source>Region</source>
+        <translation>范围</translation>
+    </message>
+    <message>
+        <source>Left (canvas units)</source>
+        <translation>左侧（画布单位）</translation>
+    </message>
+    <message>
+        <source>Top (canvas units)</source>
+        <translation>顶部（画布单位）</translation>
+    </message>
+    <message>
+        <source>Width (canvas units)</source>
+        <translation>宽度（画布单位）</translation>
+    </message>
+    <message>
+        <source>Height (canvas units)</source>
+        <translation>高度（画布单位）</translation>
+    </message>
+    <message>
+        <source>Fit to printable area</source>
+        <translation>适合可打印区域</translation>
+    </message>
+    <message>
+        <source>Physical width</source>
+        <translation>实际宽度</translation>
+    </message>
+    <message>
+        <source>Physical height</source>
+        <translation>实际高度</translation>
+    </message>
+    <message>
+        <source>Document scale (%1 mm per model unit)</source>
+        <translation>文档比例尺（每模型单位 %1 毫米）</translation>
+    </message>
+    <message>
+        <source>Scale</source>
+        <translation>比例</translation>
+    </message>
+    <message>
+        <source>Width (mm)</source>
+        <translation>宽度（mm）</translation>
+    </message>
+    <message>
+        <source>Height (mm)</source>
+        <translation>高度（mm）</translation>
+    </message>
+    <message>
+        <source>Fit preview</source>
+        <translation>适合预览</translation>
+    </message>
+    <message>
+        <source>Zoom out</source>
+        <translation>缩小</translation>
+    </message>
+    <message>
+        <source>Zoom in</source>
+        <translation>放大</translation>
+    </message>
+    <message>
+        <source>Print</source>
+        <translation>打印</translation>
+    </message>
+    <message>
+        <source>This destination supports one copy per job.</source>
+        <translation>当前设备每个任务只支持一份。</translation>
+    </message>
+    <message>
+        <source>Save PDF…</source>
+        <translation>保存 PDF…</translation>
+    </message>
+    <message>
+        <source>The selected printer is unavailable. Choose another destination.</source>
+        <translation>所选打印机不可用，请选择其他设备。</translation>
+    </message>
+    <message>
+        <source>Save printed PDF</source>
+        <translation>保存打印稿 PDF</translation>
+    </message>
+    <message>
+        <source>PDF document (*.pdf)</source>
+        <translation>PDF 文档 (*.pdf)</translation>
+    </message>
+    <message>
+        <source>The margins do not fit the selected paper.</source>
+        <translation>边距不适合所选纸张。</translation>
+    </message>
+    <message>
+        <source>The requested physical size does not fit the printable page. Choose a smaller width, a larger paper size, or fit to page.</source>
+        <translation>指定实际尺寸超出可打印区域。请选择更小宽度、更大纸张或适合页面。</translation>
+    </message>
+    <message>
+        <source>Could not render the print preview.</source>
+        <translation>无法渲染打印预览。</translation>
+    </message>
+    <message>
+        <source>Printed drawing: %1 × %2 mm</source>
+        <translation>打印图形：%1 × %2 mm</translation>
+    </message>
+    <message>
+        <source>Could not print the drawing. Check the printer and try again.</source>
+        <translation>无法打印图形。请检查打印机后重试。</translation>
+    </message>
 </context>
 <context>
     <name>Session</name>
     <message>
-        <source>Could not start the drawing engine. Check the GraphType folder. %1</source>
-        <translation>无法启动绘图引擎，请检查 GraphType 目录。%1</translation>
+        <source>Could not restore the drawing.</source>
+        <translation>无法恢复图稿。</translation>
     </message>
     <message>
-        <source>Could not send the command. %1</source>
-        <translation>发送命令失败。%1</translation>
+        <source>Could not display the drawing.</source>
+        <translation>无法显示图稿。</translation>
+    </message>
+</context>
+<context>
+    <name>SourceEditor</name>
+    <message>
+        <source>Source line numbers and folding</source>
+        <translation>源码行号与折叠</translation>
     </message>
     <message>
-        <source>The drawing engine is not responding. %1</source>
-        <translation>绘图引擎无响应。%1</translation>
+        <source>Fold all</source>
+        <translation>全部折叠</translation>
     </message>
     <message>
-        <source>The drawing engine returned an invalid response.</source>
-        <translation>绘图引擎返回了无法读取的数据。</translation>
+        <source>Unfold all</source>
+        <translation>全部展开</translation>
+    </message>
+    <message>
+        <source>Expand lines %1–%2</source>
+        <translation>展开第 %1–%2 行</translation>
+    </message>
+    <message>
+        <source>Collapse lines %1–%2</source>
+        <translation>折叠第 %1–%2 行</translation>
     </message>
 </context>
 <context>
@@ -433,10 +829,6 @@
         <translation>打开图稿</translation>
     </message>
     <message>
-        <source>The drawing must use UTF-8 encoding.</source>
-        <translation>图稿需要使用 UTF-8 编码。</translation>
-    </message>
-    <message>
         <source>The drawing must be a JSON object.</source>
         <translation>图稿必须是 JSON 对象。</translation>
     </message>
@@ -465,8 +857,16 @@
         <translation>SVG 文字转轮廓 (*.svg)</translation>
     </message>
     <message>
-        <source>Could not print the drawing. Check the printer and try again.</source>
-        <translation>无法打印图稿，请检查打印机后重试。</translation>
+        <source>The engine is offline. Discard all unsaved changes and close?</source>
+        <translation>引擎已断开。要放弃所有未保存的修改并关闭吗？</translation>
+    </message>
+    <message>
+        <source>Save confirmed copy…</source>
+        <translation>另存已确认图稿…</translation>
+    </message>
+    <message>
+        <source>Saved the last confirmed drawing. Unapplied source changes are not included.</source>
+        <translation>已另存最近确认的图稿。副本不含尚未应用的源码修改。</translation>
     </message>
     <message>
         <source>SVG with editable text (*.svg)</source>
@@ -557,8 +957,28 @@
         <translation>无法保存语言设置。</translation>
     </message>
     <message>
-        <source>GraphType will use %1 the next time it starts.</source>
-        <translation>下次启动 GraphType 时将使用%1。</translation>
+        <source>Retry engine</source>
+        <translation>重试启动引擎</translation>
+    </message>
+    <message>
+        <source>Recovery copy error</source>
+        <translation>恢复副本错误</translation>
+    </message>
+    <message>
+        <source>Recovery copy saved</source>
+        <translation>恢复副本已保存</translation>
+    </message>
+    <message>
+        <source>Use Save to write the drawing to its file.</source>
+        <translation>请使用「保存」将图稿写入文件。</translation>
+    </message>
+    <message>
+        <source>Engine offline. %1</source>
+        <translation>引擎已断开。%1</translation>
+    </message>
+    <message>
+        <source>Restarting the drawing engine…</source>
+        <translation>正在重启绘图引擎…</translation>
     </message>
     <message>
         <source>Select</source>
@@ -579,10 +999,6 @@
     <message>
         <source>Zoom out</source>
         <translation>缩小</translation>
-    </message>
-    <message>
-        <source>Show whole page</source>
-        <translation>显示整页</translation>
     </message>
     <message>
         <source>Restore automatic label position</source>
@@ -645,8 +1061,32 @@
         <translation>将 LaTeX 公式附加到点、线段或箭头。</translation>
     </message>
     <message>
-        <source>Print…</source>
-        <translation>打印…</translation>
+        <source>Append drawing…</source>
+        <translation>追加图稿…</translation>
+    </message>
+    <message>
+        <source>Merge a native drawing as new editable objects.</source>
+        <translation>将原生图稿合并为新的可编辑对象。</translation>
+    </message>
+    <message>
+        <source>Register .gtype file type…</source>
+        <translation>注册 .gtype 文件关联…</translation>
+    </message>
+    <message>
+        <source>Recover drawings…</source>
+        <translation>恢复图稿…</translation>
+    </message>
+    <message>
+        <source>Restart drawing engine…</source>
+        <translation>重启绘图引擎…</translation>
+    </message>
+    <message>
+        <source>Restart the engine and clear drawing undo and redo history?</source>
+        <translation>要重启引擎并清空图稿的撤销和重做历史吗？</translation>
+    </message>
+    <message>
+        <source>Restart</source>
+        <translation>重启</translation>
     </message>
     <message>
         <source>Construct</source>
@@ -749,6 +1189,10 @@
         <translation>返回选择工具</translation>
     </message>
     <message>
+        <source>Show length, radius, angle, area or coordinates on the drawing. The label updates as you drag.</source>
+        <translation>在图上标出长度、半径、角度、面积或坐标。拖动时标注自动更新。</translation>
+    </message>
+    <message>
         <source>Hide object</source>
         <translation>隐藏对象</translation>
     </message>
@@ -809,6 +1253,10 @@
         <translation>拖动标注可以手动调整其位置。</translation>
     </message>
     <message>
+        <source>Select an object with a measurement.</source>
+        <translation>请先选中可测量的对象。</translation>
+    </message>
+    <message>
         <source>No source changes to apply or revert.</source>
         <translation>源码尚未修改。</translation>
     </message>
@@ -841,16 +1289,16 @@
         <translation>关闭</translation>
     </message>
     <message>
-        <source>Fit to canvas</source>
-        <translation>适配画布</translation>
-    </message>
-    <message>
-        <source>Could not display the drawing.</source>
-        <translation>无法显示图稿。</translation>
+        <source>Engine restarted. The last confirmed drawing was restored. Unconfirmed actions were cancelled and drawing undo history was cleared.</source>
+        <translation>引擎已重启，已恢复最近确认的图稿。未确认的操作已取消，图稿撤销历史已清空。</translation>
     </message>
     <message>
         <source>Untitled</source>
         <translation>未命名</translation>
+    </message>
+    <message>
+        <source>Recovered · %1</source>
+        <translation>已恢复 · %1</translation>
     </message>
     <message>
         <source>1 object</source>
@@ -919,6 +1367,30 @@
         <translation>拖动 A，DE 始终平行于 BC，长度为 BC 的一半。</translation>
     </message>
     <message>
+        <source>Complete quadrilateral</source>
+        <translation>完全四边形圆系</translation>
+    </message>
+    <message>
+        <source>Drag a line endpoint to explore the 24 diameter circles and eight eight-point circles.</source>
+        <translation>拖动直线端点，观察 24 个直径圆与 8 个八点圆。</translation>
+    </message>
+    <message>
+        <source>Feuerbach’s theorem</source>
+        <translation>费尔巴哈定理</translation>
+    </message>
+    <message>
+        <source>Drag A, B or C. The nine-point circle touches the incircle and all three excircles.</source>
+        <translation>拖动 A、B 或 C。九点圆与内切圆及三个旁切圆相切。</translation>
+    </message>
+    <message>
+        <source>Dynamic measurements</source>
+        <translation>动态测量标注</translation>
+    </message>
+    <message>
+        <source>Drag C to update the length, radius, angle, area and coordinates.</source>
+        <translation>拖动 C，观察长度、半径、角度、面积和坐标如何变化。</translation>
+    </message>
+    <message>
         <source>Similar triangles</source>
         <translation>相似三角形</translation>
     </message>
@@ -982,6 +1454,474 @@
         <source>Explore automatic ticks, axis titles and a two-series legend.</source>
         <translation>查看自动刻度、坐标轴标题和两组数据的图例。</translation>
     </message>
+    <message>
+        <source>Reset view</source>
+        <translation>重置视图</translation>
+    </message>
+    <message>
+        <source>Fit paper composition</source>
+        <translation>适配原始图纸</translation>
+    </message>
+    <message>
+        <source>Fit drawing view</source>
+        <translation>适配图形视图</translation>
+    </message>
+    <message>
+        <source>Paper preview</source>
+        <translation>图纸预览</translation>
+    </message>
+    <message>
+        <source>Publication region</source>
+        <translation>导出范围</translation>
+    </message>
+    <message>
+        <source>Choose the portion of the free canvas to publish. Cropping never changes the drawing.</source>
+        <translation>选择自由画布中需要发布的范围。裁剪不会改变图形内容。</translation>
+    </message>
+    <message>
+        <source>Automatic (visible objects)</source>
+        <translation>自动（可见对象）</translation>
+    </message>
+    <message>
+        <source>Current view</source>
+        <translation>当前视图</translation>
+    </message>
+    <message>
+        <source>Original paper (900 × 640)</source>
+        <translation>原始图纸（900 × 640）</translation>
+    </message>
+    <message>
+        <source>Custom region</source>
+        <translation>自定义范围</translation>
+    </message>
+    <message>
+        <source>Region</source>
+        <translation>范围</translation>
+    </message>
+    <message>
+        <source>Left (canvas units)</source>
+        <translation>左侧（画布单位）</translation>
+    </message>
+    <message>
+        <source>Top (canvas units)</source>
+        <translation>顶部（画布单位）</translation>
+    </message>
+    <message>
+        <source>Width (canvas units)</source>
+        <translation>宽度（画布单位）</translation>
+    </message>
+    <message>
+        <source>Height (canvas units)</source>
+        <translation>高度（画布单位）</translation>
+    </message>
+    <message>
+        <source>Output width (mm)</source>
+        <translation>成品宽度（毫米）</translation>
+    </message>
+    <message>
+        <source>Output: %1 × %2 mm (aspect ratio preserved)</source>
+        <translation>成品：%1 × %2 毫米（保持宽高比）</translation>
+    </message>
+    <message>
+        <source>Choose a GraphType drawing ending in .gtype.</source>
+        <translation>请选择以 .gtype 结尾的 GraphType 图稿。</translation>
+    </message>
+    <message>
+        <source>Append drawing</source>
+        <translation>追加图稿</translation>
+    </message>
+    <message>
+        <source>Could not append %1. %2</source>
+        <translation>无法追加 %1。%2</translation>
+    </message>
+    <message>
+        <source>Drawing appended. Undo once to remove the imported drawing.</source>
+        <translation>已追加图稿。撤销一次即可移除导入的图稿。</translation>
+    </message>
+    <message>
+        <source>Could not register the .gtype file type. %1</source>
+        <translation>无法注册 .gtype 文件关联。%1</translation>
+    </message>
+    <message>
+        <source>GraphType is registered. Your existing default application was preserved. Use Windows Open with to choose GraphType.</source>
+        <translation>已注册 GraphType，保留了现有默认应用。可在 Windows「打开方式」中选择 GraphType。</translation>
+    </message>
+    <message>
+        <source>GraphType is registered to open .gtype files.</source>
+        <translation>已注册 GraphType 为 .gtype 文件打开方式。</translation>
+    </message>
+    <message>
+        <source>The drawing engine is unavailable. Open the file in a new window or restart the engine.</source>
+        <translation>绘图引擎不可用。请在新窗口打开文件或重启引擎。</translation>
+    </message>
+    <message>
+        <source>Open dropped drawing</source>
+        <translation>打开拖入的图稿</translation>
+    </message>
+    <message>
+        <source>The current drawing engine is unavailable. Open the dropped files in new windows?</source>
+        <translation>当前绘图引擎不可用。是否在新窗口打开拖入的文件？</translation>
+    </message>
+    <message>
+        <source>How would you like to open %1?</source>
+        <translation>如何打开 %1？</translation>
+    </message>
+    <message>
+        <source>Open %1 dropped drawings in separate windows?</source>
+        <translation>是否在独立窗口中打开拖入的 %1 个图稿？</translation>
+    </message>
+    <message>
+        <source>Open separately to keep this drawing unchanged, replace it after checking unsaved changes, or append editable objects without overwriting names.</source>
+        <translation>可在独立窗口打开以保留当前图稿；也可检查未保存修改后替换，或追加可编辑对象并自动避免重名。</translation>
+    </message>
+    <message>
+        <source>Open in new window</source>
+        <translation>在新窗口打开</translation>
+    </message>
+    <message>
+        <source>Open in new windows</source>
+        <translation>在新窗口分别打开</translation>
+    </message>
+    <message>
+        <source>Replace current drawing</source>
+        <translation>替换当前图稿</translation>
+    </message>
+    <message>
+        <source>Append to current drawing</source>
+        <translation>追加到当前图稿</translation>
+    </message>
+    <message>
+        <source>The drawing exceeds the 32 MiB file size limit.</source>
+        <translation>图稿超过 32 MiB 文件大小限制。</translation>
+    </message>
+    <message>
+        <source>The drawing must use UTF-8 without a byte order mark.</source>
+        <translation>图稿必须使用不含字节顺序标记的 UTF-8 编码。</translation>
+    </message>
+    <message>
+        <source>Choose a file name ending in .gtype.</source>
+        <translation>请选择以 .gtype 结尾的文件名。</translation>
+    </message>
+    <message>
+        <source>Choose a different file to keep the original drawing intact.</source>
+        <translation>请选择其他文件以保留原始图稿。</translation>
+    </message>
+    <message>
+        <source>Copy objects</source>
+        <translation>复制对象</translation>
+    </message>
+    <message>
+        <source>Paste objects</source>
+        <translation>粘贴对象</translation>
+    </message>
+    <message>
+        <source>Select all visible objects</source>
+        <translation>全选可见对象</translation>
+    </message>
+    <message>
+        <source>Show selected objects</source>
+        <translation>显示选中对象</translation>
+    </message>
+    <message>
+        <source>Hide selected objects</source>
+        <translation>隐藏选中对象</translation>
+    </message>
+    <message>
+        <source>Show selected point names</source>
+        <translation>显示选中点名</translation>
+    </message>
+    <message>
+        <source>Hide selected point names</source>
+        <translation>隐藏选中点名</translation>
+    </message>
+    <message>
+        <source>Unlock selected objects</source>
+        <translation>解锁选中对象</translation>
+    </message>
+    <message>
+        <source>Lock selected objects</source>
+        <translation>锁定选中对象</translation>
+    </message>
+    <message>
+        <source>Delete selected objects</source>
+        <translation>删除选中对象</translation>
+    </message>
+    <message>
+        <source>Move %1 selected objects</source>
+        <translation>移动 %1 个选中对象</translation>
+    </message>
+    <message>
+        <source>Move %1 selected labels</source>
+        <translation>移动 %1 个选中标注</translation>
+    </message>
+    <message>
+        <source>The selected objects are too large for clipboard transfer.</source>
+        <translation>选中对象的数据过大，无法通过剪贴板传递。</translation>
+    </message>
+    <message>
+        <source>Copied %1 objects with their construction dependencies.</source>
+        <translation>已复制 %1 个对象及其构造依赖。</translation>
+    </message>
+    <message>
+        <source>The clipboard does not contain a valid GraphType object package.</source>
+        <translation>剪贴板中没有有效的 GraphType 对象包。</translation>
+    </message>
+    <message>
+        <source>Pasted objects as new editable constructions.</source>
+        <translation>已粘贴为新的可编辑构造。</translation>
+    </message>
+    <message>
+        <source>Delete %1 selected objects and %2 additional dependent objects?</source>
+        <translation>删除 %1 个选中对象以及额外的 %2 个依赖对象？</translation>
+    </message>
+    <message>
+        <source>Cannot delete the selection while selected or dependent objects are locked.</source>
+        <translation>选中对象或其依赖对象已锁定，无法删除。</translation>
+    </message>
+    <message>
+        <source>Could not change the language.</source>
+        <translation>无法切换语言。</translation>
+    </message>
+    <message>
+        <source>No drawings are waiting for recovery.</source>
+        <translation>没有等待恢复的图稿。</translation>
+    </message>
+    <message>
+        <source>Recover drawings</source>
+        <translation>恢复图稿</translation>
+    </message>
+    <message>
+        <source>Recovery copies</source>
+        <translation>恢复副本</translation>
+    </message>
+    <message>
+        <source>Confirmed drawing</source>
+        <translation>已确认图稿</translation>
+    </message>
+    <message>
+        <source>Source</source>
+        <translation>源码</translation>
+    </message>
+    <message>
+        <source>Discard copy…</source>
+        <translation>丢弃副本…</translation>
+    </message>
+    <message>
+        <source>Later</source>
+        <translation>稍后</translation>
+    </message>
+    <message>
+        <source>Recover as new drawing</source>
+        <translation>恢复为新图稿</translation>
+    </message>
+    <message>
+        <source>%1  ·  %2</source>
+        <translation>%1  ·  %2</translation>
+    </message>
+    <message>
+        <source>Copy %1</source>
+        <translation>副本 %1</translation>
+    </message>
+    <message>
+        <source>Cannot read this copy. %1</source>
+        <translation>无法读取此副本。%1</translation>
+    </message>
+    <message>
+        <source>This recovery copy is incomplete.</source>
+        <translation>此恢复副本不完整。</translation>
+    </message>
+    <message>
+        <source>Recover to a new drawing. The original file will stay unchanged.</source>
+        <translation>恢复为新图稿，原始文件保持不变。</translation>
+    </message>
+    <message>
+        <source>Unapplied draft</source>
+        <translation>未应用的草稿</translation>
+    </message>
+    <message>
+        <source>Discard copy</source>
+        <translation>丢弃副本</translation>
+    </message>
+    <message>
+        <source>Permanently remove this recovery copy?</source>
+        <translation>永久删除此恢复副本？</translation>
+    </message>
+    <message>
+        <source>Grid and snap</source>
+        <translation>网格与吸附</translation>
+    </message>
+    <message>
+        <source>Show grid</source>
+        <translation>显示网格</translation>
+    </message>
+    <message>
+        <source>Display the world-coordinate grid (not exported).</source>
+        <translation>显示世界坐标网格（不导出）。</translation>
+    </message>
+    <message>
+        <source>Enable snapping</source>
+        <translation>启用吸附</translation>
+    </message>
+    <message>
+        <source>Snap during point creation and dragging; hold Alt to bypass.</source>
+        <translation>新建点或拖动时吸附；按住 Alt 临时绕过。</translation>
+    </message>
+    <message>
+        <source>Snap to geometry</source>
+        <translation>吸附到几何</translation>
+    </message>
+    <message>
+        <source>Snap to points, midpoints, circle centers, intersections and curves.</source>
+        <translation>吸附到点、中点、圆心、交点和曲线。</translation>
+    </message>
+    <message>
+        <source>Smart alignment guides</source>
+        <translation>智能对齐辅助线</translation>
+    </message>
+    <message>
+        <source>Temporarily align to visible geometry coordinates.</source>
+        <translation>临时对齐可见几何坐标。</translation>
+    </message>
+    <message>
+        <source>Snap to grid</source>
+        <translation>吸附到网格</translation>
+    </message>
+    <message>
+        <source>Snap to grid intersections.</source>
+        <translation>吸附到网格交点。</translation>
+    </message>
+    <message>
+        <source>Grid spacing…</source>
+        <translation>网格间距…</translation>
+    </message>
+    <message>
+        <source>Choose exact world spacing or an adaptive grid.</source>
+        <translation>选择固定世界单位间距或自适应网格。</translation>
+    </message>
+    <message>
+        <source>Grid spacing</source>
+        <translation>网格间距</translation>
+    </message>
+    <message>
+        <source>World units between grid lines (0 = adaptive)</source>
+        <translation>网格线之间的世界单位间距（0 = 自适应）</translation>
+    </message>
+    <message>
+        <source>Align and distribute</source>
+        <translation>对齐与分布</translation>
+    </message>
+    <message>
+        <source>Align left</source>
+        <translation>左对齐</translation>
+    </message>
+    <message>
+        <source>Align horizontal centers</source>
+        <translation>水平居中</translation>
+    </message>
+    <message>
+        <source>Align right</source>
+        <translation>右对齐</translation>
+    </message>
+    <message>
+        <source>Align top</source>
+        <translation>顶端对齐</translation>
+    </message>
+    <message>
+        <source>Align vertical centers</source>
+        <translation>垂直居中</translation>
+    </message>
+    <message>
+        <source>Align bottom</source>
+        <translation>底端对齐</translation>
+    </message>
+    <message>
+        <source>Distribute horizontal centers</source>
+        <translation>水平中心等距分布</translation>
+    </message>
+    <message>
+        <source>Distribute vertical centers</source>
+        <translation>垂直中心等距分布</translation>
+    </message>
+    <message>
+        <source>Distribute horizontal gaps</source>
+        <translation>水平等间隙分布</translation>
+    </message>
+    <message>
+        <source>Distribute vertical gaps</source>
+        <translation>垂直等间隙分布</translation>
+    </message>
+    <message>
+        <source>Align finite objects by their bounds.</source>
+        <translation>按有限对象的边界对齐。</translation>
+    </message>
+    <message>
+        <source>Evenly space object centers.</source>
+        <translation>使对象中心等距排列。</translation>
+    </message>
+    <message>
+        <source>Evenly space gaps between object edges.</source>
+        <translation>使对象边缘间隙相等。</translation>
+    </message>
+    <message>
+        <source>Document scale</source>
+        <translation>文档比例尺</translation>
+    </message>
+    <message>
+        <source>Set the document model unit and physical publication scale.</source>
+        <translation>设置文档模型单位和实际出版比例尺。</translation>
+    </message>
+    <message>
+        <source>Print preview…</source>
+        <translation>打印预览…</translation>
+    </message>
+    <message>
+        <source>Natural scale</source>
+        <translation>原始比例</translation>
+    </message>
+    <message>
+        <source>Document scale (%1 mm per model unit)</source>
+        <translation>文档比例尺（每模型单位 %1 毫米）</translation>
+    </message>
+    <message>
+        <source>Specify physical width</source>
+        <translation>指定实际宽度</translation>
+    </message>
+    <message>
+        <source>Specify physical height</source>
+        <translation>指定实际高度</translation>
+    </message>
+    <message>
+        <source>Sizing</source>
+        <translation>尺寸方式</translation>
+    </message>
+    <message>
+        <source>Output height (mm)</source>
+        <translation>成品高度（毫米）</translation>
+    </message>
+    <message>
+        <source>Describe the model unit independently of the publication scale. Coordinates and measurement values are not converted.</source>
+        <translation>模型单位与出版比例尺独立设置，不转换坐标或测量数值。</translation>
+    </message>
+    <message>
+        <source>Optional, e.g. cm</source>
+        <translation>可选，例如 cm</translation>
+    </message>
+    <message>
+        <source>Model unit</source>
+        <translation>模型单位</translation>
+    </message>
+    <message>
+        <source>Use a fixed publication scale</source>
+        <translation>使用固定出版比例尺</translation>
+    </message>
+    <message>
+        <source>Millimeters per model unit</source>
+        <translation>每模型单位的毫米数</translation>
+    </message>
+    <message>
+        <source>Could not open the drawing in a new window.</source>
+        <translation>无法在新窗口中打开图稿。</translation>
+    </message>
 </context>
 <context>
     <name>StyleEditor</name>
@@ -1000,6 +1940,10 @@
     <message>
         <source>Font size</source>
         <translation>字号</translation>
+    </message>
+    <message>
+        <source>Point radius</source>
+        <translation>点半径</translation>
     </message>
     <message>
         <source>Point name size</source>
@@ -1058,6 +2002,26 @@
         <translation>填充</translation>
     </message>
     <message>
+        <source>Decimal places</source>
+        <translation>小数位数</translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation>单位</translation>
+    </message>
+    <message>
+        <source>Degrees (°)</source>
+        <translation>度 (°)</translation>
+    </message>
+    <message>
+        <source>Radians (rad)</source>
+        <translation>弧度 (rad)</translation>
+    </message>
+    <message>
+        <source>Changing the unit adds a suffix without converting the value.</source>
+        <translation>选择单位只会在数值后添加单位符号，不会换算数值。</translation>
+    </message>
+    <message>
         <source>Opacity</source>
         <translation>不透明度</translation>
     </message>
@@ -1072,6 +2036,18 @@
     <message>
         <source>Enter a six-digit hex color, for example #3565ed.</source>
         <translation>请输入六位十六进制颜色值，例如 #3565ed。</translation>
+    </message>
+    <message>
+        <source>Stroke opacity</source>
+        <translation>描边不透明度</translation>
+    </message>
+    <message>
+        <source>Fill opacity</source>
+        <translation>填充不透明度</translation>
+    </message>
+    <message>
+        <source>Apply %1 to all selected objects (mixed values)</source>
+        <translation>将 %1 应用于所有选中对象（混合值）</translation>
     </message>
 </context>
 </TS>

@@ -13,6 +13,7 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QSettings>
 #include <QTreeWidget>
 
 namespace {
@@ -216,7 +217,7 @@ void checkInspector(Studio &studio, const QJsonObject &scene, const QString &scr
     changed.replace("P = (0, 0)", "P = (-1, 0)").replace("R = (1, 3)", "R = (1, 4)");
     editor->setPlainText(changed);
     click("apply");
-    objects->setCurrentItem(objects->topLevelItem(1));
+    objects->setCurrentItem(objectItem(objects, "Q"));
     click("undo");
     check(editor->toPlainText() == valid && selected() == "Q" && editor->extraSelections().size() == 1
               && editor->extraSelections().first().cursor.blockNumber() == 2,
@@ -229,6 +230,10 @@ void checkInspector(Studio &studio, const QJsonObject &scene, const QString &scr
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     configureApplication(app);
+    QTemporaryDir testSettings;
+    check(testSettings.isValid(), "Cannot isolate test preferences");
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,testSettings.path());
     Translations translations(app);
     Studio studio;
     // The offscreen platform needs a mapped virtual window to dispatch keyboard shortcuts.
@@ -272,13 +277,19 @@ int main(int argc, char **argv) {
     click("circle");
     place(m);
     place(a);
-    check(objects->topLevelItemCount() == 5 && editor->toPlainText().contains("circle(M, A)"),
+    check(objectCount(objects) == 5 && editor->toPlainText().contains("circle(M, A)"),
           "Cannot construct a circle from a derived center");
     const auto links = studio.findChildren<QPushButton *>("input");
     check(links.size() == 3 && links[0]->text() == (chinese ? "圆心 M" : "Center M")
               && links[1]->text() == (chinese ? "经过 A" : "Through A") && !links[2]->isVisible(),
           "Circle properties must distinguish the center and the point on the circle");
-    click("fit");
+    const auto beforeFit = editor->toPlainText();
+    click("fitView");
+    check(editor->toPlainText() == beforeFit, "Fitting the view modified source");
+    auto *fitPaper = studio.findChild<QAction *>("fit");
+    check(fitPaper && fitPaper->isEnabled(), "Paper composition command unavailable");
+    fitPaper->trigger();
+    waitIdle(studio);
     for (int i = 0; i < 6; ++i)
         click("undo");
     check(!studio.isWindowModified() && editor->toPlainText().isEmpty(), "Undo to blank failed");
@@ -294,7 +305,7 @@ int main(int argc, char **argv) {
     check(!canvas->isEnabled(), "Unapplied edits must lock the canvas");
     ctrlEnter(editor);
     waitIdle(studio);
-    check(canvas->isEnabled() && objects->topLevelItemCount() == 8, "Ctrl+Enter did not apply");
+    check(canvas->isEnabled() && objectCount(objects) == 8, "Ctrl+Enter did not apply");
     Session reference;
     const auto scene = request(reference, {{"op", "apply"}, {"source", valid}});
     const auto handles = points(scene);
@@ -356,7 +367,7 @@ int main(int argc, char **argv) {
     mouse(canvas, QEvent::MouseMove, start + QPointF(30, -24));
     mouse(canvas, QEvent::MouseMove, start + QPointF(50, -26));
     mouse(canvas, QEvent::MouseButtonRelease, start + QPointF(60, -54));
-    const auto queued = folder.filePath("after-release.json");
+    const auto queued = folder.filePath("after-release.gtype");
     check(fileAction(studio, &Studio::saveFile, queued), "Save queued behind release failed");
     QObject::disconnect(subscription);
     QFile snapshot(queued);
@@ -389,7 +400,7 @@ int main(int argc, char **argv) {
           "Rejected release did not restore the committed scene");
     click("redo");
     check(editor->toPlainText() == moved, "Rejected release changed history");
-    const auto file = folder.filePath("图稿.json");
+    const auto file = folder.filePath("图稿.gtype");
     const auto svg = folder.filePath("中线.svg");
     editor->appendPlainText("# 中线与圆");
     const auto saved = editor->toPlainText();
@@ -416,10 +427,24 @@ int main(int argc, char **argv) {
     click("restore");
     check(fileAction(studio, &Studio::openFile, file) && editor->toPlainText() == saved, "Invalid draft overwrote the file");
     checkCanvasUpdates();
+    checkSourceFolding();
+    checkWindowPlacement();
+    checkPublicationRegion();
+    checkFreeCanvas();
+    checkMultiInspector();
+    checkP0BatchWorkspace();
+    checkArrangement();
+    checkSnapping();
+    checkPrintPreview();
+    checkFileDrop();
+    checkFileAssociation();
+    checkLanguageSwitch();
     checkWorkspace(studio);
     checkObjectState();
     checkDeletion();
     checkConstructionTools();
     checkStyles();
+    checkRecovery();
+    checkAutosaveDialog();
     qInfo("GraphType UI smoke passed");
 }

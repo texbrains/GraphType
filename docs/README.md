@@ -4,7 +4,7 @@ GraphType 面向需要把数学、实验与工程结果画进论文、讲义和�
 
 **GraphType 是 [TeXBrains](https://texbrains.com/) 旗下的科研绘图产品。** 开发期与 TexType 分开维护，用户可以单独安装和使用。两款产品成熟后再评估集成方式。
 
-第零阶段的可运行范围和构建方法见[中文首页](readme/README.zh-CN.md)和[开发指南](development.md)。[对象与架构](02-scene.md)说明图稿与编辑机制，[验证路线](07-validation.md)列出三平台需要核对的行为。
+第零阶段的可运行范围和构建方法见[中文首页](readme/README.zh-CN.md)和[开发指南](development.md)。[完全四边形圆系](complete-quadrilateral.md)、[动态测量标注](workspace.md#动态测量标注)与[引擎重启](workspace.md#引擎重启与离线另存)可直接试用。[对象与架构](02-scene.md)说明图稿与编辑机制，[验证路线](07-validation.md)列出三平台需要核对的行为和[生产稳定性与交付顺序](07-validation.md#生产稳定性与交付顺序)。
 
 ## 阅读顺序
 

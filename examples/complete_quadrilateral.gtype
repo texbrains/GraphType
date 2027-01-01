@@ -1,0 +1,1016 @@
+{
+  "frame": {
+    "center": [
+      2.3,
+      1.9
+    ],
+    "scale": 36
+  },
+  "source": "# Complete quadrilateral: dynamic circle configuration\n# Move a free endpoint P0..P3 or Q0..Q3; all derived points are constructed.\nP0 = (-3, 0)\nQ0 = (7, 0)\nL0 = line(P0, Q0)\nP1 = (-2.7, 1.3199999999999998)\nQ1 = (6.7, 5.08)\nL1 = line(P1, Q1)\nP2 = (-2.4, 7.74)\nQ2 = (6.4, -1.9400000000000013)\nL2 = line(P2, Q2)\nP3 = (-2.1, -7.4)\nQ3 = (6.1, 9)\nL3 = line(P3, Q3)\nV01 = intersect(L0, L1)\nV02 = intersect(L0, L2)\nV03 = intersect(L0, L3)\nV12 = intersect(L1, L2)\nV13 = intersect(L1, L3)\nV23 = intersect(L2, L3)\n\n# Triangle formed by the other three lines (omit L0)\nB0a = bisector(V13, V12, V23)\nB0b = bisector(V23, V13, V12)\nB0c = bisector(V12, V23, V13)\nE0a = perpendicular(V12, B0a)\nE0b = perpendicular(V13, B0b)\nE0c = perpendicular(V23, B0c)\nI00 = intersect(B0a, B0b)\nI01 = intersect(B0a, E0b)\nI02 = intersect(B0b, E0c)\nI03 = intersect(B0c, E0a)\nD001 = midpoint(I00, I01)\nC001 = circle(D001, I00)\nD002 = midpoint(I00, I02)\nC002 = circle(D002, I00)\nD003 = midpoint(I00, I03)\nC003 = circle(D003, I00)\nD012 = midpoint(I01, I02)\nC012 = circle(D012, I01)\nD013 = midpoint(I01, I03)\nC013 = circle(D013, I01)\nD023 = midpoint(I02, I03)\nC023 = circle(D023, I02)\nT0 = circumcircle(V12, V13, V23)\n\n# Triangle formed by the other three lines (omit L1)\nB1a = bisector(V03, V02, V23)\nB1b = bisector(V23, V03, V02)\nB1c = bisector(V02, V23, V03)\nE1a = perpendicular(V02, B1a)\nE1b = perpendicular(V03, B1b)\nE1c = perpendicular(V23, B1c)\nI10 = intersect(B1a, B1b)\nI11 = intersect(B1a, E1b)\nI12 = intersect(B1b, E1c)\nI13 = intersect(B1c, E1a)\nD101 = midpoint(I10, I11)\nC101 = circle(D101, I10)\nD102 = midpoint(I10, I12)\nC102 = circle(D102, I10)\nD103 = midpoint(I10, I13)\nC103 = circle(D103, I10)\nD112 = midpoint(I11, I12)\nC112 = circle(D112, I11)\nD113 = midpoint(I11, I13)\nC113 = circle(D113, I11)\nD123 = midpoint(I12, I13)\nC123 = circle(D123, I12)\nT1 = circumcircle(V02, V03, V23)\n\n# Triangle formed by the other three lines (omit L2)\nB2a = bisector(V03, V01, V13)\nB2b = bisector(V13, V03, V01)\nB2c = bisector(V01, V13, V03)\nE2a = perpendicular(V01, B2a)\nE2b = perpendicular(V03, B2b)\nE2c = perpendicular(V13, B2c)\nI20 = intersect(B2a, B2b)\nI21 = intersect(B2a, E2b)\nI22 = intersect(B2b, E2c)\nI23 = intersect(B2c, E2a)\nD201 = midpoint(I20, I21)\nC201 = circle(D201, I20)\nD202 = midpoint(I20, I22)\nC202 = circle(D202, I20)\nD203 = midpoint(I20, I23)\nC203 = circle(D203, I20)\nD212 = midpoint(I21, I22)\nC212 = circle(D212, I21)\nD213 = midpoint(I21, I23)\nC213 = circle(D213, I21)\nD223 = midpoint(I22, I23)\nC223 = circle(D223, I22)\nT2 = circumcircle(V01, V03, V13)\n\n# Triangle formed by the other three lines (omit L3)\nB3a = bisector(V02, V01, V12)\nB3b = bisector(V12, V02, V01)\nB3c = bisector(V01, V12, V02)\nE3a = perpendicular(V01, B3a)\nE3b = perpendicular(V02, B3b)\nE3c = perpendicular(V12, B3c)\nI30 = intersect(B3a, B3b)\nI31 = intersect(B3a, E3b)\nI32 = intersect(B3b, E3c)\nI33 = intersect(B3c, E3a)\nD301 = midpoint(I30, I31)\nC301 = circle(D301, I30)\nD302 = midpoint(I30, I32)\nC302 = circle(D302, I30)\nD303 = midpoint(I30, I33)\nC303 = circle(D303, I30)\nD312 = midpoint(I31, I32)\nC312 = circle(D312, I31)\nD313 = midpoint(I31, I33)\nC313 = circle(D313, I31)\nD323 = midpoint(I32, I33)\nC323 = circle(D323, I32)\nT3 = circumcircle(V01, V02, V12)\n\n# The extra triple intersections. Select unique points by their incidence with all three circles.\nX0 = common(C001, C101, C223)\nX1 = common(C001, C123, C201)\nX2 = common(C002, C102, C323)\nX3 = common(C002, C113, C301)\nX4 = common(C003, C202, C313)\nX5 = common(C003, C213, C302)\nX6 = common(C012, C202, C302)\nX7 = common(C012, C213, C313)\nX8 = common(C013, C102, C301)\nX9 = common(C013, C113, C323)\nX10 = common(C023, C101, C201)\nX11 = common(C023, C123, C223)\nX12 = common(C103, C203, C312)\nX13 = common(C103, C212, C303)\nX14 = common(C112, C203, C303)\nX15 = common(C112, C212, C312)\n\n# The eight eight-point circles; a noncollinear triple defines each.\nK0 = circumcircle(I00, I10, I23)\nK1 = circumcircle(I00, I13, I20)\nK2 = circumcircle(I01, I11, I22)\nK3 = circumcircle(I01, I12, I21)\nK4 = circumcircle(I02, I11, I20)\nK5 = circumcircle(I02, I12, I23)\nK6 = circumcircle(I03, I10, I21)\nK7 = circumcircle(I03, I13, I22)\nM = common(T0, T1, T2)\n\n# Diameters show the orthocentric centers used by each of the 24 circles.\nS001 = segment(I00, I01)\nS002 = segment(I00, I02)\nS003 = segment(I00, I03)\nS012 = segment(I01, I02)\nS013 = segment(I01, I03)\nS023 = segment(I02, I03)\nS101 = segment(I10, I11)\nS102 = segment(I10, I12)\nS103 = segment(I10, I13)\nS112 = segment(I11, I12)\nS113 = segment(I11, I13)\nS123 = segment(I12, I13)\nS201 = segment(I20, I21)\nS202 = segment(I20, I22)\nS203 = segment(I20, I23)\nS212 = segment(I21, I22)\nS213 = segment(I21, I23)\nS223 = segment(I22, I23)\nS301 = segment(I30, I31)\nS302 = segment(I30, I32)\nS303 = segment(I30, I33)\nS312 = segment(I31, I32)\nS313 = segment(I31, I33)\nS323 = segment(I32, I33)\n\n# Radical axes: draw perpendicular to the center line through the Miquel point.\nAM0a = midpoint(I00, I10)\nAM0b = midpoint(I00, I23)\nAL0a = line(I00, I10)\nAL0b = line(I00, I23)\nAP0a = perpendicular(AM0a, AL0a)\nAP0b = perpendicular(AM0b, AL0b)\nO0 = intersect(AP0a, AP0b)\nAM1a = midpoint(I01, I12)\nAM1b = midpoint(I01, I21)\nAL1a = line(I01, I12)\nAL1b = line(I01, I21)\nAP1a = perpendicular(AM1a, AL1a)\nAP1b = perpendicular(AM1b, AL1b)\nO1 = intersect(AP1a, AP1b)\nAM2a = midpoint(I00, I13)\nAM2b = midpoint(I00, I20)\nAL2a = line(I00, I13)\nAL2b = line(I00, I20)\nAP2a = perpendicular(AM2a, AL2a)\nAP2b = perpendicular(AM2b, AL2b)\nO2 = intersect(AP2a, AP2b)\nAM3a = midpoint(I01, I11)\nAM3b = midpoint(I01, I22)\nAL3a = line(I01, I11)\nAL3b = line(I01, I22)\nAP3a = perpendicular(AM3a, AL3a)\nAP3b = perpendicular(AM3b, AL3b)\nO3 = intersect(AP3a, AP3b)\nCL0 = line(O0, O1)\nradical0 = perpendicular(M, CL0)\nCL1 = line(O2, O3)\nradical1 = perpendicular(M, CL1)\n",
+  "objects": {
+    "P0": {
+      "id": 1,
+      "color": "#203f60",
+      "labelHidden": true,
+      "pointRadius": 3.8
+    },
+    "Q0": {
+      "id": 2,
+      "color": "#203f60",
+      "labelHidden": true,
+      "pointRadius": 3.8
+    },
+    "L0": {
+      "id": 3,
+      "color": "#31465f",
+      "width": 1.5
+    },
+    "P1": {
+      "id": 4,
+      "color": "#203f60",
+      "labelHidden": true,
+      "pointRadius": 3.8
+    },
+    "Q1": {
+      "id": 5,
+      "color": "#203f60",
+      "labelHidden": true,
+      "pointRadius": 3.8
+    },
+    "L1": {
+      "id": 6,
+      "color": "#31465f",
+      "width": 1.5
+    },
+    "P2": {
+      "id": 7,
+      "color": "#203f60",
+      "labelHidden": true,
+      "pointRadius": 3.8
+    },
+    "Q2": {
+      "id": 8,
+      "color": "#203f60",
+      "labelHidden": true,
+      "pointRadius": 3.8
+    },
+    "L2": {
+      "id": 9,
+      "color": "#31465f",
+      "width": 1.5
+    },
+    "P3": {
+      "id": 10,
+      "color": "#203f60",
+      "labelHidden": true,
+      "pointRadius": 3.8
+    },
+    "Q3": {
+      "id": 11,
+      "color": "#203f60",
+      "labelHidden": true,
+      "pointRadius": 3.8
+    },
+    "L3": {
+      "id": 12,
+      "color": "#31465f",
+      "width": 1.5
+    },
+    "V01": {
+      "id": 13,
+      "color": "#243e59",
+      "pointRadius": 2.8,
+      "fontSize": 10
+    },
+    "V02": {
+      "id": 14,
+      "color": "#243e59",
+      "pointRadius": 2.8,
+      "fontSize": 10
+    },
+    "V03": {
+      "id": 15,
+      "color": "#243e59",
+      "pointRadius": 2.8,
+      "fontSize": 10
+    },
+    "V12": {
+      "id": 16,
+      "color": "#243e59",
+      "pointRadius": 2.8,
+      "fontSize": 10
+    },
+    "V13": {
+      "id": 17,
+      "color": "#243e59",
+      "pointRadius": 2.8,
+      "fontSize": 10
+    },
+    "V23": {
+      "id": 18,
+      "color": "#243e59",
+      "pointRadius": 2.8,
+      "fontSize": 10
+    },
+    "B0a": {
+      "id": 19,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B0b": {
+      "id": 20,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B0c": {
+      "id": 21,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E0a": {
+      "id": 22,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E0b": {
+      "id": 23,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E0c": {
+      "id": 24,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "I00": {
+      "id": 25,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I01": {
+      "id": 26,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I02": {
+      "id": 27,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I03": {
+      "id": 28,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "D001": {
+      "id": 29,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C001": {
+      "id": 30,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D002": {
+      "id": 31,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C002": {
+      "id": 32,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D003": {
+      "id": 33,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C003": {
+      "id": 34,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D012": {
+      "id": 35,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C012": {
+      "id": 36,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D013": {
+      "id": 37,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C013": {
+      "id": 38,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D023": {
+      "id": 39,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C023": {
+      "id": 40,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "T0": {
+      "id": 41,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B1a": {
+      "id": 42,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B1b": {
+      "id": 43,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B1c": {
+      "id": 44,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E1a": {
+      "id": 45,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E1b": {
+      "id": 46,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E1c": {
+      "id": 47,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "I10": {
+      "id": 48,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I11": {
+      "id": 49,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I12": {
+      "id": 50,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I13": {
+      "id": 51,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "D101": {
+      "id": 52,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C101": {
+      "id": 53,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D102": {
+      "id": 54,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C102": {
+      "id": 55,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D103": {
+      "id": 56,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C103": {
+      "id": 57,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D112": {
+      "id": 58,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C112": {
+      "id": 59,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D113": {
+      "id": 60,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C113": {
+      "id": 61,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D123": {
+      "id": 62,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C123": {
+      "id": 63,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "T1": {
+      "id": 64,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B2a": {
+      "id": 65,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B2b": {
+      "id": 66,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B2c": {
+      "id": 67,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E2a": {
+      "id": 68,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E2b": {
+      "id": 69,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E2c": {
+      "id": 70,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "I20": {
+      "id": 71,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I21": {
+      "id": 72,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I22": {
+      "id": 73,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I23": {
+      "id": 74,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "D201": {
+      "id": 75,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C201": {
+      "id": 76,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D202": {
+      "id": 77,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C202": {
+      "id": 78,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D203": {
+      "id": 79,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C203": {
+      "id": 80,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D212": {
+      "id": 81,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C212": {
+      "id": 82,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D213": {
+      "id": 83,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C213": {
+      "id": 84,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D223": {
+      "id": 85,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C223": {
+      "id": 86,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "T2": {
+      "id": 87,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B3a": {
+      "id": 88,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B3b": {
+      "id": 89,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "B3c": {
+      "id": 90,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E3a": {
+      "id": 91,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E3b": {
+      "id": 92,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "E3c": {
+      "id": 93,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "I30": {
+      "id": 94,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I31": {
+      "id": 95,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I32": {
+      "id": 96,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "I33": {
+      "id": 97,
+      "color": "#e26a43",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "D301": {
+      "id": 98,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C301": {
+      "id": 99,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D302": {
+      "id": 100,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C302": {
+      "id": 101,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D303": {
+      "id": 102,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C303": {
+      "id": 103,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D312": {
+      "id": 104,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C312": {
+      "id": 105,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D313": {
+      "id": 106,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C313": {
+      "id": 107,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "D323": {
+      "id": 108,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "C323": {
+      "id": 109,
+      "color": "#b9c3cf",
+      "width": 0.7
+    },
+    "T3": {
+      "id": 110,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "X0": {
+      "id": 111,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X1": {
+      "id": 112,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X2": {
+      "id": 113,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X3": {
+      "id": 114,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X4": {
+      "id": 115,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X5": {
+      "id": 116,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X6": {
+      "id": 117,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X7": {
+      "id": 118,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X8": {
+      "id": 119,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X9": {
+      "id": 120,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X10": {
+      "id": 121,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X11": {
+      "id": 122,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X12": {
+      "id": 123,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X13": {
+      "id": 124,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X14": {
+      "id": 125,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "X15": {
+      "id": 126,
+      "color": "#147996",
+      "pointRadius": 2.15,
+      "fontSize": 10
+    },
+    "K0": {
+      "id": 127,
+      "color": "#2a73a0",
+      "width": 1.6
+    },
+    "K1": {
+      "id": 128,
+      "color": "#b05245",
+      "width": 1.6
+    },
+    "K2": {
+      "id": 129,
+      "color": "#b05245",
+      "width": 1.6
+    },
+    "K3": {
+      "id": 130,
+      "color": "#2a73a0",
+      "width": 1.6
+    },
+    "K4": {
+      "id": 131,
+      "color": "#2a73a0",
+      "width": 1.6
+    },
+    "K5": {
+      "id": 132,
+      "color": "#b05245",
+      "width": 1.6
+    },
+    "K6": {
+      "id": 133,
+      "color": "#b05245",
+      "width": 1.6
+    },
+    "K7": {
+      "id": 134,
+      "color": "#2a73a0",
+      "width": 1.6
+    },
+    "M": {
+      "id": 135,
+      "color": "#ae6533",
+      "fontSize": 18,
+      "pointRadius": 4.0
+    },
+    "S001": {
+      "id": 136,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S002": {
+      "id": 137,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S003": {
+      "id": 138,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S012": {
+      "id": 139,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S013": {
+      "id": 140,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S023": {
+      "id": 141,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S101": {
+      "id": 142,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S102": {
+      "id": 143,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S103": {
+      "id": 144,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S112": {
+      "id": 145,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S113": {
+      "id": 146,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S123": {
+      "id": 147,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S201": {
+      "id": 148,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S202": {
+      "id": 149,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S203": {
+      "id": 150,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S212": {
+      "id": 151,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S213": {
+      "id": 152,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S223": {
+      "id": 153,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S301": {
+      "id": 154,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S302": {
+      "id": 155,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S303": {
+      "id": 156,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S312": {
+      "id": 157,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S313": {
+      "id": 158,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "S323": {
+      "id": 159,
+      "color": "#aab6c5",
+      "width": 0.6
+    },
+    "AM0a": {
+      "id": 160,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AM0b": {
+      "id": 161,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AL0a": {
+      "id": 162,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AL0b": {
+      "id": 163,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AP0a": {
+      "id": 164,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AP0b": {
+      "id": 165,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "O0": {
+      "id": 166,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AM1a": {
+      "id": 167,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AM1b": {
+      "id": 168,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AL1a": {
+      "id": 169,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AL1b": {
+      "id": 170,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AP1a": {
+      "id": 171,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AP1b": {
+      "id": 172,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "O1": {
+      "id": 173,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AM2a": {
+      "id": 174,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AM2b": {
+      "id": 175,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AL2a": {
+      "id": 176,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AL2b": {
+      "id": 177,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AP2a": {
+      "id": 178,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AP2b": {
+      "id": 179,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "O2": {
+      "id": 180,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AM3a": {
+      "id": 181,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AM3b": {
+      "id": 182,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AL3a": {
+      "id": 183,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AL3b": {
+      "id": 184,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AP3a": {
+      "id": 185,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "AP3b": {
+      "id": 186,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "O3": {
+      "id": 187,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "CL0": {
+      "id": 188,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "radical0": {
+      "id": 189,
+      "color": "#2a73a0",
+      "width": 1.25,
+      "dash": "dashed"
+    },
+    "CL1": {
+      "id": 190,
+      "color": "#52647a",
+      "hidden": true
+    },
+    "radical1": {
+      "id": 191,
+      "color": "#b05245",
+      "width": 1.25,
+      "dash": "dashed"
+    }
+  }
+}

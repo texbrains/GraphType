@@ -322,19 +322,24 @@ pub(crate) fn measure(text: &str, size: f64, math: bool) -> Result<Arc<Layout>, 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Content {
     Formula(String, f64),
+    Plain(String, f64),
     Block(Block),
 }
 
 impl Content {
-    pub fn of(name: &str, kind: &Kind, size: f64) -> Self {
-        match kind {
+    pub fn of(scene: &crate::Scene, decl: &crate::Declaration, size: f64) -> Self {
+        match &decl.kind {
+            Kind::Measure(_) => Self::Plain(
+                scene.measurement_text(decl).expect("defined measurement"),
+                size,
+            ),
             Kind::Formula { latex, .. } => Self::Formula(latex.clone(), size),
             Kind::Text { block, .. } => {
                 let mut block = block.clone();
                 block.size = size;
                 Self::Block(block)
             }
-            _ => Self::Formula(name.replace('_', r"\_"), size),
+            _ => Self::Formula(decl.name.replace('_', r"\_"), size),
         }
     }
 }
@@ -352,6 +357,7 @@ impl Label {
             Content::Formula(latex, size) => {
                 (vec![(cached(latex, *size, Mode::Display)?, 0., 0.)], 0.)
             }
+            Content::Plain(text, size) => (vec![(cached(text, *size, Mode::Plain)?, 0., 0.)], 0.),
             Content::Block(block) => (block.layout()?, block.rotation),
         };
         if !parts

@@ -21,8 +21,17 @@ Run `GraphTypeStudio` from `build/rust/release/`. On Windows the filename ends i
 ### Source layout
 
 - [src](../src/) contains the Rust editor, renderer, session and MCP tools. [tests](../tests/) contains Rust integration tests.
+- `GraphTypeSession` links only Qt Core. The [engine interface](../ui/engine.h) supplies a process backend or a test double. The [session](../ui/session.cpp) serializes operations and owns the [confirmed drawing](../ui/snapshot.cpp).
 - [ui](../ui/) contains the desktop application. [canvas](../ui/canvas/) separates scene updates, painting and input handling. [editor](../ui/editor/) contains the source editor and [icons](../ui/icons/) holds the artwork and icon drawing code.
-- [tests/ui](../tests/ui/) builds as `GraphTypeSmoke` when `BUILD_TESTING` is enabled. The [drag benchmark](../benchmarks/drag.cpp) builds on request as a separate executable.
+- [tests/ui](../tests/ui/) builds the process, queue and desktop tests when `BUILD_TESTING` is enabled. The [drag benchmark](../benchmarks/drag.cpp) builds on request as a separate executable.
+
+### Engine recovery
+
+Use **File → Restart drawing engine…** to restart an idle session. GraphType asks for confirmation if drawing undo or redo history would be lost. It keeps the last confirmed drawing, unsaved state, view, selection, source draft and local text undo history in the desktop process. If the engine exits or stops responding, the editor attempts recovery automatically. An immediate repeat failure leaves the engine offline. Use **Retry engine** or **Save confirmed copy…**. The copy excludes unapplied source changes. Closing the entire application still requires saving your work.
+
+The [process backend](../ui/engine.cpp) gives each child its own buffers and timers. Startup has a three-second deadline. Five seconds without progress on a response ends the connection. The session matches callbacks by process generation and request number. A job can contain several dependent steps, such as applying a draft before writing the file. A disconnect fails the active job and cancels pending work. Check the drawing before repeating an interrupted operation. A regular edit diagnostic leaves the process running.
+
+Recovery sends `open` with the last confirmed editable inputs. Initial startup without a drawing uses `inspect`. Editing resumes after the returned document matches and the canvas accepts the full frame. Preview frames never replace the saved inputs. CTest runs `engine` against real child processes, `session` with controlled replies and `desktop` and `desktop_zh` with the Rust backend and simulated interruptions.
 
 ### Try the editor
 
@@ -34,7 +43,7 @@ Press **A** and pick two points to draw an arrow. Press **T** and click a point,
 
 Press **N** to attach text to a point, segment or arrow. Use Enter for a line break and `$t$` for inline math. In the incline example, try `caption = text(weight, "Force $F$ / N", auto, center, -90, 24, 1.2)`. The final parameters set width, alignment, clockwise rotation, size and line spacing. A width in paper pixels enables wrapping.
 
-Press **V** to drag a point name, formula or text block independently. Its position follows the anchor and survives saving, reopening and SVG export. Right-click it and choose **Restore automatic label position** to resume automatic layout.
+Press **V** to drag a point name, formula, measurement or text block independently. Its position follows the anchor and survives saving, reopening and SVG export. Right-click it and choose **Restore automatic label position** to resume automatic layout.
 
 Use the eye in **Objects** to hide P, Q and R. Select the weight arrow and drag its square tip handle to move P. Click empty space to dismiss the handle. To remove just a point's text, clear **Point name**. The drawing retains the manual label position.
 
@@ -50,11 +59,19 @@ Hover over a shape, object row or input to preview it and read its measurement. 
 
 Open [Tangents from an external point](../examples/tangents.txt) or [Orthocenter of a triangle](../examples/orthocenter.txt). Use **Construct** for lines, intersections, perpendicular feet, parallels, perpendiculars, angle bisectors and tangents. Shift-click the last input to choose a second intersection or tangent. **Marks** adds angle arcs, right angles, length ticks and parallel marks. For tick or parallel marks hold Shift for two or Ctrl for three (Command on macOS).
 
-Select an object and choose **Style…** to change its stroke, fill, opacity, arrowheads or font size. The dialog shows properties that apply to the selection. **Reset style** keeps label offsets and visibility intact. These [style edits](06-mcp.md#构造与样式) work in MCP batches as well.
+Select one or more objects and choose **Style…** to change common applicable properties. The dialog applies only changed fields; geometric strokes and closed fills support independent opacity as well as overall object opacity. The dialog shows properties that apply to the selection. **Reset style** keeps label offsets and visibility intact. These [style edits](06-mcp.md#构造与样式) work in MCP batches as well.
 
 Each declaration defines one object. Try [axes.txt](../examples/axes.txt) for linear ticks, rotated axis titles and a legend that follows the series styles. Changing axis values relabels the axis without rescaling the geometry. You can reference a point before its declaration. Use **Rename object** to preserve identity and update references. A new name typed into the source creates a new object. If the source is invalid, the last valid picture stays visible and the draft remains editable.
 
 The [design book](README.md) describes future plotting, data analysis, simulation and publishing work. The current editor implements the geometry subset above.
+
+### Dynamic measurements
+
+Open [Dynamic measurements](../examples/measurements.txt) and move C. To add a reading, select geometry and click **Add label** in the inspector or choose **Add measurement label** from the context menu or command palette. The new object is selected. Its source declaration takes one reference, for example `dist = measure(edge)`. Segments and arrows give length, circles give radius, angle marks give the smaller interior angle, triangles give unsigned area, and points give coordinates. Constructed points and circles also work.
+
+In **Style…**, select 0–9 decimal places (default 2). Angular units convert the reading between degrees and radians. Length units label the existing coordinates without conversion. Choosing cm means one drawing unit represents one centimetre for this label. Area uses cm² automatically. Paper scale and zoom are independent. Save the drawing to keep the style and manual offset. Copying just the source keeps the reference.
+
+When a target becomes undefined, its measurement disappears until the construction recovers. The drawing can still be saved. A visible unresolved label blocks export, printing and MCP `render.preview`. Fix its input or hide the label. Three collinear points give a valid zero area even though their circumcircle is undefined.
 
 ### Measure dragging
 
@@ -65,7 +82,7 @@ cmake --build build --config Release --target GraphTypeBenchmark
 build/rust/release/GraphTypeBenchmark --language en
 ```
 
-The benchmark uses 512 labeled points in a grid and 255 segments sharing one endpoint. Each mode repeats the same path with five warm-up positions and 100 measured mouse moves. Run comparisons on the same machine at the same display scale.
+The benchmark uses 512 labeled points in a grid, 255 segments sharing one endpoint, and the native 191-object complete quadrilateral with mixed circle intersections and labels. The native case uses a bounded two-dimensional drag path and actual object styles. It also reports open/apply-to-idle time. Each mode repeats the same path with five warm-up positions and 100 measured mouse moves. Run comparisons on the same machine at the same display scale.
 
 | Mode | What to compare |
 | --- | --- |
@@ -75,9 +92,13 @@ The benchmark uses 512 labeled points in a grid and 255 segments sharing one end
 
 All modes include IPC and painting in a hidden Qt window. The benchmark excludes initial layout, the final commit, the compositor and monitor refresh. Each mode checks the committed source and one-step undo. Normal desktop tests also cover saving immediately after release, rejected coordinates and recovery from a missing delta. There is no hardware-dependent timing threshold.
 
+### Headless mixed dependency benchmark
+
+Run `python benchmarks/scene.py build/rust/release/graphtype.exe` separately from the desktop benchmark. It reports cold open/apply, 100 request/response previews per round, commit, undo, SVG publication, JSON bytes, upsert counts, frame and SVG digests, and peak Windows working set. The native drawing is extended to 351 and 511 declarations with deep midpoint chains, circles, edges, unique formulas and dynamic measurements; it verifies committed source and SVG after one undo. `--manual-labels` is a diagnostic mode to separate automatic label placement cost from the remaining pipeline. Do not compare the headless numbers directly to Qt painting times.
+
 ## Core checks
 
-These commands require Rust and Git. They run separately from the two desktop tests.
+These commands require Rust and Git. They run separately from CTest.
 
 ```sh
 cargo fmt --check
@@ -91,7 +112,34 @@ With `graphtype --session`, send one UTF-8 JSON object per line. After applying 
 
 Use `svg-embedded` to receive an `svg` with one font subset per face used on the page. The subset includes the glyphs and shaping data needed to reproduce the text. The writer rejects collections, missing embedding information and nonzero OS/2 `fsType` flags, including the no-subsetting bit. MCP's `render.preview` returns fixed outlines.
 
-For binary files send `{"op":"export","format":"pdf"}` or `{"op":"export","format":"emf"}`. Decode the successful response's `base64` field into bytes. Both formats outline text. PDF supports partial opacity. Classic EMF rejects partially transparent objects. The desktop print command paints the paths through Qt PrintSupport.
+Desktop publication accepts `region: "auto"`, `region: "paper"`, or a rectangle `[left, top, right, bottom]` in canonical projected coordinates. Pass an optional positive `width` in CSS pixels (96 px = 25.4 mm) to scale the output uniformly; otherwise explicit region publication follows the fixed document `publication.mmPerWorldUnit` if declared, or the natural projection. The original drawing and history remain unchanged. `publicationScale` sets optional `modelUnit` and `mmPerWorldUnit` independently in the document. Its undo/reopen state does not convert model coordinates or measurement values. `contentBounds` in each frame is the automatic finite-ink crop, excluding infinite mathematical lines. `infinite: true` marks a retained line in the desktop frame; the client clips it to its viewport. Requests without `region` retain the original 900 × 640 paper export for existing programmatic clients; desktop interactive export always supplies a region.
+
+For binary files send `{"op":"export","format":"pdf"}` or `{"op":"export","format":"emf"}`. Decode the successful response's `base64` field into bytes. Both formats outline text. PDF supports partial opacity. EMF+ Dual carries antialiased floating-point GDI+ paths and a complete classic GDI vector fallback, with a 384 dpi intrinsic preview and unchanged physical page size. Partial opacity is rejected to avoid losing transparency in the classic fallback. The desktop print command paints the paths through Qt PrintSupport.
+
+### Desktop batch editing and clipboard
+
+Send `{"op":"batch","edits":[...],"preview":false}` for one atomic edit or preview from committed state. `{"op":"translate","names":["s","c"],"delta":[1,2],"preview":true}` translates deduplicated free construction inputs. Shared downstream objects recalculate; locked selected objects or inputs reject the transaction. `{"op":"dependencies","names":["A","B"]}` returns the additional dependent union and locked objects; `deleteMany` uses the same names and `cascade` flag. Undo reverses the entire transaction.
+
+Desktop `copy` with a `names` array returns a `payload` containing source, object styles and selected roots; `paste` with that payload and `offset: [dx,dy]` allocates new names and IDs and returns `pastedIds`. The native clipboard MIME is `application/x-graphtype-objects+json` plus readable source text. Clipboard requests are desktop-session operations; MCP advertises the atomic `translate` and `deleteMany` edit variants within `scene.apply`.
+
+### Snapping and arrangement
+
+The Grid and snap menu enables a view-only world grid, transient geometry/grid snapping and smart guides (G toggles grid, S toggles snapping, Alt bypasses). Drag candidates exclude the moved roots and their dependent geometry. `arrange` is an ordinary atomic edit with `names` and `mode`: `left`, `hcenter`, `right`, `top`, `vcenter`, `bottom`, `distribute_horizontal`, `distribute_vertical`, `distribute_horizontal_gaps`, `distribute_vertical_gaps`. Geometric objects must have disjoint movable root sets; standalone labels are arranged by offsets instead of anchor movement. Equal edge gaps reject insufficient outer span instead of overlapping shapes. MCP exposes the same edit.
+
+Native file drops are routed at the canvas, source-editor viewport and Studio boundary; URI drops never become source text. The append path reads validated UTF-8 JSON (32 MiB maximum) and submits `appendDocument` with the donor `document` object in the existing session queue. The Rust engine validates the entire donor, shares the paste name/ID remapping, retains donor declarations and item metadata, and commits a single history entry with `pasted`/`pastedIds`. The target document's publication settings and existing geometry remain intact. New windows launch the application executable as a separate process using a quoted argument list rather than a shell; replacements use the existing unsaved-changes and open workflow. The Windows per-user association is explicit (File menu or `--register-file-association`), with the shared embedded application icon and a quoted open command; no UserChoice registry writes or forced default changes. Other platforms currently open paths through the CLI; package-level OS integration is not included.
+
+For a Windows development build intended to open from Explorer, the application must also launch outside the build shell. From the matching Qt MSVC command environment, deploy the runtime into the executable directory before registering it:
+
+```powershell
+windeployqt --release --translations zh_CN --include-plugins qoffscreen build/rust/release/GraphTypeStudio.exe
+# Translations loads qtbase_zh_CN.qm directly; copy that matching Qt catalog
+# into build/rust/release/translations if windeployqt only creates qt_zh_CN.qm.
+Start-Process -FilePath (Resolve-Path build/rust/release/GraphTypeStudio.exe) -ArgumentList "--register-file-association" -Wait
+```
+
+This is local runtime deployment, not an installer. Do not set the system PATH or change an existing default application just to register a development build. Re-register when the executable location changes.
+
+Printing opens a single in-app QPrintPreviewWidget dialog with the installed printer/PDF destination, supported paper, orientation, margins, device-supported copies, crop and fit/physical width/height/document scale. Device changes refresh the page layout and preview. The explicit Print action submits directly through QPrinter, without a second QPrintDialog; drivers may still prompt for their own output file. The built-in Save as PDF destination uses a file chooser and atomic replacement after rendering. Both paths use `Canvas::printPage`; cancellation never changes the document.
 
 ## Bundled font
 
@@ -120,16 +168,18 @@ Set the client's command to the absolute path of the built `graphtype` executabl
 
 After committing the example, call `scene.dependencies` with `{"name":"A"}` to see M and c in declaration order. The response includes the current revision and the locked dependents. Use that revision for an edit preview. See [object operations](06-mcp.md#对象显隐锁定和删除) for visibility, locking and explicit cascade deletion.
 
-Set the center of a label relative to its anchor with `{"op":"label","name":"M","offset":[20,-35]}` in an edit batch. Offsets are in 900 × 640 page coordinates, positive right and down. Use `"offset":null` for automatic placement.
+Set the center of a label relative to its anchor with `{"op":"label","name":"M","offset":[20,-35]}` in an edit batch. Offsets are in canonical drawing units, positive right and down; 900 × 640 is the reference paper, not a workspace boundary. Use `"offset":null` for automatic placement.
+
+Create a measurement with `append` or `apply`. Its `style` accepts `precision` and `unit`. Check `quantity`, unrounded `measure`, formatted `display` and the scene's `publicationError` in the response. The [measurement batch](06-mcp.md#动态测量标注) is runnable in a new session.
 
 ## Languages
 
-English is the source language and the initial default. The globe menu saves a preference for the next launch. Use `--language en` or `--language zh_CN` for one desktop session. Set `GRAPHTYPE_LANGUAGE=zh_CN` for a standalone engine or MCP process. Language selection affects messages and tool descriptions. Source tokens, JSON fields, tool names and the drawing stay unchanged.
+English is the source language and the initial default. The globe menu switches the live Qt translation and Rust session diagnostic language, and saves the preference for the next launch. The `language` request is not an edit: it changes no drawing revision, frame serial, draft or history. Use `--language en` or `--language zh_CN` for one desktop session. Set `GRAPHTYPE_LANGUAGE=zh_CN` for a standalone engine or MCP process. Language selection affects messages and tool descriptions. Source tokens, JSON fields, tool names and the drawing stay unchanged.
 
-Use `tr()` for Qt text. To refresh the Simplified Chinese catalog, run the Qt kit's translation tool from the repository root, edit the resulting file with Qt Linguist and rebuild.
+Use `tr()` for Qt text. Qt's `qt_add_translations` uses the same kit as the editor. A normal build compiles and embeds the translations. When translatable text changes, run Qt's standard `update_translations` target, edit the catalog in Qt Linguist and rebuild. On Windows, include Qt Declarative in the MSVC kit so `lupdate` can load the matching `Qt6Qml.dll`.
 
 ```sh
-lupdate ui -extensions cpp,h -source-language en -target-language zh_CN -locations none -no-obsolete -ts ui/i18n/graphtype_zh_CN.ts
+cmake --build build --config Release --target update_translations
 ```
 
 For another locale, register its catalog in [CMake](../CMakeLists.txt), add its language code to [the loader](../ui/translations.h) and the toolbar, and translate [engine messages](../src/messages.rs). Exercise the same drawing and file operations in each locale. The [README translations](readme/) have their own language list.

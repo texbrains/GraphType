@@ -10,6 +10,8 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 
 #include <optional>
 #include <utility>
@@ -17,6 +19,24 @@
 inline void check(bool passed, const char *message) {
     if (!passed)
         qFatal("%s", message);
+}
+
+// Object rows are nested under disclosure-only type groups.
+inline QTreeWidgetItem *objectItem(QTreeWidget *objects, const QString &name) {
+    const auto rows = objects->findItems(name, Qt::MatchExactly | Qt::MatchRecursive);
+    for (auto *row : rows) {
+        if (row->data(0, Qt::UserRole).toLongLong())
+            return row;
+    }
+    qFatal("Missing object row '%s'", qPrintable(name));
+    return nullptr;
+}
+
+inline int objectCount(QTreeWidget *objects) {
+    int count = 0;
+    for (QTreeWidgetItemIterator it(objects); *it; ++it)
+        count += (*it)->data(0, Qt::UserRole).toLongLong() != 0;
+    return count;
 }
 
 inline void waitFor(auto done, const char *message) {
@@ -35,7 +55,12 @@ inline void waitIdle(const Studio &studio) {
 
 inline QJsonObject request(Session &session, const QJsonObject &command) {
     std::optional<QJsonObject> reply;
-    session.request(command, [&](QJsonObject value) { reply = std::move(value); });
+    session.enqueue([&](Session::Step step) {
+        step.request(command, [&, step](const QJsonObject &value) {
+            reply = value;
+            step.finish(value["ok"].toBool());
+        });
+    });
     waitFor([&] { return reply.has_value(); }, "Missing reference engine reply");
     return *reply;
 }
@@ -73,7 +98,26 @@ inline void mouse(QWidget *target, QEvent::Type type, QPointF position) {
 
 void checkInteractions(Studio &studio, const QJsonObject &scene);
 void checkWorkspace(Studio &studio);
+void checkSourceFolding();
+void checkWindowPlacement();
+void checkPublicationRegion();
+void checkFreeCanvas();
+void checkLanguageSwitch();
+void checkMultiInspector();
+void checkP0BatchWorkspace();
+void checkArrangement();
+void checkSnapping();
+void checkPrintPreview();
+void checkFileDrop();
+void checkFileAssociation();
+void checkMeasurements(Studio &studio);
 void checkObjectState();
 void checkDeletion();
 void checkConstructionTools();
 void checkStyles();
+void checkRecovery();
+void checkAutosaveDialog();
+
+#ifdef _WIN32
+void checkEmfPlayback(const QString &file);
+#endif

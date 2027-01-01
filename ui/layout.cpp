@@ -2,6 +2,7 @@
 #include "canvas/canvas.h"
 #include "icons/icons.h"
 #include "inspector.h"
+#include "translations.h"
 
 #include <QActionGroup>
 #include <QLabel>
@@ -67,11 +68,13 @@ QWidget *Studio::createHeader() {
     auto *file = new QPushButton(tr("File"));
     file->setObjectName("file");
     auto *menu = new QMenu(file);
-    menu->addActions({commands.newFile, commands.open, commands.examples});
+    menu->addActions({commands.newFile, commands.open, commands.appendDrawing, commands.examples, commands.recover});
+    if (commands.fileAssociation->isVisible())
+        menu->addAction(commands.fileAssociation);
     menu->addSeparator();
-    menu->addActions({commands.save, commands.saveAs, commands.exportDrawing, commands.print});
+    menu->addActions({commands.save, commands.saveAs, commands.publicationScale, commands.exportDrawing, commands.print});
     menu->addSeparator();
-    menu->addActions({commands.palette, commands.shortcuts});
+    menu->addActions({commands.palette, commands.shortcuts, commands.restart});
     file->setMenu(menu);
     left->addWidget(file);
     for (auto *command : {commands.undo, commands.redo})
@@ -100,20 +103,54 @@ QWidget *Studio::createHeader() {
     addLanguage("English", "en", QLocale::English);
     addLanguage("简体中文", "zh_CN", QLocale::Chinese);
     language->setMenu(languages);
-    connect(group, &QActionGroup::triggered, this, [this](QAction *action) {
-        QSettings settings;
-        settings.setValue("language", action->data());
-        settings.sync();
-        if (settings.status() != QSettings::NoError)
-            showNotice(tr("Could not save your language preference."), true);
-        else
-            showNotice(tr("GraphType will use %1 the next time it starts.").arg(action->text()));
+    connect(group, &QActionGroup::triggered, this, [this, group, language, file](QAction *action) {
+        const auto code = action->data().toString();
+        group->setEnabled(false);
+        session.enqueue([this, code, language, file](Session::Step step) {
+            step.request({{"op", "language"}, {"language", code}}, [this, step, code, language, file](const QJsonObject &reply) {
+                if (!reply["ok"].toBool() || !Translations::switchTo(code)) {
+                    step.finish(false);
+                    return;
+                }
+                diagnostics = reply["warnings"].toArray();
+                publicationError = reply["publicationError"].toString();
+                file->setText(tr("File"));
+                language->setAccessibleName(tr("Language"));
+                language->setToolTip(tr("Language"));
+                retryEngine->setText(tr("Retry engine"));
+                saveSnapshotButton->setText(tr("Save confirmed copy…"));
+                if (!recoveryStatus->isHidden()) {
+                    const bool error = recoveryStatus->styleSheet().contains("#a3381d");
+                    recoveryStatus->setText(error ? tr("Recovery copy error") : tr("Recovery copy saved"));
+                    if (!error)
+                        recoveryStatus->setToolTip(tr("Use Save to write the drawing to its file."));
+                }
+                panel->retranslate();
+                retranslateCommands();
+                updateControls();
+                step.finish(true);
+            });
+        }, [this, group, code](bool ok) {
+            group->setEnabled(true);
+            for (auto *item : group->actions())
+                item->setChecked(item->data().toString() == QString::fromUtf8(qgetenv("GRAPHTYPE_LANGUAGE")));
+            if (ok) {
+                QSettings settings;
+                settings.setValue("language", code);
+                settings.sync();
+                if (settings.status() != QSettings::NoError)
+                    showNotice(tr("Could not save your language preference."), true);
+            } else {
+                showNotice(tr("Could not change the language."), true);
+            }
+        });
     });
     auto *side = commands.sidebar;
     bindButton(iconButton(right, side->objectName(), side->text(), side->icon()), side);
     separator(right);
     auto *exportButton = new QPushButton(commands.exportDrawing->icon(), commands.exportDrawing->text());
     bindButton(exportButton, commands.exportDrawing);
+    connect(commands.exportDrawing, &QAction::changed, exportButton, [this, exportButton] { exportButton->setText(commands.exportDrawing->text()); });
     right->addWidget(exportButton);
     return header;
 }
@@ -161,16 +198,20 @@ QWidget *Studio::createTools() {
     return rail;
 }
 
-Studio::Studio() {
+Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     setObjectName("studio");
+    setAcceptDrops(true);
     resize(1200, 800);
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     canvas = new Canvas(this);
+    canvas->setAcceptDrops(true);
+    canvas->installEventFilter(this);
     panel = new Inspector(this);
     source = panel->source;
     source->installEventFilter(this);
+    source->viewport()->installEventFilter(this);
     createCommands();
     layout->addWidget(createHeader());
 
@@ -195,6 +236,20 @@ Studio::Studio() {
     notice->setTextFormat(Qt::PlainText);
     notice->setWordWrap(true);
     status->addWidget(notice, 1);
+    recoveryStatus = new QLabel;
+    recoveryStatus->setObjectName("recoveryStatus");
+    recoveryStatus->hide();
+    status->addWidget(recoveryStatus);
+    retryEngine = new QPushButton(tr("Retry engine"));
+    retryEngine->setObjectName("retryEngine");
+    retryEngine->hide();
+    connect(retryEngine, &QPushButton::clicked, &session, &Session::restart);
+    status->addWidget(retryEngine);
+    saveSnapshotButton = new QPushButton(tr("Save confirmed copy…"));
+    saveSnapshotButton->setObjectName("saveSnapshot");
+    saveSnapshotButton->hide();
+    connect(saveSnapshotButton, &QPushButton::clicked, this, &Studio::saveSnapshot);
+    status->addWidget(saveSnapshotButton);
     summary = new QLabel;
     summary->setObjectName("summary");
     status->addWidget(summary);
@@ -202,27 +257,50 @@ Studio::Studio() {
     auto *zoom = new QPushButton("100%");
     zoom->setAccessibleName(commands.resetView->text());
     bindButton(zoom, commands.resetView);
+    connect(commands.resetView, &QAction::changed, zoom, [this, zoom] { zoom->setAccessibleName(commands.resetView->text()); });
     connect(canvas, &Canvas::zoomChanged, zoom, [zoom](double factor) {
-        zoom->setText(QString::number(qRound(factor * 100)) + "%");
+        zoom->setText(QString::number(factor * 100, 'f', factor < 0.1 ? 1 : 0) + "%");
     });
     status->addWidget(zoom);
-    auto *fit = new QPushButton(commands.fit->icon(), commands.fit->text());
-    bindButton(fit, commands.fit);
+    status->addWidget(createSnapControl());
+    auto *preview = new QToolButton;
+    preview->setDefaultAction(commands.paperPreview);
+    preview->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    status->addWidget(preview);
+    auto *fit = new QPushButton(commands.fitView->icon(), commands.fitView->text());
+    bindButton(fit, commands.fitView);
+    connect(commands.fitView, &QAction::changed, fit, [this, fit] { fit->setText(commands.fitView->text()); });
     status->addWidget(fit);
     layout->addWidget(footer);
 
+    canvas->setMotionResolver([this](const QList<qint64> &ids) { return panel->motionAffected(ids); });
     connect(canvas, &Canvas::toolChanged, this, &Studio::updateControls);
     connect(canvas, &Canvas::add, this, &Studio::addObject);
+    connect(canvas, &Canvas::dragCancelled, &session, &Session::cancelDrag);
     connect(canvas, &Canvas::moved, this, [this](const QString &name, double x, double y, bool preview) {
-        queueDrag({{"op", "move"}, {"name", name}, {"x", x}, {"y", y}}, preview);
+        session.drag({{"op", "move"}, {"name", name}, {"x", x}, {"y", y}}, preview);
     });
     connect(canvas, &Canvas::labelMoved, this, [this](const QString &name, double dx, double dy, bool preview) {
-        queueDrag({{"op", "label"}, {"name", name}, {"offset", QJsonArray{dx, dy}}}, preview);
+        session.drag({{"op", "label"}, {"name", name}, {"offset", QJsonArray{dx, dy}}}, preview);
     });
     connect(canvas, &Canvas::annotationRequested, this, &Studio::addAnnotation);
     connect(canvas, &Canvas::selected, panel, &Inspector::select);
-    connect(panel, &Inspector::selectionChanged, canvas, &Canvas::setSelection);
-    connect(panel, &Inspector::editRequested, this, [this](const QJsonObject &cmd) { submit(cmd); });
+    connect(canvas, &Canvas::selectionSetRequested, panel, &Inspector::selectMany);
+    connect(panel, &Inspector::selectionSetChanged, canvas, &Canvas::setSelectionSet);
+    connect(canvas, &Canvas::groupMoved, this, [this](const QList<qint64> &ids, double dx, double dy, bool preview) {
+        QStringList names;
+        for (auto id : ids) {
+            const auto name = panel->nameOf(id);
+            if (name.isEmpty()) return;
+            names.append(name);
+        }
+        session.drag({{"op", "translate"}, {"names", QJsonArray::fromStringList(names)},
+                      {"delta", QJsonArray{dx, dy}}}, preview);
+    });
+    connect(canvas, &Canvas::batchLabelsMoved, this, [this](const QJsonArray &edits, bool preview) {
+        session.drag({{"op", "batch"}, {"edits", edits}}, preview);
+    });
+    connect(panel, &Inspector::editRequested, this, [this](const QJsonObject &cmd) { session.submit(cmd); });
     connect(canvas, &Canvas::hoverChanged, this, [this](qint64 id) {
         if (QToolTip::isVisible())
             QToolTip::hideText();
@@ -231,17 +309,41 @@ Studio::Studio() {
     connect(panel, &Inspector::hoverRequested, canvas, &Canvas::setHover);
     connect(canvas, &Canvas::contextRequested, this, &Studio::showContextMenu);
     connect(panel, &Inspector::contextRequested, this, &Studio::showContextMenu);
-    connect(panel, &Inspector::selectionChanged, this, &Studio::updateCommands);
+    connect(panel, &Inspector::selectionSetChanged, this, &Studio::updateCommands);
     connect(source, &QPlainTextEdit::textChanged, this, &Studio::updateControls);
 
-    setWindowTitle("GraphType");
-    setEnabled(false);
-    submit({{"op", "inspect"}}, [this](bool ok) {
-        if (ok) {
-            saved = document;
-            setEnabled(true);
-            canvas->setFocus();
-            updateControls();
-        }
+    session.setPresenter([this](const QJsonObject &frame) { return canvas->display(frame); });
+    connect(&session, &Session::scheduleChanged, this, &Studio::updateSchedule);
+    connect(&session, &Session::committed, this, &Studio::updateDocument);
+    connect(&session, &Session::problem, this, [this](const QString &reason) { showNotice(reason, true); });
+    connect(&session, &Session::interrupted, this, [this](const QString &reason) {
+        canvas->cancelDrag();
+        panel->pauseInput(true);
+        if (session.state() == Session::State::Offline)
+            showNotice(tr("Engine offline. %1").arg(reason), true);
     });
+    connect(&session, &Session::previewed, this, [this](const QJsonObject &command) {
+        if (command["op"] == "translate") {
+            const auto delta = command["delta"].toArray();
+            const auto x = delta.at(0).toDouble(), y = delta.at(1).toDouble();
+            showNotice(tr("Move %1 selected objects").arg(command["names"].toArray().size())
+                       + QString("  (%1, %2)").arg(x, 0, 'f', 3).arg(y, 0, 'f', 3));
+            emit previewApplied(x, y);
+            return;
+        }
+        if (command["op"] == "batch") {
+            showNotice(tr("Move %1 selected labels").arg(command["edits"].toArray().size()));
+            emit previewApplied(0, 0);
+            return;
+        }
+        const auto offset = command["offset"].toArray();
+        const auto x = offset.isEmpty() ? command["x"].toDouble() : offset.at(0).toDouble();
+        const auto y = offset.isEmpty() ? command["y"].toDouble() : offset.at(1).toDouble();
+        showNotice(QString("%1   (%2, %3)").arg(command["name"].toString())
+                       .arg(x, 0, 'f', 3).arg(y, 0, 'f', 3));
+        emit previewApplied(x, y);
+    });
+
+    setWindowTitle("GraphType");
+    session.submit({{"op", "inspect"}});
 }

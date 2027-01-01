@@ -1,16 +1,25 @@
 #include "source_editor.h"
 
+#include <QAbstractTextDocumentLayout>
 #include <QEvent>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QHelpEvent>
+#include <QKeyEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
+#include <QToolTip>
+#include <utility>
 
 namespace {
 const QColor lineHighlight("#ecf2ff");
+constexpr int foldWidth = 16;
+
 
 class DrawingHighlighter final : public QSyntaxHighlighter {
 public:
@@ -34,31 +43,118 @@ private:
 
 class SourceEditor::Gutter final : public QWidget {
 public:
-    explicit Gutter(SourceEditor *editor) : QWidget(editor), source(editor) {}
+    explicit Gutter(SourceEditor *editor) : QWidget(editor), source(editor) {
+        setObjectName("sourceGutter");
+        setAccessibleName(SourceEditor::tr("Source line numbers and folding"));
+    }
 
 private:
+    QRect rowFor(const QTextBlock &block) const {
+        const auto geometry = source->blockBoundingGeometry(block).translated(source->contentOffset());
+        return QRect(0, qRound(geometry.top()), width(), qRound(geometry.height()));
+    }
+
+    int foldAt(QPoint position) const {
+        if (position.x() < width() - foldWidth)
+            return -1;
+        for (auto block = source->firstVisibleBlock(); block.isValid(); block = block.next()) {
+            if (!block.isVisible())
+                continue;
+            const auto row = rowFor(block);
+            if (row.top() >= height())
+                break;
+            const int start = block.blockNumber();
+            if (row.contains(position) && source->folds.contains(start))
+                return start;
+        }
+        return -1;
+    }
+
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
         painter.setFont(source->font());
         painter.fillRect(rect(), source->palette().base());
+        const int selectedFold = source->enclosingFold(source->declarationLine - 1);
         for (auto block = source->firstVisibleBlock(); block.isValid(); block = block.next()) {
-            const auto line = source->cursorRect(QTextCursor(block));
-            if (line.top() >= height())
+            if (!block.isVisible())
+                continue;
+            const auto row = rowFor(block);
+            if (row.top() >= height())
                 break;
-            const int number = block.blockNumber() + 1;
-            const QRect row(0, line.top(), width(), line.height());
-            const bool selected = number == source->declarationLine;
+            const int start = block.blockNumber();
+            const int number = start + 1;
+            const bool selected = number == source->declarationLine || selectedFold == start;
             if (selected) {
                 painter.fillRect(row, lineHighlight);
                 painter.fillRect(0, row.top(), 2, row.height(), QColor("#3265ed"));
             }
             painter.setPen(QColor(selected ? "#2354ca" : "#787f8c"));
-            painter.drawText(row.adjusted(0, 0, -8, 0), Qt::AlignRight | Qt::AlignVCenter,
+            painter.drawText(row.adjusted(0, 0, -foldWidth - 5, 0), Qt::AlignRight | Qt::AlignVCenter,
                              QString::number(number));
+            if (source->folds.contains(start)) {
+                const QPointF center(width() - foldWidth / 2., row.center().y());
+                const QPolygonF triangle = source->folded(start)
+                    ? QPolygonF{center + QPointF(-2.5, -4), center + QPointF(3, 0), center + QPointF(-2.5, 4)}
+                    : QPolygonF{center + QPointF(-4, -2.5), center + QPointF(4, -2.5), center + QPointF(0, 3)};
+                painter.save();
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setBrush(painter.pen().color());
+                painter.setPen(Qt::NoPen);
+                painter.drawPolygon(triangle);
+                painter.restore();
+            }
         }
     }
 
+    void mousePressEvent(QMouseEvent *event) override {
+        if (event->button() == Qt::LeftButton) {
+            const int start = foldAt(event->position().toPoint());
+            if (start >= 0) {
+                foldPress = true;
+                source->toggleFold(start);
+                QToolTip::hideText();
+                event->accept();
+                return;
+            }
+        }
+        QWidget::mousePressEvent(event);
+    }
+
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if (event->button() == Qt::LeftButton && std::exchange(foldPress, false)) {
+            event->accept();
+            return;
+        }
+        QWidget::mouseReleaseEvent(event);
+    }
+
+    void contextMenuEvent(QContextMenuEvent *event) override {
+        QMenu menu(this);
+        menu.addAction(SourceEditor::tr("Fold all"), source, &SourceEditor::foldAll);
+        menu.addAction(SourceEditor::tr("Unfold all"), source, &SourceEditor::unfoldAll);
+        menu.exec(event->globalPos());
+    }
+
+    bool event(QEvent *event) override {
+        if (event->type() == QEvent::ToolTip) {
+            const auto *help = static_cast<QHelpEvent *>(event);
+            const int start = foldAt(help->pos());
+            if (start >= 0) {
+                const auto tip = source->folded(start)
+                    ? SourceEditor::tr("Expand lines %1–%2")
+                    : SourceEditor::tr("Collapse lines %1–%2");
+                QToolTip::showText(help->globalPos(), tip.arg(start + 2).arg(source->folds.value(start) + 1), this);
+                return true;
+            }
+            QToolTip::hideText();
+            event->ignore();
+            return true;
+        }
+        return QWidget::event(event);
+    }
+
     SourceEditor *source;
+    bool foldPress = false;
 };
 
 SourceEditor::SourceEditor(QWidget *parent) : QPlainTextEdit(parent), gutter(new Gutter(this)) {
@@ -68,15 +164,191 @@ SourceEditor::SourceEditor(QWidget *parent) : QPlainTextEdit(parent), gutter(new
     setLineWrapMode(NoWrap);
     new DrawingHighlighter(document());
 
-    // Studio blocks editor signals when applying a patch from the engine.
+    // Studio blocks editor signals when applying a patch from the engine. Observe
+    // the document itself, so structural changes cannot strand hidden text.
     connect(document(), &QTextDocument::blockCountChanged, this, &SourceEditor::layoutGutter);
+    connect(document(), &QTextDocument::contentsChanged, this, &SourceEditor::refreshFolds);
     connect(this, &QPlainTextEdit::updateRequest, gutter, qOverload<>(&QWidget::update));
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
+        if (updatingFolds)
+            return;
+        reveal(textCursor().blockNumber());
         // Wait for a click to finish before the properties panel can move the editor.
         if (hasFocus() && !(QGuiApplication::mouseButtons() & Qt::LeftButton))
             emit lineActivated(textCursor().blockNumber() + 1);
     });
     layoutGutter();
+}
+
+bool SourceEditor::folded(int start) const {
+    return collapsed.contains(start);
+}
+
+void SourceEditor::setFolded(int start, bool collapse) {
+    if (!collapse) {
+        collapsed.remove(start);
+    } else if (!folded(start)) {
+        const auto block = document()->findBlockByNumber(start);
+        if (!block.isValid())
+            return;
+        // A tracked cursor inside the heading moves with insertions/deletions.
+        // Do not anchor at the very start: a newline inserted before that
+        // heading must carry its fold to the following block.
+        QTextCursor anchor(block);
+        anchor.movePosition(QTextCursor::NextCharacter);
+        collapsed.insert(start, {anchor, block.text()});
+    }
+}
+
+int SourceEditor::enclosingFold(int blockNumber) const {
+    auto it = folds.upperBound(blockNumber);
+    if (it == folds.cbegin())
+        return -1;
+    --it;
+    return blockNumber > it.key() && blockNumber <= it.value() && folded(it.key()) ? it.key() : -1;
+}
+
+void SourceEditor::applyFolds(bool moveCursor) {
+    const QScopedValueRollback guard(updatingFolds, true);
+    // Collapsing is a presentation operation, not an edit. Move any caret in
+    // the hidden range to the header; navigation/locate can reveal it later.
+    if (moveCursor) {
+        const auto cursor = textCursor();
+        const int start = enclosingFold(cursor.blockNumber());
+        const int anchor = enclosingFold(document()->findBlock(cursor.anchor()).blockNumber());
+        if (start >= 0 || anchor >= 0)
+            setTextCursor(QTextCursor(document()->findBlockByNumber(start >= 0 ? start : anchor)));
+    }
+
+    int hiddenThrough = -1;
+    bool changed = false;
+    for (auto block = document()->begin(); block.isValid(); block = block.next()) {
+        const int number = block.blockNumber();
+        const bool visible = number > hiddenThrough;
+        if (block.isVisible() != visible) {
+            block.setVisible(visible);
+            block.setLineCount(visible ? 1 : 0);
+            changed = true;
+        }
+        if (visible && folds.contains(number) && folded(number))
+            hiddenThrough = folds.value(number);
+    }
+    if (changed) {
+        document()->markContentsDirty(0, document()->characterCount());
+        // Visibility changed the document's visual line count without changing
+        // its text. Explicitly notify the plain text view to recalculate scroll
+        // ranges; the standard layout notification can omit this case.
+        auto *layout = document()->documentLayout();
+        emit layout->documentSizeChanged(layout->documentSize());
+    }
+    viewport()->update();
+    gutter->update();
+}
+
+void SourceEditor::refreshFolds() {
+    if (updatingFolds)
+        return;
+    // The drawing language has one declaration per line. A blank line or a
+    // comment following declarations starts a new group. Leading comment lines
+    // stay with the following declarations, giving hand-written chapters a title.
+    folds.clear();
+    auto block = document()->begin();
+    while (block.isValid()) {
+        const auto text = block.text().trimmed();
+        if (text.isEmpty()) {
+            block = block.next();
+            continue;
+        }
+        const int start = block.blockNumber();
+        bool declarations = !text.startsWith('#');
+        block = block.next();
+        int end = start;
+        while (block.isValid()) {
+            const auto next = block.text().trimmed();
+            if (next.isEmpty() || (declarations && next.startsWith('#')))
+                break;
+            declarations |= !next.startsWith('#');
+            end = block.blockNumber();
+            block = block.next();
+        }
+        if (end > start)
+            folds.insert(start, end);
+    }
+    // Reassociate old folds with their tracked header cursors. If the heading
+    // itself changed or disappeared, leave the new section expanded rather
+    // than accidentally hiding an unrelated region after a replacement.
+    QMap<int, FoldAnchor> tracked;
+    for (const auto &anchor : std::as_const(collapsed)) {
+        const auto heading = anchor.cursor.block();
+        if (heading.isValid() && folds.contains(heading.blockNumber()) && heading.text() == anchor.heading)
+            tracked.insert(heading.blockNumber(), anchor);
+    }
+    collapsed.swap(tracked);
+
+    // A text edit/undo may land inside a formerly collapsed range. Never leave
+    // an invisible insertion cursor after the document has changed.
+    const int active = enclosingFold(textCursor().blockNumber());
+    if (active >= 0)
+        setFolded(active, false);
+    applyFolds();
+}
+
+void SourceEditor::reveal(int blockNumber) {
+    const int start = enclosingFold(blockNumber);
+    if (start >= 0) {
+        setFolded(start, false);
+        applyFolds();
+    }
+}
+
+void SourceEditor::toggleFold(int start) {
+    if (folds.contains(start)) {
+        setFolded(start, !folded(start));
+        applyFolds(true);
+    }
+}
+
+void SourceEditor::foldAll() {
+    for (auto it = folds.cbegin(); it != folds.cend(); ++it)
+        setFolded(it.key(), true);
+    applyFolds(true);
+}
+
+void SourceEditor::unfoldAll() {
+    for (auto it = folds.cbegin(); it != folds.cend(); ++it)
+        setFolded(it.key(), false);
+    applyFolds();
+}
+
+void SourceEditor::keyPressEvent(QKeyEvent *event) {
+    const auto cursor = textCursor();
+    const auto block = cursor.block();
+    if (!cursor.hasSelection()) {
+        // Avoid an invisible newline merge, just as a code editor reveals the
+        // hidden section before a Delete or Backspace at its boundary.
+        if (event->key() == Qt::Key_Delete && cursor.atBlockEnd() && folded(block.blockNumber())) {
+            toggleFold(block.blockNumber());
+            event->accept();
+            return;
+        }
+        if (event->key() == Qt::Key_Backspace && cursor.atBlockStart() && block.previous().isValid()
+            && !block.previous().isVisible()) {
+            reveal(block.previous().blockNumber());
+            event->accept();
+            return;
+        }
+        if (folded(block.blockNumber()) && ((!event->text().isEmpty() && event->text().front().isPrint()) || event->key() == Qt::Key_Return
+                                           || event->key() == Qt::Key_Enter || event->key() == Qt::Key_Backspace))
+            toggleFold(block.blockNumber());
+    }
+    QPlainTextEdit::keyPressEvent(event);
+}
+
+void SourceEditor::insertFromMimeData(const QMimeData *mime) {
+    const int start = textCursor().blockNumber();
+    if (folded(start))
+        toggleFold(start);
+    QPlainTextEdit::insertFromMimeData(mime);
 }
 
 void SourceEditor::mouseReleaseEvent(QMouseEvent *event) {
@@ -86,7 +358,7 @@ void SourceEditor::mouseReleaseEvent(QMouseEvent *event) {
 }
 
 void SourceEditor::layoutGutter() {
-    const int width = fontMetrics().horizontalAdvance(QString::number(qMax(99, blockCount()))) + 18;
+    const int width = fontMetrics().horizontalAdvance(QString::number(qMax(99, blockCount()))) + 18 + foldWidth;
     if (viewportMargins().left() != width)
         setViewportMargins(width, 0, 0, 0);
     const auto view = viewport()->geometry();
@@ -101,6 +373,8 @@ void SourceEditor::resizeEvent(QResizeEvent *event) {
 
 void SourceEditor::changeEvent(QEvent *event) {
     QPlainTextEdit::changeEvent(event);
+    if (event->type() == QEvent::LanguageChange)
+        gutter->setAccessibleName(tr("Source line numbers and folding"));
     if (event->type() == QEvent::FontChange)
         layoutGutter();
 }
@@ -123,6 +397,7 @@ void SourceEditor::locateDeclaration(int line) {
     setDeclarationLine(line);
     if (!declarationLine)
         return;
+    reveal(declarationLine - 1);
     setTextCursor(QTextCursor(document()->findBlockByNumber(line - 1)));
     ensureCursorVisible();
     setFocus();

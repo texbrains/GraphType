@@ -7,19 +7,25 @@ use crate::{ArrowStyle, Frame, Point};
 use std::sync::Arc;
 
 /// Intersect the infinite line with the page, independent of its defining points' distance.
-fn clipped(frame: Frame, [a, b]: [Point; 2]) -> Option<[Point; 2]> {
-    let (x, y) = frame.project(a);
-    let (dx, dy) = (b.0 - a.0, a.1 - b.1);
+pub(super) fn clipped(
+    [a, b]: [Point; 2],
+    [left, top, right, bottom]: super::Bounds,
+) -> Option<[Point; 2]> {
+    let (x, y) = a;
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let span = dx.abs().max(dy.abs());
+    if !span.is_finite() || span == 0. {
+        return None;
+    }
     let (dx, dy) = (dx / span, dy / span);
     let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
-    for (origin, delta, limit) in [(x, dx, 900.), (y, dy, 640.)] {
+    for (origin, delta, min, max) in [(x, dx, left, right), (y, dy, top, bottom)] {
         if delta == 0. {
-            if !(0.0..=limit).contains(&origin) {
+            if !(min..=max).contains(&origin) {
                 return None;
             }
         } else {
-            let (p, q) = (-origin / delta, (limit - origin) / delta);
+            let (p, q) = ((min - origin) / delta, (max - origin) / delta);
             lo = lo.max(p.min(q));
             hi = hi.min(p.max(q));
         }
@@ -27,8 +33,8 @@ fn clipped(frame: Frame, [a, b]: [Point; 2]) -> Option<[Point; 2]> {
     (lo < hi).then(|| {
         [lo, hi].map(|t| {
             (
-                dx.mul_add(t, x).clamp(0., 900.),
-                dy.mul_add(t, y).clamp(0., 640.),
+                dx.mul_add(t, x).clamp(left, right),
+                dy.mul_add(t, y).clamp(top, bottom),
             )
         })
     })
@@ -85,23 +91,26 @@ struct Arrow {
 
 fn arrow(
     mut points: [Point; 2],
-    mut visible: [bool; 2],
+    mut end_insets: [f64; 2],
     style: ArrowStyle,
     width: f64,
     obstacles: &mut Vec<Obstacle>,
 ) -> Arrow {
     if style == ArrowStyle::Start {
         points.reverse();
-        visible.reverse();
+        end_insets.reverse();
     }
     let [a, b] = points;
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let length = dx.hypot(dy);
     let (u, v) = (dx / length, dy / length);
     let both = style == ArrowStyle::Both;
-    let inset = 9_f64.min(length * 0.2);
-    let start = if both && visible[0] { inset } else { 0. };
-    let end = if visible[1] { inset } else { 0. };
+    let start = if both {
+        end_insets[0].min(length * 0.2)
+    } else {
+        0.
+    };
+    let end = end_insets[1].min(length * 0.2);
     let size = (12. + 2. * width).min((length - start - end) * if both { 0.42 } else { 0.45 });
     let at = |s: f64| (a.0 + u * s, a.1 + v * s);
     let mut wings = |distance: f64| {
@@ -121,7 +130,8 @@ pub(super) fn project_mark(
     frame: Frame,
     order: usize,
     shape: Shape,
-    visible: [bool; 2],
+    end_insets: [f64; 2],
+    unbounded: bool,
 ) -> Result<Option<Graphic>, String> {
     let decl = &scene.decls[order];
     let name = &decl.name;
@@ -183,7 +193,7 @@ pub(super) fn project_mark(
                 return Ok(None);
             }
             obstacles.push(Obstacle::Edge(a, b, width / 2.));
-            let head = arrow([a, b], visible, head_style, width, &mut obstacles);
+            let head = arrow([a, b], end_insets, head_style, width, &mut obstacles);
             let [start, tip, left, right] = head.vertices;
             let [p, q] = head.tail.unwrap_or([a, b]);
             (
@@ -219,16 +229,29 @@ pub(super) fn project_mark(
             )
         }
         Shape::Line(points) | Shape::Segment(points) | Shape::Arrow(points) => {
-            let [a, b] = if matches!(shape, Shape::Line(_)) {
-                let Some(line) = clipped(frame, points) else {
+            let infinite = matches!(shape, Shape::Line(_));
+            let projected = points.map(project);
+            let [a, b] = if infinite && !unbounded {
+                let Some(line) = clipped(projected, [0., 0., 900., 640.]) else {
                     return Ok(None);
                 };
                 line
             } else {
-                points.map(project)
+                projected
             };
             if a != b {
-                obstacles.push(Obstacle::Edge(a, b, width / 2.));
+                if infinite && unbounded {
+                    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+                    let len = dx.hypot(dy);
+                    if !len.is_finite() || len == 0. {
+                        return Err(msg::point_projection(name));
+                    }
+                    obstacles.push(Obstacle::Line(a, (dx / len, dy / len), width / 2.));
+                } else {
+                    obstacles.push(Obstacle::Edge(a, b, width / 2.));
+                }
+            } else if infinite && unbounded {
+                return Err(msg::point_projection(name));
             }
             (
                 1,
@@ -261,15 +284,16 @@ pub(super) fn project_mark(
         Shape::Point(p) => {
             let handle = Handle::project(decl, frame, p)?;
             let (px, py) = (handle.px, handle.py);
-            obstacles.push(Obstacle::Dot((px, py), 8.));
+            let radius = item.style.point_radius.unwrap_or(7.5);
+            obstacles.push(Obstacle::Dot((px, py), radius * (8. / 7.5)));
             point = Some(handle);
             (
                 2,
-                around((px, py), 9.),
+                around((px, py), radius * 1.2),
                 Paint::Circle {
-                    circle: [px, py, 7.5],
+                    circle: [px, py, radius],
                     stroke: "white".into(),
-                    width: 2.4,
+                    width: radius * (2.4 / 7.5),
                     fill: color.clone(),
                 },
             )
@@ -294,7 +318,7 @@ pub(super) fn project_mark(
             body,
             kind: InkKind::Mark {
                 shape,
-                visible,
+                end_insets,
                 point,
                 obstacles,
             },

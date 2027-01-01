@@ -17,6 +17,7 @@ struct Chart<'a> {
     previous: Option<&'a DisplayList>,
     parts: Vec<(u64, Graphic)>,
     size: f64,
+    unbounded: bool,
 }
 
 fn rectangle((x, y): Point, (w, h): Point) -> Bounds {
@@ -123,6 +124,7 @@ impl Chart<'_> {
                     anchor,
                     angle: 0.,
                     manual: self.item.offset,
+                    measurement: None,
                 }),
                 bounds,
                 ink,
@@ -246,11 +248,12 @@ impl Chart<'_> {
             let (w, h) = size(&title);
             (x.min(900. - x) - w / 2.).min(y.min(640. - y) - h / 2.)
         };
-        let sign = if margin(distance) < 4. && margin(-distance) > margin(distance) {
-            -1.
-        } else {
-            1.
-        };
+        let sign =
+            if !self.unbounded && margin(distance) < 4. && margin(-distance) > margin(distance) {
+                -1.
+            } else {
+                1.
+            };
         self.label(0, title, project(0.5, sign * distance), project(0.5, 0.));
         let mut strokes = vec![vec![a, b]];
         for (i, (at, ink)) in labels.into_iter().enumerate() {
@@ -258,9 +261,17 @@ impl Chart<'_> {
             // Keep long endpoint numbers on the page without moving their ticks.
             // An off-page endpoint stays off the page during a drag.
             let (w, h) = size(&ink);
-            if u.abs() >= v.abs() && (0.0..=900.).contains(&center.0) && w <= 892. {
+            if !self.unbounded
+                && u.abs() >= v.abs()
+                && (0.0..=900.).contains(&center.0)
+                && w <= 892.
+            {
                 center.0 = center.0.clamp(4. + w / 2., 896. - w / 2.);
-            } else if v.abs() > u.abs() && (0.0..=640.).contains(&center.1) && h <= 632. {
+            } else if !self.unbounded
+                && v.abs() > u.abs()
+                && (0.0..=640.).contains(&center.1)
+                && h <= 632.
+            {
                 center.1 = center.1.clamp(4. + h / 2., 636. - h / 2.);
             }
             strokes.push(vec![project(at, 0.), project(at, sign * 6.)]);
@@ -350,6 +361,7 @@ pub(super) fn draw(
         order,
         previous,
         parts: Vec::new(),
+        unbounded: obstacles.unbounded,
         size: item
             .style
             .font_size

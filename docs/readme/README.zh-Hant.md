@@ -43,7 +43,7 @@
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="儲存與匯出"></a><br>
 <b>儲存與匯出</b><br>
-將作圖步驟儲存為 JSON，方便日後修改。可直接列印，或匯出 PDF、EMF 和 TikZ 原始碼。匯出 SVG 時可選擇文字轉外框、保留可編輯文字或內嵌字型子集。
+將作圖步驟和樣式儲存為 <code>.gtype</code> 檔案。可直接列印，或匯出 PDF、EMF 和 TikZ 原始碼。匯出 SVG 時可選擇文字轉外框、保留可編輯文字或內嵌字型子集。
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP 伺服器"></a><br>
@@ -57,7 +57,7 @@
 
 ## 快速開始
 
-GraphType 仍在開發初期。桌面版介面支援英文與簡體中文。按一下地球圖示，選擇語言後重新啟動編輯器。
+GraphType 仍在開發初期。桌面版介面支援英文與簡體中文。按一下地球圖示即可即時切換語言，無須重新啟動。
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
@@ -75,25 +75,15 @@ ctest --test-dir build -C Release --output-on-failure
 
 <a id="examples"></a>
 
-## 範例
+## 完全四邊形圓系
 
-[三角形的內切圓與外接圓](../../examples/triangle.txt) · [沿直徑作兩個圓](../../examples/circles.txt)
+開啟原生圖稿，拖動四條直線的任一端點。16 個內旁心、24 個直徑圓、16 個額外三重交點和 8 個八點圓保持真實構造關係；藍、紅兩組圓的等冪軸通過米克爾點。
 
-[三角形的垂心](../../examples/orthocenter.txt) · [過圓外一點作切線](../../examples/tangents.txt)
+<p align="center">
+<a href="../assets/complete_quadrilateral.svg"><img src="../assets/complete_quadrilateral.svg" width="760" alt="完全四邊形圓系"></a>
+</p>
 
-[三角形中位線](../../examples/midline.txt) · [相似三角形](../../examples/similar.txt) · [圓周角](../../examples/inscribed.txt) · [斜面受力圖](../../examples/incline.txt)
-
-開啟 **Source** 分頁，貼上範例，再按 **Apply changes**。試著拖曳 C，只要復原一次就能讓 C 回到原位。
-
-```text
-A = (0, 0)
-B = (4, 0)
-C = (1, 3)
-
-frame = triangle(A, B, C)
-inner = incircle(A, B, C)
-outer = circumcircle(A, B, C)
-```
+[complete_quadrilateral.gtype](../../examples/complete_quadrilateral.gtype) · [幾何構造與驗證](../complete-quadrilateral.md) · [其他範例](../../examples)
 
 <a id="mcp"></a>
 
@@ -112,5 +102,7 @@ cargo run --locked -- --mcp
 ## 運作原理
 
 Qt 畫布與原始碼編輯器共用同一個 Rust 繪圖模型。GraphType 使用 [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) 排版函式庫排印標籤，不必另外安裝 TexType 應用程式。
+
+`.gtype` 檔案採用 UTF-8 編碼的 JSON。GraphType 會在本機自動儲存最近確認的圖稿與尚未套用的原始碼草稿。程式意外結束後，下次啟動時可復原並另存新檔。
 
 [開發指南](../development.md) · <a href="../README.md">設計文件（中文）</a> · [授權條款](../../LICENSE)

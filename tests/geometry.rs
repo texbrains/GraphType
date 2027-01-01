@@ -232,3 +232,47 @@ fn invalid_reference_types_and_options_are_rejected_at_the_declaration() {
     .unwrap_err();
     assert!(cycle.contains("X -> l -> X"), "{cycle}");
 }
+
+#[test]
+fn common_intersection_selects_by_incidence_and_rejects_ambiguity() {
+    let mut editor = drawing(
+        "O=(0,0)\nR=(3,0)\nL=(-3,0)\nA=(3,-2)\nB=(3,2)\nc=circle(O,R)\n\
+         duplicate=circle(O,R)\nh=line(L,R)\nv=line(A,B)\ns=segment(A,B)\n\
+         P=common(c,h,v)\nQ=common(v,c,h)\nT=common(c,duplicate,v)\nU=common(c,h,s)\n\
+         ambiguous=common(c,duplicate,h)\ninfinite=common(c,c,duplicate)",
+    );
+    for n in ["P", "Q", "T", "U"] {
+        check_point(&editor, n, (3., 0.));
+    }
+    for n in ["ambiguous", "infinite"] {
+        assert!(editor.current().shape(n).is_none());
+    }
+    editor
+        .edit(
+            vec![
+                Edit::Move {
+                    name: "A".into(),
+                    x: -3.,
+                    y: -2.,
+                },
+                Edit::Move {
+                    name: "B".into(),
+                    x: -3.,
+                    y: 2.,
+                },
+            ],
+            false,
+            |_, _| Ok(()),
+        )
+        .unwrap();
+    for n in ["P", "Q", "T", "U"] {
+        check_point(&editor, n, (-3., 0.));
+    }
+    // The circle and vertical supporting line intersect twice, but neither
+    // intersection lies on the third (horizontal line).
+    move_to(&mut editor, "A", (0., -2.));
+    move_to(&mut editor, "B", (0., 2.));
+    assert!(editor.current().shape("P").is_none());
+    assert!(editor.current().shape("T").is_none());
+    assert!(editor.current().shape("U").is_none());
+}

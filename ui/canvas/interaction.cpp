@@ -1,10 +1,12 @@
 #include "canvas.h"
 
 #include <QApplication>
+#include <QHash>
 #include <QContextMenuEvent>
 #include <QKeyEvent>
 #include <QLineF>
 #include <QMouseEvent>
+#include <QPainterPathStroker>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -48,7 +50,14 @@ Construction construction(Canvas::Tool tool) {
 }
 }
 
-double Canvas::Ink::outlineDistance(QPointF p) const {
+double Canvas::Ink::outlineDistance(QPointF p, bool infinite) const {
+    if (infinite) {
+        const auto a = vertices[0];
+        const auto d = vertices[1] - a;
+        const double length = std::hypot(d.x(), d.y());
+        return std::abs((p.x() - a.x()) * (d.y() / length)
+                        - (p.y() - a.y()) * (d.x() / length));
+    }
     if (vertices.size() == 1)
         return std::abs(QLineF(p, vertices.front()).length() - radius);
     auto edge = [p](QPointF a, QPointF b) {
@@ -82,6 +91,7 @@ double Canvas::Ink::outlineDistance(QPointF p) const {
 }
 
 void Canvas::resetView() {
+    clearSnap();
     setHover(0);
     viewZoom = 1;
     viewShift = {};
@@ -89,17 +99,67 @@ void Canvas::resetView() {
     emit zoomChanged(viewZoom);
 }
 
+void Canvas::resetDocumentView() {
+    freeViewZoom = 1;
+    freeViewShift = {};
+    resetView();
+}
+
+void Canvas::fitView() {
+    if (!dragName.isEmpty() || panButton != Qt::NoButton)
+        return;
+    clearSnap();
+    setHover(0);
+    const auto target = paperPreview ? QRectF(0, 0, 900, 640) : contentRegion;
+    const double base = sheet().width() / (900 * viewZoom);
+    viewZoom = std::clamp(std::min((width() - 40) / target.width(),
+                                  (height() - 40) / target.height()) / base, 0.001, 64.);
+    viewShift = (QPointF(450, 320) - target.center()) * (base * viewZoom);
+    update();
+    emit zoomChanged(viewZoom);
+}
+
+void Canvas::setPaperPreview(bool enabled) {
+    if (paperPreview == enabled || !dragName.isEmpty() || panButton != Qt::NoButton)
+        return;
+    clearSnap();
+    paperPreview = enabled;
+    if (enabled) {
+        freeViewZoom = viewZoom;
+        freeViewShift = viewShift;
+        resetView();
+    } else {
+        viewZoom = freeViewZoom;
+        viewShift = freeViewShift;
+        update();
+        emit zoomChanged(viewZoom);
+    }
+}
+
+QRectF Canvas::visibleBounds() const {
+    const auto paper = sheet();
+    const double zoom = paper.width() / 900.;
+    const QRectF visible((QRectF(rect()).topLeft() - paper.topLeft()) / zoom,
+                         QRectF(rect()).size() / zoom);
+    return paperPreview ? visible.intersected(QRectF(0, 0, 900, 640)) : visible;
+}
+
+QRectF Canvas::drawingClip() const {
+    return visibleBounds();
+}
+
 void Canvas::zoomBy(double factor) {
     zoomAt(QRectF(rect()).center(), factor);
 }
 
 void Canvas::zoomAt(QPointF position, double factor) {
-    if (!dragName.isEmpty() || panButton != Qt::NoButton || !std::isfinite(factor) || factor <= 0)
+    if (!dragName.isEmpty() || marquee || panButton != Qt::NoButton || !std::isfinite(factor) || factor <= 0)
         return;
-    const double next = std::clamp(viewZoom * factor, 0.25, 8.);
+    const double next = std::clamp(viewZoom * factor, 0.001, 64.);
     if (next == viewZoom)
         return;
     setHover(0);
+    clearSnap();
     const auto newCenter = position + (sheet().center() - position) * (next / viewZoom);
     viewShift = newCenter - QRectF(rect()).center();
     viewZoom = next;
@@ -139,7 +199,7 @@ bool Canvas::accepts(const Fragment &part, Tool mode) const {
 
 const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
     const auto paper = sheet();
-    if (mode == Tool::Point || !paper.contains(position))
+    if (mode == Tool::Point || (paperPreview && !paper.contains(position)))
         return nullptr;
     const auto controls = handles();
     for (auto it = controls.crbegin(); it != controls.crend(); ++it) {
@@ -153,10 +213,11 @@ const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
     const Fragment *label = nullptr;
     const Fragment *outline = nullptr;
     const Fragment *inside = nullptr;
-    double pointDistance = std::max(12 / zoom, 9.);
+    double pointDistance = std::numeric_limits<double>::infinity();
     double outlineDistance = std::max(6 / zoom, 2.);
     for (const auto *part : paintOrder) {
         const auto &ink = *part->ink;
+        if (!part->visibleInk()) continue;
         if (part->layer == 3) {
             if (mode != Tool::Select)
                 break;
@@ -166,19 +227,20 @@ const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
             continue;
         } else if (part->layer == 2) {
             const double distance = QLineF(p, ink.vertices.front()).length();
-            if (distance <= pointDistance) {
+            if (distance <= std::max(12 / zoom, ink.radius * 1.2) && distance <= pointDistance) {
                 pointDistance = distance;
                 point = part;
             }
         } else {
-            if (!part->bounds.adjusted(-outlineDistance, -outlineDistance, outlineDistance,
+            if (!part->infinite && !part->bounds.adjusted(-outlineDistance, -outlineDistance, outlineDistance,
                                        outlineDistance).contains(p))
                 continue;
-            if (ink.fill.style() != Qt::NoBrush && part->opacity > 0
+            if (ink.fill.style() != Qt::NoBrush && part->opacity * part->fillOpacity > 0
                 && (ink.vertices.size() == 1 ? QLineF(p, ink.vertices.front()).length() <= ink.radius
                                              : ink.vertices.containsPoint(p, Qt::WindingFill)))
                 inside = part;
-            const double distance = std::max(0., ink.outlineDistance(p) - ink.pen.widthF() / 2);
+            if (part->strokeOpacity <= 0.) continue;
+            const double distance = std::max(0., ink.outlineDistance(p, part->infinite) - ink.pen.widthF() / 2);
             if (distance <= outlineDistance) {
                 outlineDistance = distance;
                 outline = part;
@@ -192,6 +254,12 @@ const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
 }
 
 void Canvas::setTool(Tool next) {
+    if (marquee || !dragName.isEmpty()) {
+        const bool active = dragging;
+        cancelDrag();
+        if (active) emit dragCancelled();
+    }
+    clearSnap();
     setHover(0);
     const auto old = picks.isEmpty() ? handleBounds() : selectionBounds();
     picks.clear();
@@ -204,7 +272,7 @@ void Canvas::setTool(Tool next) {
 QString Canvas::instruction() const {
     const bool start = picks.isEmpty();
     switch (tool) {
-    case Tool::Select: return tr("Select an object. Drag a free point or a label to move it.");
+    case Tool::Select: return selection.size() > 1 ? tr("Drag the selection to move its construction inputs.") : tr("Select an object. Drag a free point or a label to move it.");
     case Tool::Point: return tr("Click to place a point. Press Esc to return to Select.");
     case Tool::Segment:
     case Tool::Line:
@@ -257,7 +325,7 @@ void Canvas::construct(const Fragment &part, Qt::KeyboardModifiers modifiers) {
     const auto next = picks.size() + 1;
     if (next < std::ssize(spec.inputs) && spec.inputs[next] != Target::Done) {
         picks.append({part.id, part.name});
-        update(old | handleBounds() | inkRect(sheet(), part.bounds, true));
+        update(old | handleBounds() | inkRect(sheet(), part, true));
         emit toolChanged();
         return;
     }
@@ -276,11 +344,18 @@ void Canvas::construct(const Fragment &part, Qt::KeyboardModifiers modifiers) {
 }
 
 void Canvas::keyPressEvent(QKeyEvent *event) {
+    if (event->key() == Qt::Key_Escape && (marquee || !dragName.isEmpty())) {
+        const bool active = dragging;
+        cancelDrag();
+        if (active) emit dragCancelled();
+        event->accept();
+        return;
+    }
     if (event->key() != Qt::Key_Space || event->modifiers() != Qt::NoModifier) {
         QWidget::keyPressEvent(event);
         return;
     }
-    if (!event->isAutoRepeat() && dragName.isEmpty()) {
+    if (!event->isAutoRepeat() && dragName.isEmpty() && !marquee) {
         setHover(0);
         spaceHeld = true;
         if (panButton == Qt::NoButton)
@@ -301,10 +376,11 @@ void Canvas::keyReleaseEvent(QKeyEvent *event) {
 }
 
 void Canvas::mousePressEvent(QMouseEvent *event) {
-    if (panButton != Qt::NoButton || !dragName.isEmpty())
+    if (panButton != Qt::NoButton || !dragName.isEmpty() || marquee)
         return;
     setHover(0);
     if (event->button() == Qt::MiddleButton || (event->button() == Qt::LeftButton && spaceHeld)) {
+        clearSnap();
         panButton = event->button();
         panStart = sheet().center() - QRectF(rect()).center() - event->position();
         setCursor(Qt::ClosedHandCursor);
@@ -314,21 +390,85 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
         return;
     origin = event->position();
     const auto paper = sheet();
-    if (!paper.contains(origin)) {
+    if (paperPreview && !paper.contains(origin)) {
+        clearSnap();
         if (tool == Tool::Select)
             emit selected(0);
         return;
     }
     if (tool == Tool::Point) {
-        const auto offset = (origin - paper.center()) * (900.0 / paper.width() / scale);
-        emit add({}, QString("(%1, %2)").arg(center.x() + offset.x(), 0, 'g', 12)
-                                        .arg(center.y() - offset.y(), 0, 'g', 12));
+        const auto world = widgetToWorld(snapPosition(origin,event->modifiers(),false));
+        clearSnap();
+        emit add({}, QString("(%1, %2)").arg(world.x(), 0, 'g', 12)
+                                        .arg(world.y(), 0, 'g', 12));
         return;
     }
+    clearSnap();
     const auto *part = hit(origin, tool);
     if (tool != Tool::Select) {
         if (part)
             construct(*part, event->modifiers());
+        return;
+    }
+    const auto mods = event->modifiers();
+    if (!part) {
+        marquee = true;
+        marqueeEnd = origin;
+        marqueeModifiers = mods;
+        marqueeBase = mods.testFlag(Qt::ControlModifier) || mods.testFlag(Qt::ShiftModifier)
+            ? selection : QList<qint64>{};
+        if (marqueeBase.isEmpty() && !(mods & (Qt::ControlModifier | Qt::ShiftModifier)))
+            emit selected(0);
+        return;
+    }
+    if (mods & (Qt::ControlModifier | Qt::ShiftModifier)) {
+        auto ids = selection;
+        if (mods.testFlag(Qt::ControlModifier) && ids.contains(part->id))
+            ids.removeAll(part->id);
+        else if (!ids.contains(part->id))
+            ids.append(part->id);
+        emit selectionSetRequested(ids, ids.contains(part->id) ? part->id : ids.value(0));
+        return;
+    }
+    if (selection.size() > 1 && selectionIds.contains(part->id)) {
+        if (part->locked)
+            return;
+        dragGroup = selection;
+        dragLabel = false;
+        pixelsPerUnit = paper.width() / 900;
+        bool pureLabels = true;
+        QSet<qint64> collected;
+        for (const auto *node : paintOrder) {
+            if (!selectionIds.contains(node->id)) continue;
+            if (node->layer != 3 || node->locked || node->kind == "axis") {
+                pureLabels = false;
+                break;
+            }
+            if (!collected.contains(node->id)) {
+                dragLabels.append({node->labelName, node->bounds.center() - node->labelAnchor});
+                collected.insert(node->id);
+            }
+        }
+        if (!pureLabels || collected.size() != selection.size()) {
+            dragLabels.clear();
+            pixelsPerUnit *= scale;
+            // Prefer the grabbed free control as the snap anchor. Otherwise
+            // use the finite selected construction's bounds, never a line's
+            // fake extent or a dependent label's unrelated rectangle.
+            QPointF anchor=origin;
+            if(part->layer==2)
+                anchor=toWidget(part->bounds.center());
+            else {
+                QRectF finite;
+                for(const auto *node:paintOrder)
+                    if(selectionIds.contains(node->id) && node->layer!=3 && !node->infinite && node->visibleInk())
+                        finite=finite.isNull()?node->bounds:finite.united(node->bounds);
+                if(finite.isValid())anchor=toWidget(finite.center());
+            }
+            startSnapDrag(dragGroup,anchor);
+        }
+        dragName = QStringLiteral("<selection>");
+        setCursor(Qt::ClosedHandCursor);
         return;
     }
     if (part && part->draggable()) {
@@ -343,6 +483,7 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
             dragName = part->point["name"].toString();
             dragStart = {part->point["x"].toDouble(), part->point["y"].toDouble()};
             pixelsPerUnit *= scale;
+            startSnapDrag({part->id},worldToWidget(dragStart));
         }
         setCursor(Qt::ClosedHandCursor);
     }
@@ -350,8 +491,25 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
         emit selected(part ? part->id : 0);
 }
 
-void Canvas::sendMove(QPointF position, bool preview) {
-    const QPointF delta = (position - origin) / pixelsPerUnit;
+void Canvas::sendMove(QPointF position, bool preview, Qt::KeyboardModifiers modifiers) {
+    QPointF pixels=position-origin;
+    if(!dragLabel && dragLabels.isEmpty()) {
+        const auto desired=dragSnapAnchor+pixels;
+        pixels+=snapPosition(desired,modifiers,true)-desired;
+    }
+    const QPointF delta = pixels / pixelsPerUnit;
+    if (!dragGroup.isEmpty()) {
+        if (dragLabels.isEmpty())
+            emit groupMoved(dragGroup, delta.x(), -delta.y(), preview);
+        else {
+            QJsonArray edits;
+            for (const auto &label : dragLabels)
+                edits.append(QJsonObject{{"op", "label"}, {"name", label.name},
+                    {"offset", QJsonArray{label.offset.x() + delta.x(), label.offset.y() + delta.y()}}});
+            emit batchLabelsMoved(edits, preview);
+        }
+        return;
+    }
     if (dragLabel)
         emit labelMoved(dragName, dragStart.x() + delta.x(), dragStart.y() + delta.y(), preview);
     else
@@ -368,7 +526,19 @@ void Canvas::mouseMoveEvent(QMouseEvent *event) {
         setCursor(Qt::OpenHandCursor);
         return;
     }
+    if (marquee) {
+        const auto old = marqueeRect().toAlignedRect().adjusted(-3,-3,3,3);
+        marqueeEnd = event->position();
+        update(old.united(marqueeRect().toAlignedRect().adjusted(-3,-3,3,3)));
+        return;
+    }
     if (dragName.isEmpty()) {
+        if(tool==Tool::Point && snapConfig.enabled) {
+            (void)snapPosition(event->position(),event->modifiers(),false);
+            setCursor(Qt::CrossCursor);
+            return;
+        }
+        clearSnap();
         const auto *part = hit(event->position(), tool);
         setHover(part ? part->id : 0);
         if (tool == Tool::Select) {
@@ -381,7 +551,7 @@ void Canvas::mouseMoveEvent(QMouseEvent *event) {
     if (!dragging && (event->position() - origin).manhattanLength() < QApplication::startDragDistance())
         return;
     dragging = true;
-    sendMove(event->position(), true);
+    sendMove(event->position(), true, event->modifiers());
 }
 
 void Canvas::mouseReleaseEvent(QMouseEvent *event) {
@@ -399,17 +569,37 @@ void Canvas::mouseReleaseEvent(QMouseEvent *event) {
     }
     if (event->button() != Qt::LeftButton)
         return;
+    if (marquee) {
+        marqueeEnd = event->position();
+        finishMarquee();
+        return;
+    }
     if (dragging) {
         update(handleBounds());
-        sendMove(event->position(), false);
+        sendMove(event->position(), false, event->modifiers());
     }
+    cancelDrag();
+}
+
+void Canvas::cancelDrag() {
     dragging = false;
     dragName.clear();
+    dragGroup.clear();
+    dragLabels.clear();
+    dragSnapTargets={};
+    snapExcluded.clear();
+    clearSnap();
+    if (marquee) {
+        marquee = false;
+        marqueeBase.clear();
+        update();
+    }
     unsetCursor();
 }
 
 void Canvas::leaveEvent(QEvent *event) {
     setHover(0);
+    if(dragName.isEmpty())clearSnap();
     if (dragName.isEmpty() && panButton == Qt::NoButton)
         unsetCursor();
     QWidget::leaveEvent(event);
@@ -417,10 +607,15 @@ void Canvas::leaveEvent(QEvent *event) {
 
 bool Canvas::event(QEvent *event) {
     const auto type = event->type();
+    if ((type == QEvent::UngrabMouse || type == QEvent::WindowDeactivate) && (!dragName.isEmpty() || marquee)) {
+        cancelDrag();
+        emit dragCancelled();
+    }
     if (type == QEvent::WindowDeactivate || type == QEvent::FocusOut || type == QEvent::UngrabMouse
         || (type == QEvent::EnabledChange && !isEnabled())) {
         spaceHeld = false;
         panButton = Qt::NoButton;
+        clearSnap();
         setHover(0);
         unsetCursor();
     }
@@ -428,14 +623,14 @@ bool Canvas::event(QEvent *event) {
 }
 
 void Canvas::contextMenuEvent(QContextMenuEvent *event) {
-    if (!isEnabled() || !dragName.isEmpty() || panButton != Qt::NoButton)
+    if (!isEnabled() || !dragName.isEmpty() || marquee || panButton != Qt::NoButton)
         return;
     setHover(0);
     if (event->reason() == QContextMenuEvent::Keyboard) {
         auto target = rect().center();
         for (const auto *part : paintOrder) {
             if (part->id == selectedId) {
-                const auto visible = inkRect(sheet(), part->bounds, false).intersected(rect());
+                const auto visible = inkRect(sheet(), *part, false).intersected(rect());
                 if (!visible.isEmpty())
                     target = visible.center();
                 break;
@@ -446,4 +641,102 @@ void Canvas::contextMenuEvent(QContextMenuEvent *event) {
         const auto *part = hit(event->pos(), Tool::Select);
         emit contextRequested(part ? part->id : 0, event->globalPos());
     }
+}
+
+
+QRectF Canvas::marqueeRect() const {
+    return QRectF(origin, marqueeEnd).normalized();
+}
+
+bool Canvas::inMarquee(const Fragment &part, const QRectF &box, bool crossing) const {
+    if (!part.visibleInk())
+        return false;
+    const auto &ink = *part.ink;
+    if (part.infinite)
+        return crossing && part.strokeOpacity > 0.
+               && !ink.lineIn(box.adjusted(-ink.pen.widthF()/2, -ink.pen.widthF()/2,
+                                           ink.pen.widthF()/2, ink.pen.widthF()/2)).isNull();
+    if (!crossing)
+        return box.contains(part.bounds);
+    if (!box.intersects(part.bounds))
+        return false;
+    if (part.layer == 3)
+        return true;
+    QPainterPath outline;
+    if (!ink.strokes.isEmpty()) {
+        for (const auto &stroke : ink.strokes) {
+            if (stroke.isEmpty()) continue;
+            outline.moveTo(stroke.front());
+            for (qsizetype i=1; i<stroke.size(); ++i) outline.lineTo(stroke[i]);
+        }
+    } else if (ink.vertices.size() == 1) {
+        const auto circleCenter = ink.vertices.front();
+        outline.addEllipse(circleCenter, ink.radius, ink.radius);
+    } else if (ink.vertices.size() == 3) {
+        outline.addPolygon(ink.vertices);
+        outline.closeSubpath();
+    } else if (ink.vertices.size() >= 2) {
+        outline.moveTo(ink.vertices[0]);
+        outline.lineTo(ink.vertices[1]);
+        if (ink.vertices.size() == 4) {
+            outline.moveTo(ink.vertices[2]);
+            outline.lineTo(ink.vertices[1]);
+            outline.lineTo(ink.vertices[3]);
+            if (!ink.openHead) outline.closeSubpath();
+            if (!ink.tail.isEmpty()) { outline.addPolygon(ink.tail); outline.closeSubpath(); }
+        }
+    }
+    if (ink.fill.style() != Qt::NoBrush && part.fillOpacity > 0. && outline.intersects(box))
+        return true;
+    if (part.strokeOpacity <= 0.)
+        return false;
+    QPainterPathStroker stroker;
+    stroker.setWidth(std::max(ink.pen.widthF(), 0.1));
+    if (stroker.createStroke(outline).intersects(box))
+        return true;
+    // Closed arrowhead ink follows stroke opacity, independent of brush.
+    return ink.vertices.size() == 4 && !ink.openHead && outline.intersects(box);
+}
+
+void Canvas::finishMarquee() {
+    const auto screenBox = marqueeRect();
+    auto ids = marqueeBase;
+    const auto paper = sheet();
+    const double zoom = paper.width() / 900.;
+    const QRectF box = QRectF((screenBox.topLeft() - paper.topLeft()) / zoom,
+                              screenBox.size() / zoom).intersected(drawingClip());
+    const bool crossing = marqueeEnd.x() < origin.x();
+    // Labels belonging to visible geometry do not determine containment. A
+    // left-to-right box must contain ALL visible principal parts of an object;
+    // right-to-left crossing needs only one real intersection.
+    QSet<qint64> geometry;
+    for (const auto *part : paintOrder)
+        if (part->layer != 3 && part->visibleInk()) geometry.insert(part->id);
+    if (box.isValid() && screenBox.width() >= 3 && screenBox.height() >= 3) {
+        QHash<qint64,bool> included;
+        QList<qint64> order;
+        for (const auto *part : paintOrder) {
+            if (!part->visibleInk() || (part->layer == 3 && geometry.contains(part->id)))
+                continue;
+            const bool inside = inMarquee(*part, box, crossing);
+            auto prior = included.find(part->id);
+            if (prior == included.end()) {
+                included.insert(part->id, inside);
+                order.append(part->id);
+            } else {
+                prior.value() = crossing ? prior.value() || inside : prior.value() && inside;
+            }
+        }
+        for (auto id : order) {
+            if (!included.value(id)) continue;
+            if (marqueeModifiers.testFlag(Qt::ControlModifier) && ids.contains(id))
+                ids.removeAll(id);
+            else if (!ids.contains(id))
+                ids.append(id);
+        }
+    }
+    marquee = false;
+    marqueeBase.clear();
+    update();
+    emit selectionSetRequested(ids, ids.value(0));
 }

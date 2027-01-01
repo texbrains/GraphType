@@ -41,6 +41,28 @@ impl Shape {
         }
     }
 
+    fn contains(self, p: Point) -> bool {
+        match self {
+            Self::Circle(c) => c.contains_point(p),
+            other => other.axis().is_some_and(|a| a.contains_point(p)),
+        }
+    }
+
+    // Select by incidence rather than a fixed left/right branch.
+    // Coincident pairs provide no candidates, so try the other pairs.
+    // A pair with two valid roots is ambiguous and must not choose one.
+    fn common(curves: [Self; 3]) -> Option<Point> {
+        for (i, j, k) in [(0, 1, 2), (0, 2, 1), (1, 2, 0)] {
+            let mut roots = (1..=2)
+                .filter_map(|branch| curves[i].intersect(curves[j], branch))
+                .filter(|&p| curves[k].contains(p));
+            if let Some(p) = roots.next() {
+                return roots.next().is_none().then_some(p);
+            }
+        }
+        None
+    }
+
     fn finite(self) -> bool {
         let valid = |(x, y): Point| x.is_finite() && y.is_finite();
         match self {
@@ -57,7 +79,30 @@ impl Shape {
 #[derive(Clone, Copy, Default, PartialEq)]
 struct ResultShape {
     shape: Option<Shape>,
-    warning: Option<&'static str>,
+    warning: Option<Warning>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Warning {
+    Unstable,
+    Coincident,
+    NoIntersection,
+    NoTangent,
+    Degenerate,
+    NotRight,
+}
+
+impl Warning {
+    fn text(self) -> &'static str {
+        match self {
+            Self::Unstable => msg::unstable_geometry(),
+            Self::Coincident => msg::coincident(),
+            Self::NoIntersection => msg::no_intersection(),
+            Self::NoTangent => msg::no_tangent(),
+            Self::Degenerate => msg::degenerate(),
+            Self::NotRight => msg::not_right(),
+        }
+    }
 }
 
 /// Indices refer to source order. Each outgoing edge holds the dependent's
@@ -125,7 +170,11 @@ impl Construction {
         self.plan
             .indices
             .iter()
-            .filter_map(|(name, &index)| self.results[index].warning.map(|s| msg::warning(name, s)))
+            .filter_map(|(name, &index)| {
+                self.results[index]
+                    .warning
+                    .map(|s| msg::warning(name, s.text()))
+            })
             .collect()
     }
 
@@ -153,8 +202,16 @@ impl Construction {
     /// Reuse the plan across drags. Stop propagating when a computed point
     /// is unchanged, e.g. when rounding absorbs a tiny change in its parent.
     pub fn move_point(&mut self, index: usize, decls: &[Declaration]) {
-        self.results[index] = self.construct(&decls[index].kind);
-        let mut pending: BTreeSet<usize> = self.plan.dependents[index].iter().copied().collect();
+        self.move_points(&[index], decls);
+    }
+
+    /// Set every changed free point before recomputing the union of its descendants.
+    pub fn move_points(&mut self, indices: &[usize], decls: &[Declaration]) {
+        let mut pending: BTreeSet<usize> = BTreeSet::new();
+        for &index in indices {
+            self.results[index] = self.construct(&decls[index].kind);
+            pending.extend(&self.plan.dependents[index]);
+        }
         while let Some(rank) = pending.pop_first() {
             let next = self.plan.order[rank];
             let value = self.construct(&decls[next].kind);
@@ -174,7 +231,7 @@ impl Construction {
         if result.shape.is_some_and(|s| !s.finite()) {
             return ResultShape {
                 shape: None,
-                warning: Some(msg::unstable_geometry()),
+                warning: Some(Warning::Unstable),
             };
         }
         result
@@ -192,14 +249,23 @@ impl Construction {
             Kind::Point(x, y) => Some(Shape::Point((*x, *y))),
             Kind::Midpoint(names) => Some(Shape::Point(midpoint(pair(names)?))),
             Kind::Legend { inputs, .. } => Some(Shape::Formula(point(&inputs[0])?)),
-            Kind::Formula { anchor, .. } | Kind::Text { anchor, .. } => {
-                self.shape(anchor).map(|target| {
-                    Shape::Formula(match target {
+            Kind::Formula { anchor, .. } | Kind::Text { anchor, .. } | Kind::Measure(anchor) => {
+                let target = self.shape(anchor)?;
+                if matches!(kind, Kind::Measure(_)) && target.measurement().is_none() {
+                    warning = Some(Warning::Unstable);
+                    None
+                } else {
+                    Some(Shape::Formula(match target {
                         Shape::Point(p) => p,
                         Shape::Segment(pair) | Shape::Arrow(pair) => midpoint(pair),
+                        Shape::Circle(c) => (c.center.0 + c.radius, c.center.1),
+                        Shape::Angle([_, vertex, _], _) => vertex,
+                        Shape::Triangle([a, b, c]) => {
+                            ((a.0 + b.0 + c.0) / 3., (a.1 + b.1 + c.1) / 3.)
+                        }
                         _ => unreachable!("compiled label anchor"),
-                    })
-                })
+                    }))
+                }
             }
             Kind::Segment(names)
             | Kind::Axis { ends: names, .. }
@@ -208,7 +274,7 @@ impl Construction {
             | Kind::Circle(names) => {
                 let [a, b] = pair(names)?;
                 if a == b {
-                    warning = Some(msg::coincident());
+                    warning = Some(Warning::Coincident);
                     None
                 } else if matches!(kind, Kind::Segment(_) | Kind::Axis { .. }) {
                     Some(Shape::Segment([a, b]))
@@ -226,7 +292,14 @@ impl Construction {
             Kind::Intersect([a, b], branch) => {
                 let intersection = self.shape(a)?.intersect(self.shape(b)?, *branch);
                 if intersection.is_none() {
-                    warning = Some(msg::no_intersection());
+                    warning = Some(Warning::NoIntersection);
+                }
+                intersection.map(Shape::Point)
+            }
+            Kind::Common([a, b, c]) => {
+                let intersection = Shape::common([self.shape(a)?, self.shape(b)?, self.shape(c)?]);
+                if intersection.is_none() {
+                    warning = Some(Warning::NoIntersection);
                 }
                 intersection.map(Shape::Point)
             }
@@ -243,7 +316,7 @@ impl Construction {
                 };
                 let tangent = circle.tangent(point(p)?, *branch);
                 if tangent.is_none() {
-                    warning = Some(msg::no_tangent());
+                    warning = Some(Warning::NoTangent);
                 }
                 tangent.map(Shape::Line)
             }
@@ -252,11 +325,11 @@ impl Construction {
                 let right = matches!(kind, Kind::RightAngle(_));
                 match Angle::new(corners) {
                     None => {
-                        warning = Some(msg::degenerate());
+                        warning = Some(Warning::Degenerate);
                         None
                     }
                     Some(a) if right && !a.is_right() => {
-                        warning = Some(msg::not_right());
+                        warning = Some(Warning::NotRight);
                         None
                     }
                     Some(a) if matches!(kind, Kind::Bisector(_)) => Some(Shape::Line(a.bisector())),
@@ -277,7 +350,7 @@ impl Construction {
                 let corners = triple(names)?;
                 let pair = circles(corners);
                 if pair.is_none() {
-                    warning = Some(msg::degenerate());
+                    warning = Some(Warning::Degenerate);
                 }
                 match kind {
                     Kind::Triangle(_) => Some(Shape::Triangle(corners)),

@@ -1,10 +1,14 @@
 //! The saved drawing contains only editable input. Derived geometry and history live in memory.
 use crate::construction::Construction;
 use crate::syntax::{self, Declaration, Kind, Location, Program};
-use crate::{messages as msg, Frame, Point, Style, StyleEdit};
+use crate::{messages as msg, Frame, Measurement, Point, Quantity, Shape, Style, StyleEdit};
 use serde::{Deserialize, Serialize};
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
+
+#[path = "arrange.rs"]
+mod arrange;
+pub use arrange::ArrangeMode;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -24,12 +28,52 @@ pub struct Item {
     pub locked: bool,
 }
 
+/// Publication scale is independent of geometry, model-unit labels and the camera.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PublicationScale {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mm_per_world_unit: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_unit: Option<String>,
+}
+
+impl PublicationScale {
+    fn validate(&self) -> Result<(), String> {
+        if self
+            .mm_per_world_unit
+            .is_some_and(|v| !(1e-9..=1e9).contains(&v))
+            || self.model_unit.as_ref().is_some_and(|v| {
+                v.trim() != v
+                    || v.is_empty()
+                    || v.chars().count() > 64
+                    || v.chars().any(char::is_control)
+            })
+        {
+            return Err(msg::publication_scale().into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Document {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<Frame>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub publication: Option<PublicationScale>,
     pub source: String,
     pub objects: BTreeMap<String, Item>,
+}
+
+/// Editable clipboard fragment: the selected roots plus their complete input closure.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Clipboard {
+    pub source: String,
+    pub objects: BTreeMap<String, Item>,
+    pub selected: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -55,7 +99,7 @@ impl Kind {
     pub fn appearance(&self) -> (&'static str, &'static str) {
         match self {
             Self::Line(_) => ("line", "#59657d"),
-            Self::Intersect(..) => ("intersect", "#8756c5"),
+            Self::Intersect(..) | Self::Common(_) => ("intersect", "#8756c5"),
             Self::Foot(_) => ("foot", "#8756c5"),
             Self::Parallel(_) => ("parallel", "#59657d"),
             Self::Perpendicular(_) => ("perpendicular", "#59657d"),
@@ -68,6 +112,7 @@ impl Kind {
             Self::Midpoint(_) => ("midpoint", "#8756c5"),
             Self::Segment(_) => ("segment", "#59657d"),
             Self::Arrow(_) => ("arrow", "#3565ed"),
+            Self::Measure(_) => ("measure", "#252d41"),
             Self::Formula { .. } => ("formula", "#252d41"),
             Self::Text { .. } => ("text", "#252d41"),
             Self::Axis { .. } => ("axis", "#45546c"),
@@ -82,6 +127,14 @@ impl Kind {
 }
 
 impl Declaration {
+    // Resolve the quantity from the declaration, even when the geometry is undefined.
+    fn measured(&self, decls: &[Declaration], geometry: &Construction) -> Option<Quantity> {
+        let Kind::Measure(target) = &self.kind else {
+            return None;
+        };
+        decls[geometry.index(target)?].kind.quantity()
+    }
+
     fn check_point(&self) -> Result<(), String> {
         if !self.kind.is_point() {
             return Err(msg::line(self.line, msg::not_point(&self.name)));
@@ -93,7 +146,7 @@ impl Declaration {
         if !self.kind.is_point()
             && !matches!(
                 self.kind,
-                Kind::Formula { .. } | Kind::Text { .. } | Kind::Legend { .. }
+                Kind::Formula { .. } | Kind::Text { .. } | Kind::Legend { .. } | Kind::Measure(_)
             )
         {
             return Err(msg::line(self.line, msg::no_label(&self.name)));
@@ -116,7 +169,34 @@ pub enum Edit {
     Append {
         source: String,
     },
+    #[serde(rename = "appendDocument")]
+    AppendDocument {
+        document: Document,
+    },
     Fit,
+    #[serde(rename = "publicationScale")]
+    PublicationScale {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        publication: Option<PublicationScale>,
+    },
+    Paste {
+        payload: Clipboard,
+        offset: Point,
+    },
+    Translate {
+        names: Vec<String>,
+        delta: Point,
+    },
+    Arrange {
+        names: Vec<String>,
+        mode: ArrangeMode,
+    },
+    #[serde(rename = "deleteMany")]
+    DeleteMany {
+        names: Vec<String>,
+        #[serde(default)]
+        cascade: bool,
+    },
     Move {
         name: String,
         x: f64,
@@ -161,8 +241,29 @@ impl Scene {
     pub fn declarations(&self) -> &[Declaration] {
         &self.decls
     }
-    pub fn shape(&self, name: &str) -> Option<crate::Shape> {
+    pub fn shape(&self, name: &str) -> Option<Shape> {
         self.geometry.shape(name)
+    }
+
+    pub fn quantity(&self, decl: &Declaration) -> Option<Quantity> {
+        decl.kind
+            .quantity()
+            .or_else(|| decl.measured(&self.decls, &self.geometry))
+    }
+
+    /// For a measurement label return the value of its target, never its anchor.
+    pub fn measurement(&self, decl: &Declaration) -> Option<Measurement> {
+        let shape = self.shape(&decl.name)?;
+        match &decl.kind {
+            Kind::Measure(target) => self.shape(target)?.measurement(),
+            _ => shape.measurement(),
+        }
+    }
+
+    pub fn measurement_text(&self, decl: &Declaration) -> Option<String> {
+        let quantity = decl.measured(&self.decls, &self.geometry)?;
+        let style = &self.doc.objects.get(&decl.name)?.style;
+        Some(quantity.format(self.measurement(decl)?, style))
     }
 
     pub fn frame(&self) -> Frame {
@@ -199,6 +300,140 @@ impl Scene {
             .collect())
     }
 
+    fn closure(&self, names: &[String], geometry_only: bool) -> Result<HashSet<String>, String> {
+        if names.is_empty() {
+            return Err(msg::inconsistent_objects().into());
+        }
+        let mut included = HashSet::new();
+        let mut pending = names.to_vec();
+        while let Some(name) = pending.pop() {
+            if included.insert(name.clone()) {
+                let kind = &self.decls[self.index(&name)?].kind;
+                // Legend swatch references are appearance dependencies, not positions.
+                let refs = match kind {
+                    Kind::Legend { inputs, .. } if geometry_only => &inputs[..1],
+                    _ => kind.references(),
+                };
+                pending.extend(refs.iter().cloned());
+            }
+        }
+        Ok(included)
+    }
+
+    pub fn copy(&self, names: &[String]) -> Result<Clipboard, String> {
+        let included = self.closure(names, false)?;
+        let selected: HashSet<_> = names.iter().collect();
+        let lines: HashSet<_> = self
+            .decls
+            .iter()
+            .filter(|d| included.contains(&d.name))
+            .map(|d| d.line)
+            .collect();
+        let source = self
+            .doc
+            .source
+            .split_inclusive('\n')
+            .enumerate()
+            .filter(|(i, _)| lines.contains(&(i + 1)))
+            .map(|(_, line)| line)
+            .collect();
+        let objects = self
+            .doc
+            .objects
+            .iter()
+            .filter(|(name, _)| included.contains(*name))
+            .map(|(name, item)| (name.clone(), item.clone()))
+            .collect();
+        let selected = self
+            .decls
+            .iter()
+            .filter(|d| selected.contains(&d.name))
+            .map(|d| d.name.clone())
+            .collect();
+        Ok(Clipboard {
+            source,
+            objects,
+            selected,
+        })
+    }
+
+    fn validated_clipboard(payload: &Clipboard) -> Result<Scene, String> {
+        let scene = Self::open(Document {
+            frame: None,
+            publication: None,
+            source: payload.source.clone(),
+            objects: payload.objects.clone(),
+        })?;
+        if scene.closure(&payload.selected, false)?.len() != scene.decls.len() {
+            return Err(msg::inconsistent_objects().into());
+        }
+        Ok(scene)
+    }
+
+    /// Keep unused originals, allocate collision-free ASCII names without exceeding the grammar limit.
+    pub fn paste_names(&self, payload: &Clipboard) -> Result<BTreeMap<String, String>, String> {
+        let source = Self::validated_clipboard(payload)?;
+        Ok(self.import_names(&source))
+    }
+
+    fn import_names(&self, source: &Scene) -> BTreeMap<String, String> {
+        let mut used: HashSet<_> = self.doc.objects.keys().cloned().collect();
+        let mut names = BTreeMap::new();
+        // Reserve unused originals first, so a generated suffix cannot claim a later original.
+        for d in &source.decls {
+            if used.insert(d.name.clone()) {
+                names.insert(d.name.clone(), d.name.clone());
+            }
+        }
+        for d in &source.decls {
+            if names.contains_key(&d.name) {
+                continue;
+            }
+            for number in 2.. {
+                let suffix = format!("_{number}");
+                let base = &d.name[..d.name.len().min(64 - suffix.len())];
+                let candidate = format!("{base}{suffix}");
+                if used.insert(candidate.clone()) {
+                    names.insert(d.name.clone(), candidate);
+                    break;
+                }
+            }
+        }
+        names
+    }
+
+    pub fn dependents_many(&self, names: &[String]) -> Result<Vec<String>, String> {
+        if names.is_empty() {
+            return Err(msg::inconsistent_objects().into());
+        }
+        let selected: HashSet<_> = names.iter().collect();
+        let mut included = HashSet::new();
+        for name in names {
+            included.extend(self.dependents(name)?);
+        }
+        Ok(self
+            .decls
+            .iter()
+            .filter(|d| included.contains(&d.name) && !selected.contains(&d.name))
+            .map(|d| d.name.clone())
+            .collect())
+    }
+
+    fn delete_many_source(&self, names: &[String], cascade: bool) -> Result<String, String> {
+        let dependents = self.dependents_many(names)?;
+        for name in names {
+            self.editable(name)?;
+        }
+        if !cascade && !dependents.is_empty() {
+            return Err(msg::in_use(names.join(", "), dependents.join(", ")));
+        }
+        let mut lines = HashSet::new();
+        for name in names.iter().chain(dependents.iter()) {
+            lines.insert(self.decls[self.editable(name)?].line);
+        }
+        Ok(syntax::remove_lines(&self.doc.source, &lines))
+    }
+
     fn delete_source(&self, name: &str, cascade: bool) -> Result<String, String> {
         let index = self.editable(name)?;
         let dependents = self.dependents(name)?;
@@ -216,6 +451,9 @@ impl Scene {
         if let Some(frame) = doc.frame {
             frame.validate()?;
         }
+        if let Some(scale) = &doc.publication {
+            scale.validate()?;
+        }
         let Program {
             decls,
             order,
@@ -224,6 +462,7 @@ impl Scene {
         if decls.len() != doc.objects.len() {
             return Err(msg::inconsistent_objects().into());
         }
+        let geometry = Construction::evaluate(&decls, order, None);
         let mut seen = HashSet::new();
         for d in &decls {
             let item = doc
@@ -232,7 +471,7 @@ impl Scene {
                 .ok_or_else(|| msg::missing_object(&d.name))?;
             check_color(&item.color)?;
             item.style
-                .validate(&d.kind)
+                .validate(&d.kind, d.measured(&decls, &geometry))
                 .map_err(|e| msg::line(d.line, e))?;
             if item.offset.is_some() {
                 d.check_label(item.offset)?;
@@ -244,7 +483,6 @@ impl Scene {
                 return Err(msg::invalid_id(&d.name));
             }
         }
-        let geometry = Construction::evaluate(&decls, order, None);
         Ok(Self {
             doc,
             decls,
@@ -253,10 +491,27 @@ impl Scene {
         })
     }
 
+    fn import_items(&mut self, objects: &BTreeMap<String, Item>, names: BTreeMap<String, String>) {
+        for (old, new) in names {
+            let id = self.doc.objects[&new].id;
+            let mut item = objects[&old].clone();
+            item.id = id;
+            self.doc.objects.insert(new, item);
+        }
+    }
+
     fn update(&mut self, edit: Edit, last_id: &mut u32) -> Result<(), String> {
         let replacing = matches!(edit, Edit::Apply { .. });
         let source = match edit {
             Edit::Apply { source } => source,
+            Edit::PublicationScale { publication } => {
+                if let Some(scale) = &publication {
+                    scale.validate()?;
+                }
+                self.doc.publication = publication.filter(|s| *s != PublicationScale::default());
+                return Ok(());
+            }
+
             Edit::Append { source } => {
                 if source.is_empty() {
                     return Ok(());
@@ -267,6 +522,89 @@ impl Scene {
                     text.push('\n');
                 }
                 text.push_str(&source);
+                text
+            }
+            Edit::AppendDocument { document } => {
+                let donor = Self::open(document)?;
+                let names = self.import_names(&donor);
+                let mut source = syntax::instantiate(&donor.doc.source, &names, (0., 0.))?;
+                if source.is_empty() {
+                    return Ok(());
+                }
+                // Separate the two source sections while retaining every donor
+                // comment, blank line and unaffected token verbatim.
+                if !self.doc.source.is_empty()
+                    && !self.doc.source.ends_with("\n\n")
+                    && !source.starts_with('\n')
+                {
+                    source.insert(0, '\n');
+                }
+                let fit_empty = self.decls.is_empty() && self.doc.frame.is_none();
+                self.update(Edit::Append { source }, last_id)?;
+                if fit_empty {
+                    self.doc.frame = None;
+                }
+                self.import_items(&donor.doc.objects, names);
+                return Ok(());
+            }
+            Edit::Paste { payload, offset } => {
+                let names = self.paste_names(&payload)?;
+                let source = syntax::instantiate(&payload.source, &names, offset)?;
+                self.update(Edit::Append { source }, last_id)?;
+                self.import_items(&payload.objects, names);
+                return Ok(());
+            }
+            Edit::Translate {
+                names,
+                delta: (dx, dy),
+            } => {
+                for name in &names {
+                    self.editable(name)?;
+                }
+                let included = self.closure(&names, true)?;
+                let points: Vec<_> = self
+                    .decls
+                    .iter()
+                    .filter_map(|d| {
+                        if !included.contains(&d.name) {
+                            return None;
+                        }
+                        match d.kind {
+                            Kind::Point(x, y) => Some((d.name.clone(), x + dx, y + dy)),
+                            _ => None,
+                        }
+                    })
+                    .collect();
+                for (name, _, _) in &points {
+                    self.editable(name)?;
+                }
+                let frame = self.frame();
+                let mut changed = Vec::new();
+                for (name, x, y) in points {
+                    let index = self.index(&name)?;
+                    if syntax::move_point(
+                        &mut self.doc.source,
+                        &mut self.locations,
+                        index,
+                        &mut self.decls[index],
+                        (x, y),
+                    )? {
+                        changed.push(index);
+                    }
+                }
+                if !changed.is_empty() {
+                    self.doc.frame = Some(frame);
+                    self.geometry.move_points(&changed, &self.decls);
+                }
+                return Ok(());
+            }
+            Edit::Arrange { names, mode } => {
+                self.arrange(names, mode)?;
+                return Ok(());
+            }
+            Edit::DeleteMany { names, cascade } => {
+                let text = self.delete_many_source(&names, cascade)?;
+                self.doc.frame = Some(self.frame());
                 text
             }
             Edit::Fit => {
@@ -326,8 +664,9 @@ impl Scene {
             }
             Edit::Style(edit) => {
                 let index = self.editable(&edit.name)?;
+                let decl = &self.decls[index];
                 let item = self.doc.objects.get_mut(&edit.name).expect("editable item");
-                edit.apply(item, &self.decls[index].kind)?;
+                edit.apply(item, &decl.kind, decl.measured(&self.decls, &self.geometry))?;
                 return Ok(());
             }
             Edit::ResetStyle { name } => {
@@ -378,6 +717,12 @@ impl Scene {
                     locked: false,
                 }
             };
+            // A source edit can rebind an existing label to a different kind of value.
+            if item.style.unit.is_some() {
+                item.style
+                    .validate(&d.kind, d.measured(&decls, &geometry))
+                    .map_err(|e| msg::line(d.line, e))?;
+            }
             objects.insert(d.name.clone(), item);
         }
         self.geometry = geometry;

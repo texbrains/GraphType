@@ -43,7 +43,7 @@ Markera en cirkel och tryck på <kbd>F4</kbd> för att gå till dess deklaration
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Spara och exportera"></a><br>
 <b>Spara och exportera</b><br>
-Spara konstruktionen som JSON. Skriv ut den eller exportera den som PDF, EMF eller TikZ. I SVG kan du omvandla texten till banor, behålla den redigerbar eller bädda in bara de tecken som används.
+Spara konstruktionen och dess stilar i en <code>.gtype</code>-fil. Skriv ut den eller exportera den som PDF, EMF eller TikZ. I SVG kan du omvandla texten till banor, behålla den redigerbar eller bädda in bara de tecken som används.
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP-server"></a><br>
@@ -57,7 +57,7 @@ Använd MCP för att granska ritningen och förhandsvisa ändringarna innan du t
 
 ## Kom igång
 
-GraphType är i ett tidigt utvecklingsskede. Skrivbordsappen finns på engelska och förenklad kinesiska. Klicka på jordglobsikonen, välj språk och starta om redigeraren.
+GraphType är i ett tidigt utvecklingsskede. Skrivbordsappen finns på engelska och förenklad kinesiska. Klicka på jordglobsikonen och välj språk. Det ändras direkt utan omstart.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
@@ -75,25 +75,15 @@ Kör · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./bui
 
 <a id="examples"></a>
 
-## Exempel
+## Fullständig fyrhörning
 
-[Triangel med inskriven och omskriven cirkel](../../examples/triangle.txt) · [Två cirklar på en diameter](../../examples/circles.txt)
+Öppna den redigerbara ritningen och dra en ändpunkt på någon av de fyra linjerna. De 16 in- och utcirkelcentrumen, 24 diametercirklarna, 16 ytterligare trippelskärningarna och åtta åttapunktscirklarna uppdateras enligt sina geometriska relationer.
 
-[Triangelns höjdpunkt](../../examples/orthocenter.txt) · [Tangenter från en yttre punkt](../../examples/tangents.txt)
+<p align="center">
+<a href="../assets/complete_quadrilateral.svg"><img src="../assets/complete_quadrilateral.svg" width="760" alt="Fullständig fyrhörning"></a>
+</p>
 
-[Triangelns mittlinje](../../examples/midline.txt) · [Likformiga trianglar](../../examples/similar.txt) · [Randvinkel](../../examples/inscribed.txt) · [Krafter på ett lutande plan](../../examples/incline.txt)
-
-Öppna **Source**, klistra in exemplet och välj **Apply changes**. Dra C och ångra hela förflyttningen i ett enda steg.
-
-```text
-A = (0, 0)
-B = (4, 0)
-C = (1, 3)
-
-frame = triangle(A, B, C)
-inner = incircle(A, B, C)
-outer = circumcircle(A, B, C)
-```
+[complete_quadrilateral.gtype](../../examples/complete_quadrilateral.gtype) · [Konstruktion och verifiering (kinesiska)](../complete-quadrilateral.md) · [Fler exempel](../../examples)
 
 <a id="mcp"></a>
 
@@ -112,5 +102,7 @@ Läs av revisionen med `scene.inspect`, förhandsvisa och bekräfta ändringarna
 ## Så fungerar det
 
 Ritytan i Qt och källkodsredigeraren delar samma ritmodell i Rust. GraphType använder sättningsbiblioteket från [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) för etiketterna. Appen TexType är valfri.
+
+En `.gtype`-fil innehåller JSON i UTF-8. GraphType sparar automatiskt en lokal kopia av den senast bekräftade ritningen och de ändringar i källkoden som du ännu inte har tillämpat. Om programmet kraschar kan du återställa arbetet vid nästa start och spara det i en ny fil.
 
 [Utvecklingsguide](../development.md) · <a href="../README.md">Designanteckningar (på kinesiska)</a> · [Licens](../../LICENSE)

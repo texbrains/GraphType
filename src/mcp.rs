@@ -14,6 +14,18 @@ fn tools() -> Value {
                 "x" | "y" => json!({"type":"number"}),
                 "visible" | "locked" => json!({"type":"boolean"}),
                 "cascade" => json!({"type":"boolean","default":false}),
+                "names" => {
+                    json!({"type":"array","minItems":1,"items":{"type":"string","minLength":1},"uniqueItems":true})
+                }
+                "mode" => {
+                    json!({"enum":["left","hcenter","right","top","vcenter","bottom","distribute_horizontal","distribute_vertical","distribute_horizontal_gaps","distribute_vertical_gaps"]})
+                }
+                "delta" => {
+                    json!({"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2})
+                }
+                "publication" => json!({"type":["object","null"],"additionalProperties":false,
+                    "properties":{"mmPerWorldUnit":{"type":"number","minimum":1e-9,"maximum":1e9},
+                        "modelUnit":{"type":"string","minLength":1,"maxLength":64}}}),
                 "offset" => json!({"type":["array","null"],"items":{"type":"number"},
                     "minItems":2,"maxItems":2}),
                 _ => json!({"type":"string"}),
@@ -33,8 +45,13 @@ fn tools() -> Value {
         "width":{"type":"number","minimum":0.25,"maximum":24},
         "dash":{"enum":["solid","dashed","dotted","dashdot"]},
         "opacity":{"type":"number","minimum":0,"maximum":1},
+        "strokeOpacity":{"type":"number","minimum":0,"maximum":1},
+        "fillOpacity":{"type":"number","minimum":0,"maximum":1},
         "arrow":{"enum":["end","start","both","none","open"]},
-        "fontSize":{"type":"number","minimum":1,"maximum":512}
+        "fontSize":{"type":"number","minimum":1,"maximum":512},
+        "pointRadius":{"type":"number","minimum":0.75,"maximum":24},
+        "precision":{"type":"integer","minimum":0,"maximum":9},
+        "unit":{"enum":["none","mm","cm","m","km","in","ft","deg","rad"]}
     }});
     json!({"tools":[
         {"name":"scene.inspect", "description":msg::inspect(),"inputSchema":empty},
@@ -48,12 +65,13 @@ fn tools() -> Value {
                 "revision":{"type":"integer","minimum":0},
                 "preview":{"type":"boolean"},
                 "edits":{"type":"array","minItems":1,"items":{"oneOf":[
-                    edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]),
+                    edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]), edit("publicationScale",&["publication"]),
                     edit("move",&["name","x","y"]),
                     edit("label",&["name","offset"]),
                     edit("rename",&["name","to"]), style, edit("resetstyle",&["name"]),
                     edit("visibility",&["name","visible"]), edit("pointlabel",&["name","visible"]),
-                    edit("lock",&["name","locked"]), edit("delete",&["name","cascade"])
+                    edit("lock",&["name","locked"]), edit("delete",&["name","cascade"]),
+                    edit("arrange",&["names","mode"]), edit("translate",&["names","delta"]), edit("deleteMany",&["names","cascade"])
                 ]}}
             }
         }},

@@ -4,11 +4,16 @@
 #include <QHash>
 #include <QIcon>
 #include <QJsonObject>
+#include <QPointer>
+#include <QSet>
+#include <QStringList>
 #include <QWidget>
 #include <utility>
 
 class QCheckBox;
+class QDialog;
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTabWidget;
 class QTreeWidget;
@@ -21,8 +26,18 @@ public:
     explicit Inspector(QWidget *parent = nullptr);
     void updateScene(const QJsonObject &reply, bool newDocument);
     void select(qint64 id);
+    void selectMany(const QList<qint64> &ids, qint64 primary = 0);
+    QList<qint64> selectedIds() const;
+    QStringList selectedNames() const;
     qint64 selectedId() const;
+    QSet<qint64> motionAffected(const QList<qint64> &ids) const;
+    QString arrangementIssue(int minimum) const;
+    void setSelectedVisibility(bool visible);
+    void setSelectedLock(bool locked);
+    void setSelectedPointName(bool visible);
+    void retranslate();
     bool selectedIsPoint() const;
+    bool selectedCanMeasure() const;
     QString nameOf(qint64 id) const;
     QString objectTip(qint64 id) const;
     void locateSource();
@@ -32,6 +47,8 @@ public:
     void setDraft(bool draft);
     bool hasDraft() const { return draft; }
     void setBusy(bool busy);
+    void openInput(QDialog *dialog);
+    void pauseInput(bool paused);
 
     SourceEditor *const source;
     QTreeWidget *objects;
@@ -40,13 +57,16 @@ public:
     QPushButton *editName;
     QPushButton *custom;
     QPushButton *editStyleButton;
+    QPushButton *addMeasurement;
     QPushButton *locate;
+    QPushButton *arrangeButton;
     QCheckBox *visibleCheck;
     QCheckBox *pointLabelCheck;
     QCheckBox *lockedCheck;
 
 signals:
     void selectionChanged(qint64 id, const QList<qint64> &inputs);
+    void selectionSetChanged(const QList<qint64> &ids, qint64 primary, const QList<qint64> &inputs);
     void hoverRequested(qint64 id);
     void contextRequested(qint64 id, QPoint globalPosition);
     void editRequested(const QJsonObject &command);
@@ -57,6 +77,7 @@ private:
         QString kind;
         QList<qint64> inputs;
         QJsonValue measure;
+        QString display;
         int line;
         QJsonObject appearance;
         bool hidden = false;
@@ -64,15 +85,24 @@ private:
         bool locked = false;
         bool manual = false;
 
-        bool isLabel() const { return kind == "formula" || kind == "text" || kind == "legend"; }
+        bool isLabel() const {
+            return kind == "formula" || kind == "text" || kind == "legend" || kind == "measure";
+        }
         bool isPoint() const {
             return kind == "point" || kind == "midpoint" || kind == "intersect" || kind == "foot";
         }
         QColor color() const { return QColor(appearance.value("color").toString()); }
     };
     void buildProperties();
+    QPointer<QDialog> inputDialog;
     void updateAppearance(Object &object, const QJsonObject &item);
-    void rebuild(const QJsonArray &rows, qint64 selection);
+    void rebuild(const QJsonArray &rows, const QList<qint64> &selection, qint64 primary, bool newDocument);
+    void restoreSelection(const QList<qint64> &ids, qint64 primary);
+    void emitEdits(const QJsonArray &edits, bool batch);
+    static QHash<QString, QString> kindLabels();
+    static QHash<QString, QString> groupTitles();
+    void filterObjects();
+    void expandGroups(bool expanded);
     bool eventFilter(QObject *watched, QEvent *event) override;
     void hover(qint64 id);
     static std::pair<QString, QString> formattedMeasure(const Object &object);
@@ -82,8 +112,16 @@ private:
     const QIcon visibleIcon, hiddenIcon, lockIcon;
     QHash<qint64, Object> byId;
     QHash<int, qint64> byLine;
+    QHash<qint64, QList<qint64>> directDependents;
     QTabWidget *tabs;
     QWidget *properties;
+    QWidget *propertyDetails;
+    QLineEdit *objectSearch;
+    QHash<QString, bool> groupExpanded;
+    QHash<QString, bool> filteredExpanded;
+    QString activeFilter;
+    QString pressedGroup;
+    QLabel *colorTitle;
     QLabel *symbol;
     QLabel *name;
     QLabel *type;
@@ -94,6 +132,7 @@ private:
     QLabel *empty;
     QList<QPushButton *> inputs;
     QList<QPushButton *> colors;
+    qint64 lastPrimary = 0;
     qint64 hovered = 0;
     qint64 pressedEye = 0;
     bool draft = false;

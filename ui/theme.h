@@ -53,18 +53,24 @@ inline void configureApplication(QApplication &app) {
         QPushButton#input, QPushButton#series { background: #f2f4f8; font-size: 14px; padding: 0 3px; }
         QPushButton#series { padding-right: 20px; }
         QPushButton#locate { background: #f4f6fa; color: #254fae; font-size: 13px; min-height: 21px; }
-        QPushButton#input:hover, QPushButton#series:hover, QPushButton#locate:hover { background: #e7eeff; }
-        QPushButton#fit, QPushButton#resetView { padding: 4px 7px; font-size: 13px; }
+        QPushButton#addMeasurement {
+            background: #f4f6fa; color: #254fae; font-size: 13px; padding: 4px 7px;
+        }
+        QPushButton#input:hover, QPushButton#series:hover, QPushButton#locate:hover,
+        QPushButton#addMeasurement:hover { background: #e7eeff; }
+        QPushButton#fit, QPushButton#fitView, QPushButton#resetView { padding: 4px 7px; font-size: 13px; }
         QToolButton { padding: 3px; min-width: 46px; font-size: 12px; }
-        QToolButton:checked, QPushButton#apply, QPushButton#export {
+        QToolButton:checked, QPushButton#apply, QPushButton#export, QPushButton#previewPrint {
             background: #3265ed; color: #fff; font-weight: 500;
         }
-        QPushButton#apply, QPushButton#export { min-height: 20px; padding: 6px 13px; }
-        QPushButton#apply:hover, QPushButton#export:hover, QToolButton:checked:hover { background: #2454d5; }
+        QPushButton#apply, QPushButton#export, QPushButton#previewPrint { min-height: 20px; padding: 6px 13px; }
+        QPushButton#apply:hover, QPushButton#export:hover, QPushButton#previewPrint:hover, QToolButton:checked:hover { background: #2454d5; }
         QPushButton#restore { border-color: #dce0e7; min-height: 20px; }
         QPushButton:disabled, QPushButton#fit:disabled { color: #9299a6; }
-        QPushButton#apply:disabled, QPushButton#export:disabled, QPushButton#restore:disabled,
-        QPushButton#locate:disabled { background: #f6f7f9; color: #8b92a0; border-color: transparent; }
+        QPushButton#apply:disabled, QPushButton#export:disabled, QPushButton#previewPrint:disabled, QPushButton#restore:disabled,
+        QPushButton#locate:disabled, QPushButton#addMeasurement:disabled {
+            background: #f6f7f9; color: #8b92a0; border-color: transparent;
+        }
         QMenu { background: #fff; border: 1px solid #e1e4eb; padding: 5px; }
         QMenu::item { padding: 7px 15px; border-radius: 5px; }
         QMenu#drawingMenu::item:checked { background: #3265ed; color: white; }

@@ -1,23 +1,80 @@
 #pragma once
 
-#include <QCoreApplication>
-#include <QJsonObject>
-#include <QThread>
-
+#include "engine.h"
+#include <deque>
 #include <functional>
 
-class Session {
-    Q_DECLARE_TR_FUNCTIONS(Session)
-    Q_DISABLE_COPY(Session)
-
+// One queue for edits and compound operations such as apply + save. A Step
+// continues its own operation only, even across a nested dialog event loop.
+class Session final : public QObject {
+    Q_OBJECT
 public:
-    Session();
-    ~Session();
-    void request(QJsonObject message, std::function<void(QJsonObject)> callback);
+    using Completion = std::function<void(bool)>;
+    using Reply = std::function<void(const QJsonObject &)>;
+    class Step {
+    public:
+        bool current() const;
+        void request(const QJsonObject &command, Reply reply) const;
+        void edit(const QJsonObject &command) const;
+        void finish(bool ok) const;
+    private:
+        friend class Session;
+        Step(Session &owner, quint64 id) : session(&owner), number(id) {}
+        Session *session;
+        quint64 number;
+    };
+    using Operation = std::function<void(Step)>;
+    enum class State { Online, Restoring, Offline };
+    enum class Change { Edit, Replace, Restore };
+
+    explicit Session(std::unique_ptr<Engine> backend = makeEngine());
+    void setPresenter(std::function<bool(const QJsonObject &)> showFrame);
+    void enqueue(Operation start, Completion done = {});
+    void submit(QJsonObject command, Completion done = {});
+    void drag(QJsonObject command, bool preview);
+    void cancelDrag();
+    void restart();
+
+    const QJsonObject &document() const { return confirmed; }
+    State state() const { return status; }
+    bool idle() const;
+    bool busy() const { return !idle() || dragging || status != State::Online; }
+    bool blockGestures() const;
+
+signals:
+    void scheduleChanged();
+    void interrupted(const QString &reason);
+    void problem(const QString &message);
+    void committed(const QJsonObject &reply, Session::Change change);
+    void previewed(const QJsonObject &command);
 
 private:
-    class Engine;
-    QThread thread;
-    Engine *engine;
-    std::function<void(QJsonObject)> pending;
+    struct Job {
+        Operation start;
+        Completion done;
+    };
+    void dispatch();
+    void send(const QJsonObject &command, Reply reply);
+    void accept(const QJsonObject &command, const QJsonObject &reply, Reply done);
+    bool applyFrame(const QJsonObject &reply, bool preview, Change change);
+    void disconnectEngine(const QString &reason);
+    void restore();
+
+    std::unique_ptr<Engine> engine;
+    std::function<bool(const QJsonObject &)> present;
+    State status = State::Online;
+    bool automaticRetry = true;
+    quint64 generation = 1;
+    quint64 ticket = 0;
+    Reply response;
+    QJsonObject confirmed;
+    qint64 serial = 0;
+    std::deque<Job> jobs;
+    std::deque<QJsonObject> moves;
+    quint64 nextJob = 0;
+    quint64 active = 0;
+    Completion completion;
+    bool dragging = false;
+    bool processingMove = false;
+    bool dispatching = false;
 };

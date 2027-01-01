@@ -1,57 +1,74 @@
 #pragma once
 
 #include "session.h"
+#include "recovery.h"
 #include <QAction>
 #include <QJsonArray>
+#include <QRectF>
 #include <QWidget>
-#include <deque>
-#include <functional>
+#include <optional>
 
 class Canvas;
 class Inspector;
 class QLabel;
 class QMenu;
+class QPushButton;
 class QPlainTextEdit;
 class QAbstractButton;
+class QDragEnterEvent;
+class QDragMoveEvent;
+class QDropEvent;
 
 class Studio final : public QWidget {
     Q_OBJECT
 
 public:
-    using Completion = std::function<void(bool)>;
+    using Completion = Session::Completion;
 
-    Studio();
-    bool idle() const;
+    explicit Studio(std::unique_ptr<Engine> engine = makeEngine());
+    void start(const QString &recoveryDirectory, const QString &filename = {});
+    bool idle() const { return session.idle(); }
     void openFile(const QString &filename, Completion done = {});
     void saveFile(const QString &filename, Completion done = {});
+    void appendFile(const QString &filename, Completion done = {});
     void exportFile(const QString &filename, const QString &format, Completion done = {});
+    void exportRegionFile(const QString &filename, const QString &format,
+                          const QRectF &region, double width = 0., Completion done = {});
 
 signals:
     void previewApplied(double x, double y);
+    void openInNewWindowRequested(const QString &filename);
 
 private:
     void closeEvent(QCloseEvent *event) override;
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dragMoveEvent(QDragMoveEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
+    bool handleFileDrag(QEvent *event);
+    void dropFiles(const QStringList &filenames);
     bool eventFilter(QObject *watched, QEvent *event) override;
-    using Operation = std::function<void(Completion)>;
-    struct Job {
-        Operation start;
-        Completion done;
-    };
-    void enqueue(Operation start, Completion done = {});
-    void dispatch();
-    void queueDrag(QJsonObject command, bool preview);
-    void submit(const QJsonObject &command, Completion done = {});
-    void edit(const QJsonObject &command, Completion done);
+    using Step = Session::Step;
+    void updateSchedule();
+    void saveSnapshot();
+    void showRecovery(bool startup);
+    void recover(RecoveryCopy copy, const QJsonObject &contents);
+    static QString readObject(const QString &filename, QJsonObject &result);
+    bool validDestination(const QString &filename);
     bool pending() const;
     void apply();
     void updateControls();
     void createCommands();
     void updateCommands();
+    void retranslateCommands();
     static void bindButton(QAbstractButton *button, QAction *command);
     enum class DependencyAction { Inspect, Delete };
     void checkDependencies(DependencyAction action);
     void showDependents(const QString &name, const QStringList &dependents);
-    void confirmDeletion(const QString &name, const QStringList &dependents, const QStringList &locked, Completion finish);
+    void confirmDeletion(const QString &name, const QStringList &dependents, const QStringList &locked, Step step);
+    void confirmMultiDeletion(const QStringList &selection, const QStringList &dependents, const QStringList &locked, Step step);
+    void copySelection();
+    void pasteSelection();
+    bool canPasteSelection() const;
     void showContextMenu(qint64 id, QPoint globalPosition);
     void showShortcuts();
     void showPalette();
@@ -59,31 +76,41 @@ private:
     void openExample(const QString &id);
     void addAnnotation(qint64 id, bool formula);
     void showNotice(const QString &message, bool problem = false);
-    void updateDocument(const QJsonObject &reply, bool newDocument);
+    void updateDocument(const QJsonObject &reply, Session::Change change);
     QWidget *createHeader();
     QWidget *createTools();
+    QWidget *createSnapControl();
     void addObject(const QString &prefix, const QString &expression);
 
-    void confirmClose(Completion done);
+    void confirmClose(Step step, Completion done);
     void newDrawing(const QString &contents = {});
-    void loadDrawing(const QString &filename, Completion done);
+    void loadDrawing(const QString &filename, Step step);
     bool write(const QString &path, const QByteArray &bytes);
     void open();
+    void appendDrawing(const QString &filename, Step step);
+    void chooseAppendDrawing();
+    void registerFileAssociation();
     void save(bool copy);
     QString savePath(bool copy);
-    void storeDrawing(const QString &filename, Completion done);
+    void storeDrawing(const QString &filename, Step step, Completion done);
     void exportDrawing();
+    void editPublicationScale();
+    void storeExportFile(const QString &filename, const QString &format,
+                         const QJsonObject &options, Completion done);
     void printDrawing();
 
     Session session;
-    std::deque<Job> jobs;
-    std::deque<QJsonObject> moves;
-    bool active = false;
-    bool dragging = false;
+    const QJsonObject &document = session.document();
+    std::unique_ptr<Autosave> autosave;
+    std::optional<QString> recoveredFrom;
+    QLabel *recoveryStatus;
+    QPushButton *retryEngine;
+    QPushButton *saveSnapshotButton;
+    int pasteCount = 0;
     bool closing = false;
     bool closePending = false;
-    QJsonObject document;
     QJsonArray diagnostics;
+    QString publicationError;
     bool canUndo = false;
     bool canRedo = false;
     QJsonObject saved;
@@ -95,13 +122,14 @@ private:
     QLabel *notice;
     QLabel *summary;
     struct Commands {
-        QAction *newFile, *open, *save, *saveAs, *exportDrawing, *print;
-        QAction *undo, *redo, *sidebar, *fit, *shortcuts;
-        QAction *palette, *examples, *zoomIn, *zoomOut, *resetView, *resetLabel;
-        QAction *rename, *color, *style, *locate, *apply, *restore;
+        QAction *newFile, *open, *appendDrawing, *fileAssociation, *save, *saveAs, *exportDrawing, *print, *recover, *publicationScale;
+        QAction *undo, *redo, *sidebar, *fit, *shortcuts, *restart;
+        QAction *palette, *examples, *zoomIn, *zoomOut, *resetView, *resetLabel, *fitView, *paperPreview;
+        QAction *rename, *color, *style, *addMeasurement, *locate, *apply, *restore;
         QAction *visibility, *pointLabel, *lock, *dependents, *deleteObject;
+        QAction *copy, *paste, *selectAll;
         QAction *select, *cancel;
-        QList<QAction *> tools;
-        QMenu *constructions, *marks;
+        QList<QAction *> tools, arrangements;
+        QMenu *constructions, *marks, *arrangeMenu;
     } commands;
 };

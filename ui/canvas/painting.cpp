@@ -5,24 +5,72 @@
 #include <QPrinter>
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 namespace {
 constexpr int halo = 5; // Logical pixels independent of page zoom.
 }
 
-// Clip in page coordinates before converting large, off-page constructions to integers.
-QRect Canvas::inkRect(const QRectF &paper, const QRectF &bounds, bool highlighted) {
+// Slab intersection in page coordinates. Draw only the current viewport or
+// selected publication region; an infinite line never acquires arbitrary endpoints.
+QLineF Canvas::Ink::lineIn(const QRectF &clip) const {
+    if (!clip.isValid() || vertices.size() != 2)
+        return {};
+    const auto a = vertices[0];
+    auto d = vertices[1] - a;
+    const double length = std::hypot(d.x(), d.y());
+    if (!std::isfinite(length) || length == 0.)
+        return {};
+    d /= length;
+    double lo = -std::numeric_limits<double>::infinity(), hi = -lo;
+    auto intersect = [&](double origin, double delta, double min, double max) {
+        if (delta == 0.)
+            return origin >= min && origin <= max;
+        const double p = (min - origin) / delta, q = (max - origin) / delta;
+        lo = std::max(lo, std::min(p, q));
+        hi = std::min(hi, std::max(p, q));
+        return lo < hi;
+    };
+    if (!intersect(a.x(), d.x(), clip.left(), clip.right())
+        || !intersect(a.y(), d.y(), clip.top(), clip.bottom()))
+        return {};
+    auto at = [&](double t) {
+        return QPointF(std::clamp(std::fma(t, d.x(), a.x()), clip.left(), clip.right()),
+                       std::clamp(std::fma(t, d.y(), a.y()), clip.top(), clip.bottom()));
+    };
+    return {at(lo), at(hi)};
+}
+
+// Clip before converting very distant coordinates to integers.
+QRect Canvas::inkRect(const QRectF &paper, const Fragment &part, bool highlighted) const {
     const double zoom = paper.width() / 900;
     const double pad = highlighted ? halo / zoom : 0;
-    const auto clipped = bounds.adjusted(-pad, -pad, pad, pad).intersected(QRectF(0, 0, 900, 640));
+    const QRectF visible((QRectF(rect()).topLeft() - paper.topLeft()) / zoom,
+                         QRectF(rect()).size() / zoom);
+    const auto viewport = paperPreview ? visible.intersected(QRectF(0, 0, 900, 640)) : visible;
+    QRectF bounds = part.bounds;
+    if (part.infinite) {
+        const auto margin = part.ink->pen.widthF() / 2 + pad + 2 / zoom;
+        const auto line = part.ink->lineIn(viewport.adjusted(-margin, -margin, margin, margin));
+        if (line.isNull())
+            return {};
+        bounds = QRectF(line.p1(), line.p2()).normalized().adjusted(-margin, -margin, margin, margin);
+    }
+    const auto clipped = bounds.adjusted(-pad, -pad, pad, pad).intersected(viewport);
     if (clipped.isEmpty())
         return {};
     const QRectF ink(paper.topLeft() + clipped.topLeft() * zoom, clipped.size() * zoom);
     return ink.toAlignedRect().adjusted(-2, -2, 2, 2);
 }
 
-void Canvas::Ink::draw(QPainter &painter) const {
-    if (!strokes.isEmpty()) {
+void Canvas::Ink::draw(QPainter &painter, bool infinite, const QRectF &clip) const {
+    if (infinite) {
+        const auto pad = painter.pen().widthF() / 2 + 1.;
+        const auto line = lineIn(clip.adjusted(-pad, -pad, pad, pad));
+        if (!line.isNull())
+            painter.drawLine(line);
+    } else if (!strokes.isEmpty()) {
         for (const auto &path : strokes)
             painter.drawPolyline(path);
     } else if (vertices.size() == 1)
@@ -58,7 +106,31 @@ void Canvas::Ink::drawLabel(QPainter &painter, QPointF origin, double zoom) cons
     painter.restore();
 }
 
-void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, Highlight highlight, bool hovered) {
+void Canvas::Fragment::drawStyled(QPainter &painter, const QRectF &clip) const {
+    if (strokeOpacity == 0. && (fillOpacity == 0. || ink->fill.style() == Qt::NoBrush))
+        return;
+    auto pen = ink->pen;
+    auto fill = ink->fill;
+    if (strokeOpacity == 0.) {
+        pen.setStyle(Qt::NoPen);
+    } else if (strokeOpacity != 1.) {
+        auto color = pen.color();
+        color.setAlphaF(color.alphaF() * strokeOpacity);
+        pen.setColor(color);
+    }
+    if (fillOpacity == 0.) {
+        fill.setStyle(Qt::NoBrush);
+    } else if (fillOpacity != 1. && fill.style() != Qt::NoBrush) {
+        auto color = fill.color();
+        color.setAlphaF(color.alphaF() * fillOpacity);
+        fill.setColor(color);
+    }
+    painter.setPen(pen);
+    painter.setBrush(fill);
+    ink->draw(painter, infinite, clip);
+}
+
+void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, const QRectF &clip, Highlight highlight, bool hovered) {
     const double zoom = paper.width() / 900;
     if (layer != 3) {
         // Keep the selection and construction rings visible over the hover wash.
@@ -72,7 +144,7 @@ void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, Highlight h
                 painter.setBrush(Qt::NoBrush);
                 painter.setPen(QPen(QColor(50, 101, 237, 33), ink->pen.widthF() + 6 / zoom,
                                     Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                ink->draw(painter);
+                ink->draw(painter, infinite, clip);
             }
         }
         if (highlight != Highlight::Off) {
@@ -85,14 +157,12 @@ void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, Highlight h
             } else {
                 painter.setPen(QPen(QColor(50, 101, 237, 48), ink->pen.widthF() + 8 / zoom,
                                     Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                ink->draw(painter);
+                ink->draw(painter, infinite, clip);
             }
         }
         if (opacity != 1)
             painter.setOpacity(opacity);
-        painter.setPen(ink->pen);
-        painter.setBrush(ink->fill);
-        ink->draw(painter);
+        drawStyled(painter, clip);
         return;
     }
     const QPointF topLeft = paper.topLeft() + bounds.topLeft() * zoom;
@@ -130,26 +200,32 @@ void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, Highlight h
 }
 
 bool Canvas::printPage(QPrinter &printer) const {
-    QPainter painter;
-    if (!painter.begin(&printer))
+    return printPage(printer, QRectF(0, 0, 900, 640));
+}
+
+bool Canvas::printPage(QPrinter &printer, const QRectF &region, double width) const {
+    if (!region.isValid())
         return false;
+    QPainter painter;
 
     // The print device's origin is the printable area's top left. Never print
     // viewport transforms, selection handles or the screen-resolution label cache.
     const auto page = printer.pageRect(QPrinter::DevicePixel);
-    const double fit = std::min(page.width() / 900., page.height() / 640.);
-    painter.translate((page.width() - 900 * fit) / 2, (page.height() - 640 * fit) / 2);
+    const double maximumFit = std::min(page.width() / region.width(), page.height() / region.height());
+    const double fit = width > 0 ? width / region.width() * printer.resolution() / 96. : maximumFit;
+    if (!std::isfinite(fit) || fit <= 0. || fit > maximumFit + 1e-8 || !painter.begin(&printer))
+        return false;
+    painter.translate((page.width() - region.width() * fit) / 2, (page.height() - region.height() * fit) / 2);
     painter.scale(fit, fit);
-    painter.setClipRect(QRectF(0, 0, 900, 640));
+    painter.translate(-region.topLeft());
+    painter.setClipRect(region);
     painter.setRenderHint(QPainter::Antialiasing);
     for (const auto *part : paintOrder) {
         painter.setOpacity(part->opacity);
         if (part->layer == 3) {
             part->ink->drawLabel(painter, part->offset, 1.);
         } else {
-            painter.setPen(part->ink->pen);
-            painter.setBrush(part->ink->fill);
-            part->ink->draw(painter);
+            part->drawStyled(painter, region);
         }
     }
     return painter.end() && printer.printerState() != QPrinter::Error
@@ -161,16 +237,24 @@ void Canvas::paintEvent(QPaintEvent *event) {
     const auto &dirty = event->region();
     painter.setClipRegion(dirty);
     const QRectF paper = sheet();
-    if (!paper.contains(dirty.boundingRect())) {
-        painter.fillRect(rect(), desk);
-        painter.fillRect(paper.adjusted(-1, 0, 1, 4), QColor(24, 35, 60, 8));
-        painter.fillRect(paper.translated(0, 2), QColor(24, 35, 60, 12));
+    if (paperPreview) {
+        if (!paper.contains(dirty.boundingRect())) {
+            painter.fillRect(rect(), desk);
+            painter.fillRect(paper.adjusted(-1, 0, 1, 4), QColor(24, 35, 60, 8));
+            painter.fillRect(paper.translated(0, 2), QColor(24, 35, 60, 12));
+        }
+        painter.fillRect(paper, Qt::white);
+    } else {
+        painter.fillRect(rect(), Qt::white);
     }
-    painter.fillRect(paper, Qt::white);
+
+    paintGrid(painter);
 
     // Unchanged ink can still lie above or below a moved or deleted fragment.
     painter.save();
-    painter.setClipRect(paper, Qt::IntersectClip);
+    if (paperPreview)
+        painter.setClipRect(paper, Qt::IntersectClip);
+    const auto clip = drawingClip();
     painter.setRenderHint(QPainter::Antialiasing);
     painter.translate(paper.topLeft());
     painter.scale(paper.width() / 900, paper.width() / 900);
@@ -178,13 +262,13 @@ void Canvas::paintEvent(QPaintEvent *event) {
     for (auto *part : paintOrder) {
         const auto mark = highlight(*part);
         const bool hovered = part->id == hoverId;
-        if (!dirty.intersects(inkRect(paper, part->bounds, hovered || mark != Highlight::Off)))
+        if (!dirty.intersects(inkRect(paper, *part, hovered || mark != Highlight::Off)))
             continue;
         if (part->layer == 3 && !labels) {
             painter.resetTransform();
             labels = true;
         }
-        part->paint(painter, paper, mark, hovered);
+        part->paint(painter, paper, clip, mark, hovered);
         if (part->opacity != 1)
             painter.setOpacity(1);
     }
@@ -200,6 +284,16 @@ void Canvas::paintEvent(QPaintEvent *event) {
         painter.drawRoundedRect(box, 3, 3);
     }
     painter.restore();
-    painter.setPen(QColor("#dde1e8"));
-    painter.drawRect(paper);
+    if (paperPreview) {
+        painter.setPen(QColor("#dde1e8"));
+        painter.drawRect(paper);
+    }
+    paintSnapOverlay(painter);
+    if (marquee) {
+        const bool crossing = marqueeEnd.x() < origin.x();
+        const auto color = crossing ? QColor("#237a53") : QColor("#3265ed");
+        painter.setPen(QPen(color, 1., crossing ? Qt::DashLine : Qt::SolidLine));
+        painter.setBrush(QColor(color.red(), color.green(), color.blue(), 28));
+        painter.drawRect(marqueeRect());
+    }
 }

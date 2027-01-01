@@ -183,3 +183,65 @@ fn clipping_and_arrow_orientation_follow_the_view_and_endpoint_visibility() {
     assert!(moved.nodes.values().all(|n| n.name() != "n"));
     assert_eq!(moved.svg(), list(&e).svg());
 }
+
+#[test]
+fn point_radius_updates_marks_and_arrow_clearance_without_rewriting_geometry() {
+    let mut e = drawing();
+    let old = list(&e);
+    let arrow_before = body(&old, "v");
+    let source = e.current().document().source.clone();
+    apply(&mut e, json!({"op":"style","name":"B","pointRadius":2.5})).unwrap();
+    let page = DisplayList::build(e.current(), Some(&old)).unwrap();
+    assert_eq!(page.svg(), list(&e).svg());
+    assert_eq!(body(&page, "B")["circle"][2], 2.5);
+    assert_ne!(body(&page, "v"), arrow_before);
+    assert_eq!(e.current().document().source, source);
+    let before = e.current().document().clone();
+    for change in [
+        json!({"op":"style","name":"B","pointRadius":0}),
+        json!({"op":"style","name":"c","pointRadius":2}),
+        json!({"op":"style","name":"f","pointRadius":2}),
+    ] {
+        assert!(apply(&mut e, change).is_err());
+        assert_eq!(e.current().document(), &before);
+    }
+    let reopened = Scene::open(before).unwrap();
+    assert_eq!(
+        DisplayList::build(&reopened, None).unwrap().svg(),
+        page.svg()
+    );
+    apply(&mut e, json!({"op":"resetstyle","name":"B"})).unwrap();
+    assert_eq!(body(&list(&e), "B")["circle"][2], 7.5);
+}
+
+#[test]
+fn component_opacity_edits_are_sparse_validated_and_round_trip() {
+    let mut e = drawing();
+    apply(&mut e, json!({"op":"style","name":"c","fill":"#123456","fillOpacity":0.2,"strokeOpacity":0.7,"opacity":0.9})).unwrap();
+    apply(&mut e, json!({"op":"style","name":"v","strokeOpacity":0.4})).unwrap();
+    let saved = e.current().document().clone();
+    let bytes = serde_json::to_vec(&saved).unwrap();
+    let reopened = Scene::open(serde_json::from_slice(&bytes).unwrap()).unwrap();
+    assert_eq!(reopened.document(), &saved);
+    let svg = DisplayList::build(&reopened, None).unwrap().svg();
+    assert!(svg.contains(r#"fill-opacity="0.2" stroke-opacity="0.7""#));
+    assert!(svg.contains(r#"fill-opacity="0.4" stroke-opacity="0.4""#)); // arrowheads are stroke
+    for op in [
+        json!({"op":"style","name":"c","fillOpacity":-0.01}),
+        json!({"op":"style","name":"c","strokeOpacity":1.01}),
+        json!({"op":"style","name":"c","strokeOpacity":null}),
+        json!({"op":"style","name":"v","fillOpacity":0.5}),
+        json!({"op":"style","name":"A","strokeOpacity":0.5}),
+        json!({"op":"style","name":"f","fillOpacity":0.5}),
+    ] {
+        assert!(apply(&mut e, op).is_err());
+        assert_eq!(e.current().document(), &saved);
+    }
+    apply(&mut e, json!({"op":"style","name":"c","fillOpacity":1})).unwrap();
+    let item = &e.current().document().objects["c"];
+    assert_eq!(item.style.fill_opacity, None);
+    assert_eq!(item.style.stroke_opacity, Some(0.7));
+    assert_eq!(item.style.opacity, Some(0.9));
+    e.undo().unwrap();
+    assert_eq!(e.current().document(), &saved);
+}

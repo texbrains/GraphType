@@ -1,6 +1,6 @@
 //! Editing transactions shared by the desktop and MCP. Only desktop views have frame serials.
 use base64::{engine::general_purpose::STANDARD, Engine};
-use graphtype::{messages as msg, DisplayList, Edit, Editor, Scene, Shape};
+use graphtype::{messages as msg, DisplayList, Edit, Editor, Kind, Scene};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -13,34 +13,6 @@ struct Batch {
 
 fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(msg::decode)
-}
-
-fn measure(shape: Option<Shape>) -> Value {
-    match shape {
-        Some(Shape::Point(point) | Shape::Formula(point)) => json!(point),
-        Some(Shape::Circle(circle)) => circle.radius.into(),
-        Some(Shape::Line([a, b])) => (b.1 - a.1)
-            .atan2(b.0 - a.0)
-            .to_degrees()
-            .rem_euclid(180.)
-            .into(),
-        Some(Shape::Angle([a, b, c], _)) => {
-            let (u, v) = ((a.0 - b.0, a.1 - b.1), (c.0 - b.0, c.1 - b.1));
-            (u.0 * v.1 - u.1 * v.0)
-                .abs()
-                .atan2(u.0 * v.0 + u.1 * v.1)
-                .to_degrees()
-                .into()
-        }
-        Some(Shape::Segment([a, b]) | Shape::Arrow([a, b]) | Shape::Ticks([a, b], _, _)) => {
-            (b.0 - a.0).hypot(b.1 - a.1).into()
-        }
-        Some(Shape::Triangle([a, b, c])) => {
-            let cross = (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-            (cross.abs() / 2.0).into()
-        }
-        None => Value::Null,
-    }
 }
 
 fn objects(scene: &Scene, desktop: bool) -> Value {
@@ -56,13 +28,25 @@ fn objects(scene: &Scene, desktop: bool) -> Value {
             .iter()
             .map(|name| items[name].id)
             .collect();
+        let quantity = scene.quantity(d);
+        if let Some(q) = quantity {
+            row["quantity"] = json!(q);
+        }
+        if desktop || quantity.is_some() {
+            row["measure"] = json!(scene.measurement(d));
+        }
+        if matches!(d.kind, Kind::Measure(_)) {
+            row["display"] = json!(scene.measurement_text(d));
+        }
         if desktop {
             row["defaultWidth"] = d.kind.default_width().into();
+            if d.kind.is_point() {
+                row["defaultPointRadius"] = 7.5.into();
+            }
             if let Some(size) = d.kind.default_font_size() {
                 row["defaultFontSize"] = size.into();
             }
             row["line"] = d.line.into();
-            row["measure"] = measure(scene.shape(&d.name));
         }
         row
     });
@@ -104,39 +88,64 @@ fn changes(scene: &Scene, before: &Scene) -> Value {
     if doc.frame != old.frame {
         delta["frame"] = json!(doc.frame);
     }
-    // The source and object identities are stable for style, lock and visibility edits.
-    if !source_changed {
-        for ((name, item), prior) in doc.objects.iter().zip(old.objects.values()) {
-            if item != prior {
+    if doc.publication != old.publication {
+        delta["publication"] = json!(doc.publication);
+    }
+    // Persist editable inputs independently of the inspector's derived rows.
+    // Renaming is a removal and insertion with the same object ID.
+    let items_changed = doc.objects != old.objects;
+    if items_changed {
+        for (name, item) in &doc.objects {
+            if old.objects.get(name) != Some(item) {
                 delta["itemUpdates"][name] = json!(item);
             }
         }
-        return delta;
+        for name in old.objects.keys() {
+            if !doc.objects.contains_key(name) {
+                delta["itemUpdates"][name] = Value::Null;
+            }
+        }
     }
-    if doc.objects != old.objects
-        || scene
-            .declarations()
-            .iter()
-            .zip(before.declarations())
-            .any(|(a, b)| {
-                a.name != b.name
-                    || a.line != b.line
-                    || a.kind.default_font_size() != b.kind.default_font_size()
-                    || a.kind.references() != b.kind.references()
-            })
+    if source_changed
+        && (items_changed
+            || scene
+                .declarations()
+                .iter()
+                .zip(before.declarations())
+                .any(|(a, b)| {
+                    a.name != b.name
+                        || a.line != b.line
+                        || a.kind.default_font_size() != b.kind.default_font_size()
+                        || a.kind.references() != b.kind.references()
+                }))
     {
         delta["objects"] = objects(scene, true);
-    } else {
-        // Compare committed world geometry, even if the last preview already
-        // drew the final positions. A moving object can retain its measurement.
-        for d in scene.declarations() {
-            let now = scene.shape(&d.name);
-            let was = before.shape(&d.name);
-            if now != was {
-                let value = measure(now);
-                if value != measure(was) {
-                    delta["measurements"][doc.objects[&d.name].id.to_string()] = value;
-                }
+        return delta;
+    }
+    for d in scene.declarations() {
+        let item = &doc.objects[&d.name];
+        let prior = &old.objects[&d.name];
+        // Compare against the last commit, even if a preview already drew this frame.
+        // A measurement can change while its anchor stays fixed.
+        let target = match &d.kind {
+            Kind::Measure(target) => target,
+            _ => &d.name,
+        };
+        let changed = source_changed && scene.shape(target) != before.shape(target);
+        if changed {
+            let value = scene.measurement(d);
+            if value != before.measurement(d) {
+                delta["measurements"][item.id.to_string()] = json!(value);
+            }
+        }
+        if matches!(d.kind, Kind::Measure(_))
+            && (changed
+                || item.style.precision != prior.style.precision
+                || item.style.unit != prior.style.unit)
+        {
+            let text = scene.measurement_text(d);
+            if text != before.measurement_text(d) {
+                delta["displays"][item.id.to_string()] = json!(text);
             }
         }
     }
@@ -157,6 +166,18 @@ fn graphics(reply: &mut Value, list: &DisplayList, previous: Option<&DisplayList
         if node.layer < 2 {
             item["name"] = node.name().into();
             item["kind"] = node.kind.into();
+            if node.is_infinite_line() {
+                item["infinite"] = true.into();
+            }
+        }
+        if node.layer == 3 {
+            item["kind"] = node.kind.into();
+        }
+        if node.stroke_opacity() != 1. {
+            item["strokeOpacity"] = node.stroke_opacity().into();
+        }
+        if node.fill_opacity() != 1. {
+            item["fillOpacity"] = node.fill_opacity().into();
         }
         if node.opacity() != 1. {
             item["opacity"] = node.opacity().into();
@@ -187,6 +208,7 @@ fn graphics(reply: &mut Value, list: &DisplayList, previous: Option<&DisplayList
     reply["remove"] = Value::Array(removed.collect());
     reply["center"] = json!(list.frame.center);
     reply["scale"] = list.frame.scale.into();
+    reply["contentBounds"] = json!(list.automatic_region());
 }
 
 #[derive(Default)]
@@ -225,7 +247,8 @@ impl Session {
                 .collect();
             Ok(
                 json!({"source":scene.document().source,"objects":objects(scene,false),"points":points,
-                      "warnings":list.warnings,"center":list.frame.center,"scale":list.frame.scale}),
+                      "warnings":list.warnings,"publicationError":list.publication_error,
+                      "center":list.frame.center,"scale":list.frame.scale,"publication":scene.document().publication}),
             )
         };
         let mut result = if let Some(args) = batch {
@@ -259,13 +282,49 @@ impl Session {
             .as_str()
             .ok_or_else(msg::missing_op)?
             .to_owned();
+        if op == "language" {
+            let language = request["language"].as_str().unwrap_or_default();
+            let previous_language = msg::current_language();
+            msg::set_language(language)?;
+            let list = match DisplayList::build_workspace(self.editor.current(), self.last.as_ref())
+            {
+                Ok(list) => list,
+                Err(error) => {
+                    msg::set_language(previous_language)?;
+                    return Err(error);
+                }
+            };
+            let mut reply =
+                json!({"warnings":list.warnings,"publicationError":list.publication_error});
+            self.status(&mut reply);
+            return Ok(reply);
+        }
+        if op == "copy" {
+            let names: Vec<String> = decode(request["names"].take())?;
+            let mut result = json!({"payload":self.editor.current().copy(&names)?});
+            self.status(&mut result);
+            return Ok(result);
+        }
         if op == "dependencies" {
+            if request.get("names").is_some() {
+                let names: Vec<String> = decode(request["names"].take())?;
+                let scene = self.editor.current();
+                let dependents = scene.dependents_many(&names)?;
+                let locked: std::collections::BTreeSet<_> = names
+                    .iter()
+                    .chain(&dependents)
+                    .filter(|name| scene.document().objects[*name].locked)
+                    .collect();
+                let mut result = json!({"dependents":dependents,"locked":locked});
+                self.status(&mut result);
+                return Ok(result);
+            }
             let name: String = decode(request["name"].take())?;
             return self.dependencies(&name);
         }
         let reset = self.last.is_none() || matches!(op.as_str(), "inspect" | "open" | "new");
         let previous = self.last.as_ref().filter(|_| !reset);
-        let preview = if matches!(op.as_str(), "move" | "label") {
+        let preview = if matches!(op.as_str(), "move" | "label" | "batch" | "translate") {
             request
                 .as_object_mut()
                 .expect("op belongs to an object")
@@ -277,7 +336,7 @@ impl Session {
             false
         };
         let prepare = |draft: &Scene, before: &Scene| {
-            let list = DisplayList::build(draft, previous)?;
+            let list = DisplayList::build_workspace(draft, previous)?;
             let delta = if preview || reset {
                 json!({})
             } else {
@@ -293,6 +352,48 @@ impl Session {
                     .map(|v| v.as_str().ok_or_else(msg::unknown_format))
                     .transpose()?
                     .unwrap_or("svg");
+                if let Some(region) = request.get("region") {
+                    let list = DisplayList::build_workspace(editor.current(), self.last.as_ref())?;
+                    let bounds = match region.as_str() {
+                        Some("auto") => list.automatic_region(),
+                        Some("paper") => [0., 0., 900., 640.],
+                        Some(_) => return Err(msg::export_region().into()),
+                        None => decode::<[f64; 4]>(region.clone())?,
+                    };
+                    let width = request
+                        .get("width")
+                        .map(|w| decode::<f64>(w.clone()))
+                        .transpose()?
+                        .or_else(|| {
+                            editor
+                                .current()
+                                .document()
+                                .publication
+                                .as_ref()
+                                .and_then(|s| s.mm_per_world_unit)
+                                .map(|mm| {
+                                    (bounds[2] - bounds[0]) / list.frame.scale * mm * (96. / 25.4)
+                                })
+                        });
+                    if matches!(name, "pdf" | "emf") {
+                        let bytes = if name == "pdf" {
+                            list.pdf_region(bounds, width)?
+                        } else {
+                            list.emf_region(bounds, width)?
+                        };
+                        return Ok(json!({"ok":true,"base64":STANDARD.encode(bytes)}));
+                    }
+                    let format = graphtype::Format::parse(name)?;
+                    let key = if format == graphtype::Format::Tikz {
+                        "tikz"
+                    } else {
+                        "svg"
+                    };
+                    return Ok(json!({"ok":true,(key):list.export_region(format, bounds, width)?}));
+                }
+                if request.get("width").is_some() {
+                    return Err(msg::export_region().into());
+                }
                 if matches!(name, "pdf" | "emf") {
                     let page = DisplayList::build(editor.current(), self.last.as_ref())?;
                     let bytes = if name == "pdf" {
@@ -310,7 +411,10 @@ impl Session {
                 };
                 return Ok(json!({"ok":true,(key):self.export(format)?}));
             }
-            "inspect" => (DisplayList::build(editor.current(), None)?, json!({})),
+            "inspect" => (
+                DisplayList::build_workspace(editor.current(), None)?,
+                json!({}),
+            ),
             "open" | "new" => {
                 let scene = if op == "new" {
                     if let Some(source) = request.get("source") {
@@ -325,7 +429,7 @@ impl Session {
                 } else {
                     Scene::open(decode(request["document"].take())?)?
                 };
-                let list = DisplayList::build(&scene, None)?;
+                let list = DisplayList::build_workspace(&scene, None)?;
                 editor.open(scene);
                 (list, json!({}))
             }
@@ -338,6 +442,47 @@ impl Session {
                 }
                 prepare(editor.current(), &before)?
             }
+            "batch" => {
+                let edits: Vec<Edit> = decode(request["edits"].take())?;
+                editor.edit(edits, preview, prepare)?
+            }
+            "appendDocument" => {
+                let edit: Edit = decode(request)?;
+                editor.edit(vec![edit], false, |draft, before| {
+                    let (list, mut result) = prepare(draft, before)?;
+                    let imported: Vec<_> = draft
+                        .declarations()
+                        .iter()
+                        .filter(|d| !before.document().objects.contains_key(&d.name))
+                        .collect();
+                    result["pasted"] = json!(imported.iter().map(|d| &d.name).collect::<Vec<_>>());
+                    result["pastedIds"] = json!(imported
+                        .iter()
+                        .map(|d| draft.document().objects[&d.name].id)
+                        .collect::<Vec<_>>());
+                    Ok((list, result))
+                })?
+            }
+            "paste" => {
+                let edit: Edit = decode(request)?;
+                let Edit::Paste { ref payload, .. } = edit else {
+                    unreachable!()
+                };
+                let names = editor.current().paste_names(payload)?;
+                let selected: std::collections::BTreeSet<_> =
+                    payload.selected.iter().cloned().collect();
+                let pasted: Vec<_> = selected.iter().map(|name| names[name].clone()).collect();
+                editor.edit(vec![edit], false, |draft, before| {
+                    let (list, mut result) = prepare(draft, before)?;
+                    let ids: Vec<_> = pasted
+                        .iter()
+                        .map(|name| draft.document().objects[name].id)
+                        .collect();
+                    result["pasted"] = json!(pasted);
+                    result["pastedIds"] = json!(ids);
+                    Ok((list, result))
+                })?
+            }
             _ => editor.edit(vec![decode::<Edit>(request)?], preview, prepare)?,
         };
         if reset {
@@ -346,6 +491,7 @@ impl Session {
         }
         if !preview {
             result["warnings"] = json!(next.warnings);
+            result["publicationError"] = json!(next.publication_error);
         }
         self.status(&mut result);
         graphics(&mut result, &next, previous);

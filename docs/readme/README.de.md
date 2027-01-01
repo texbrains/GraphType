@@ -4,7 +4,7 @@
 
 <h3>Graphs, done right.</h3>
 
-<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">Erste&nbsp;Schritte</a>&emsp;<a href="#examples">Beispiele</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">So&nbsp;funktioniert’s</a>
+<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">Erste&nbsp;Schritte</a>&emsp;<a href="#examples">Beispiel</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">So&nbsp;funktioniert’s</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
@@ -43,7 +43,7 @@ Wähle einen Kreis aus und drücke <kbd>F4</kbd>, um zu seiner Deklaration zu sp
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Speichern und Exportieren"></a><br>
 <b>Speichern und Exportieren</b><br>
-Speichere die Konstruktion als JSON. Drucke sie aus oder exportiere sie als PDF, EMF oder TikZ. Für SVG kannst du Text in Pfade umwandeln, bearbeitbar lassen oder nur die verwendeten Zeichen einbetten.
+Speichere die Konstruktion mit ihren Stileinstellungen als <code>.gtype</code>-Datei. Drucke sie aus oder exportiere sie als PDF, EMF oder TikZ. Für SVG kannst du Text in Pfade umwandeln, bearbeitbar lassen oder nur die verwendeten Zeichen einbetten.
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP-Server"></a><br>
@@ -57,7 +57,7 @@ Speichere die Konstruktion als JSON. Drucke sie aus oder exportiere sie als PDF,
 
 ## Erste Schritte
 
-GraphType befindet sich in einer frühen Entwicklungsphase. Die Desktop-Oberfläche ist auf Englisch und in vereinfachtem Chinesisch verfügbar. Klicke auf das Globussymbol, wähle die Sprache und starte den Editor neu.
+GraphType befindet sich in einer frühen Entwicklungsphase. Die Desktop-Oberfläche ist auf Englisch und in vereinfachtem Chinesisch verfügbar. Klicke auf das Globussymbol und wähle die Sprache. Sie wird ohne Neustart sofort geändert.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
@@ -75,25 +75,15 @@ Alle Tastenkürzel findest du unter **File → Keyboard shortcuts**. [Entwicklun
 
 <a id="examples"></a>
 
-## Beispiele
+## Vollständiges Vierseit
 
-[Dreieck mit Inkreis und Umkreis](../../examples/triangle.txt) · [Zwei Kreise auf einem Durchmesser](../../examples/circles.txt)
+Öffne die native Zeichnung und verschiebe einen Endpunkt einer der vier Geraden. 16 In- und Ankreismittelpunkte, 24 Durchmesserkreise, 16 weitere gemeinsame Schnittpunkte und acht Achtpunktkreise bleiben durch dieselben geometrischen Beziehungen verbunden.
 
-[Höhenschnittpunkt im Dreieck](../../examples/orthocenter.txt) · [Tangenten von einem äußeren Punkt](../../examples/tangents.txt)
+<p align="center">
+<a href="../assets/complete_quadrilateral.svg"><img src="../assets/complete_quadrilateral.svg" width="760" alt="Vollständiges Vierseit"></a>
+</p>
 
-[Mittellinie im Dreieck](../../examples/midline.txt) · [Ähnliche Dreiecke](../../examples/similar.txt) · [Umfangswinkel](../../examples/inscribed.txt) · [Kräfte an der schiefen Ebene](../../examples/incline.txt)
-
-Öffne **Source**, füge das Beispiel ein und wähle **Apply changes**. Ziehe C und mache die gesamte Bewegung in einem Schritt rückgängig.
-
-```text
-A = (0, 0)
-B = (4, 0)
-C = (1, 3)
-
-frame = triangle(A, B, C)
-inner = incircle(A, B, C)
-outer = circumcircle(A, B, C)
-```
+[complete_quadrilateral.gtype](../../examples/complete_quadrilateral.gtype) · [Konstruktion und Überprüfung (Chinesisch)](../complete-quadrilateral.md) · [Weitere Beispiele](../../examples)
 
 <a id="mcp"></a>
 
@@ -112,5 +102,7 @@ Lies mit `scene.inspect` die aktuelle Revision aus. Prüfe und übernimm die Än
 ## So funktioniert’s
 
 Die Qt-Zeichenfläche und der Quelltexteditor nutzen dasselbe Zeichenmodell in Rust. Für den Satz der Beschriftungen nutzt GraphType die Bibliothek von [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset). Die TexType-App ist optional.
+
+`.gtype`-Dateien enthalten JSON in UTF-8. GraphType sichert den letzten bestätigten Stand der Zeichnung und den noch nicht übernommenen Quelltextentwurf automatisch auf deinem Rechner. Nach einem Absturz kannst du die Arbeit beim nächsten Start wiederherstellen und unter einem neuen Namen speichern.
 
 [Entwicklungsleitfaden](../development.md) · <a href="../README.md">Entwurfsnotizen (Chinesisch)</a> · [Lizenz](../../LICENSE)

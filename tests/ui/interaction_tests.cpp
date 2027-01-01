@@ -1,5 +1,6 @@
 #include "test_helpers.h"
 
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDialog>
 #include <QFile>
@@ -86,7 +87,7 @@ void checkInteractions(Studio &studio, const QJsonObject &scene) {
     QEvent leave(QEvent::Leave);
     QApplication::sendEvent(canvas, &leave);
     check(canvas->toolTip().isEmpty() && canvas->grab().toImage() == image, "Hover survived pointer exit");
-    auto *row = objects->topLevelItem(1);
+    auto *row = objectItem(objects, "Q");
     hover(objects->viewport(), objects->visualItemRect(row).center());
     check(canvas->grab().toImage() == overPoint, "List hover and canvas hover must agree");
     QApplication::sendEvent(objects->viewport(), &leave);
@@ -100,7 +101,8 @@ void checkInteractions(Studio &studio, const QJsonObject &scene) {
     };
     auto *menu = menuAt(canvas, q);
     check(objects->currentItem()->text(0) == "Q" && menu->actions().contains(action("locate"))
-              && menu->actions().contains(action("rename")) && menu->actions().contains(action("color")),
+              && menu->actions().contains(action("rename")) && menu->actions().contains(action("color"))
+              && menu->actions().contains(action("addMeasurement")),
           "The context menu must target the object under the pointer");
     menu->setActiveAction(action("locate"));
     QTest::keyClick(menu, Qt::Key_Return);
@@ -108,7 +110,7 @@ void checkInteractions(Studio &studio, const QJsonObject &scene) {
           "Context menu did not locate the right-clicked point");
     tabs->setCurrentIndex(0);
     QApplication::processEvents();
-    menu = menuAt(objects->viewport(), objects->visualItemRect(objects->topLevelItem(0)).center());
+    menu = menuAt(objects->viewport(), objects->visualItemRect(objectItem(objects, "P")).center());
     check(objects->currentItem()->text(0) == "P" && menu->actions().contains(action("rename")),
           "List context menu targeted another object");
     menu->close();
@@ -176,7 +178,7 @@ allSeries = legend(Y, constant, "I", rising, "II", third, "III"))");
     ctrlEnter(editor);
     waitIdle(studio);
     auto *objects = studio.findChild<QTreeWidget *>();
-    const auto legends = objects->findItems("allSeries", Qt::MatchExactly);
+    const auto legends = objects->findItems("allSeries", Qt::MatchExactly | Qt::MatchRecursive);
     check(legends.size() == 1, "Could not add a three-series legend");
     objects->setCurrentItem(legends.first());
     auto *series = studio.findChild<QMenu *>("legendSeries");
@@ -190,6 +192,17 @@ allSeries = legend(Y, constant, "I", rising, "II", third, "III"))");
           "The series selector did not navigate to the referenced object");
     action("undo")->trigger();
     waitIdle(studio);
+    action("examples")->trigger();
+    choose("exampleLibrary", "measurements");
+    auto *first = objectItem(objects, "A");
+    check(first && first->text(0) == "A", "Could not open the measurements example");
+    objects->setCurrentItem(first);
+    action("palette")->trigger();
+    choose("commandPalette", "addMeasurement");
+    check(editor->toPlainText().contains("m = measure(A)"), "The palette did not label the selected point");
+    action("undo")->trigger();
+    waitIdle(studio);
+    checkMeasurements(studio);
     action("examples")->trigger();
     choose("exampleLibrary", "midline");
     const auto original = editor->toPlainText();
@@ -250,7 +263,7 @@ allSeries = legend(Y, constant, "I", rising, "II", third, "III"))");
     waitIdle(studio);
     QTemporaryDir folder;
     check(folder.isValid(), "Cannot create test folder");
-    const auto path = folder.filePath("labels.json");
+    const auto path = folder.filePath("labels.gtype");
     studio.saveFile(path);
     waitIdle(studio);
     QFile file(path);
@@ -309,11 +322,22 @@ allSeries = legend(Y, constant, "I", rising, "II", third, "III"))");
     auto exportAs = [&](int filter, const QString &name) {
         const auto target = folder.filePath(name);
         QTimer::singleShot(0, &studio, [&] {
-            auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
-            check(dialog && dialog->nameFilters().size() == 6, "Missing publication modes");
-            dialog->selectNameFilter(dialog->nameFilters().at(filter));
-            dialog->selectFile(target);
-            static_cast<QDialog *>(dialog)->accept();
+            auto *region = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            check(region && region->objectName() == "publicationRegion",
+                  "Missing publication region dialog");
+            auto *mode = region->findChild<QComboBox *>("publicationRegionMode");
+            check(mode && mode->currentIndex() == 0 && mode->count() == 4,
+                  "Automatic region is not the default");
+            // The fixed-paper fixture must still publish at the original size.
+            mode->setCurrentIndex(2);
+            QTimer::singleShot(0, &studio, [&] {
+                auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+                check(dialog && dialog->nameFilters().size() == 6, "Missing publication modes");
+                dialog->selectNameFilter(dialog->nameFilters().at(filter));
+                dialog->selectFile(target);
+                static_cast<QDialog *>(dialog)->accept();
+            });
+            region->accept();
         });
         action("export")->trigger();
         waitIdle(studio);
@@ -329,6 +353,9 @@ allSeries = legend(Y, constant, "I", rising, "II", third, "III"))");
     check(pdf.startsWith("%PDF-") && pdf.contains("/MediaBox [0 0 675 480]"), "Wrong PDF page");
     const auto emf = exportAs(5, "figure.emf");
     check(emf.mid(40, 4) == " EMF" && emf.size() > 88, "Missing EMF records");
+#ifdef _WIN32
+    checkEmfPlayback(folder.filePath("figure.emf"));
+#endif
 
     const auto existing = folder.filePath("outlined.svg");
     std::optional<bool> wrongSuffix;

@@ -1,4 +1,5 @@
 #include "test_helpers.h"
+#include "inspector.h"
 
 #include <QCheckBox>
 #include <QLineEdit>
@@ -6,12 +7,60 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QScrollBar>
 #include <QTest>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTreeWidget>
+#include <QToolButton>
+
+namespace {
+void checkLargeObjectGroups() {
+    Inspector panel;
+    panel.setAttribute(Qt::WA_DontShowOnScreen, QApplication::platformName() != "offscreen");
+    panel.resize(390, 700);
+    panel.show();
+    QJsonArray rows;
+    for (int i = 1; i <= 511; ++i)
+        rows.append(QJsonObject{{"id", i}, {"name", QString("P%1").arg(i)}, {"kind", "point"},
+                                {"line", i}, {"color", "#252d41"}, {"measure", QJsonArray{i, 0}}});
+    panel.updateScene({{"objects", rows}}, true);
+    auto *tree = panel.objects;
+    auto *group = tree->topLevelItem(0);
+    check(tree->topLevelItemCount() == 1 && group->childCount() == 511 && !group->isExpanded(),
+          "Large scenes should open with compact, counted object groups");
+    panel.select(511);
+    QApplication::processEvents();
+    check(group->isExpanded() && panel.selectedId() == 511, "Cannot reveal a distant object");
+    const int scroll = tree->verticalScrollBar()->value();
+    check(scroll > 0, "Selecting the last object did not scroll to its row");
+    panel.updateScene({{"objects", rows}}, false);
+    QApplication::processEvents();
+    group = tree->topLevelItem(0);
+    check(tree->verticalScrollBar()->value() == scroll, "Scene rebuild lost the object-list scroll position");
+    group->setExpanded(false);
+    check(panel.selectedId() == 511, "Folding the selected object's group changed the selection");
+    panel.updateScene({{"objects", rows}}, false);
+    check(!tree->topLevelItem(0)->isExpanded() && panel.selectedId() == 511,
+          "Restoring a selected object during rebuild opened its collapsed group");
+    panel.select(511);
+    check(tree->topLevelItem(0)->isExpanded(), "Repeated canvas selection did not reveal a folded group");
+    auto *search = panel.findChild<QLineEdit *>("objectSearch");
+    search->setText("P511");
+    check(objectItem(tree, "P1")->isHidden() && !objectItem(tree, "P511")->isHidden(),
+          "Search did not narrow the large scene to its matching object");
+    tree->topLevelItem(0)->setExpanded(false);
+    panel.updateScene({{"objects", rows}}, false);
+    check(search->text() == "P511" && !tree->topLevelItem(0)->isExpanded(),
+          "Rebuild reset a folded group while filtering");
+    search->clear();
+    check(tree->topLevelItem(0)->isExpanded() && !objectItem(tree, "P1")->isHidden(),
+          "Clearing search did not restore the prior expansion state");
+}
+}
 
 void checkObjectState() {
+    checkLargeObjectGroups();
     Studio studio;
     studio.setAttribute(Qt::WA_DontShowOnScreen);
     studio.show();
@@ -76,7 +125,42 @@ void checkObjectState() {
                                       (box[1].toDouble() + box[3].toDouble()) / 2});
         }
     }
+    auto *search = studio.findChild<QLineEdit *>("objectSearch");
+    auto *collapse = studio.findChild<QPushButton *>("collapseObjectGroups");
+    auto *expand = studio.findChild<QPushButton *>("expandObjectGroups");
+    auto *propertiesToggle = studio.findChild<QToolButton *>("toggleProperties");
+    auto *details = studio.findChild<QWidget *>("propertyDetails");
+    check(search && collapse && expand && propertiesToggle && details, "Missing workspace folding controls");
+    auto *pointGroup = objectItem(objects, "A")->parent();
+    auto *circleGroup = objectItem(objects, "c")->parent();
+    check(objects->topLevelItemCount() == 2 && pointGroup != circleGroup &&
+          pointGroup->childCount() == 2 && circleGroup->childCount() == 1 &&
+          pointGroup->text(0).contains("(2)"), "Object categories must show accurate counts");
+    const bool modifiedBeforeFolding = studio.isWindowModified();
+    collapse->click();
+    check(!pointGroup->isExpanded() && !circleGroup->isExpanded(), "Collapse all left an object group open");
     click(canvas, a);
+    check(pointGroup->isExpanded() && selected() == "A", "Canvas selection did not reveal its object group");
+    search->setText("c");
+    check(objectItem(objects, "A")->isHidden() && !circleGroup->isHidden() && circleGroup->isExpanded(),
+          "Search must filter objects and reveal matching groups");
+    search->setText("not an object");
+    check(!objects->isVisible(), "A search with no matches still displays the tree");
+    click(canvas, b);
+    check(search->text().isEmpty() && objects->isVisible() && selected() == "B" &&
+          !circleGroup->isExpanded(), "Canvas navigation did not clear the filter or restore group folding");
+    propertiesToggle->click();
+    check(!details->isVisible() && propertiesToggle->isVisible(), "Properties did not collapse");
+    click(canvas, a);
+    check(!details->isVisible() && selected() == "A", "Selection reset the folded properties panel");
+    propertiesToggle->click();
+    check(details->isVisible(), "Could not reopen properties");
+    expand->click();
+    check(pointGroup->isExpanded() && circleGroup->isExpanded(), "Expand all left a group folded");
+    click(objects->viewport(), objects->visualItemRect(circleGroup).center());
+    check(!circleGroup->isExpanded(), "Clicking a group header did not fold it");
+    check(studio.isWindowModified() == modifiedBeforeFolding && editor->toPlainText() == source,
+          "Workspace folding changed drawing content");
     check(selected() == "A" && visible->isChecked() && pointLabel->isChecked()
               && !locked->isChecked() && !label.isNull(), "Incorrect point defaults");
     const auto id = objects->currentItem()->data(0, Qt::UserRole).toLongLong();
@@ -105,29 +189,31 @@ void checkObjectState() {
     click(canvas, b);
     check(editor->toPlainText().contains("segment(A, B)") && canvas->isEnabled(),
           "A locked point must still be usable for construction");
+    check(!objectItem(objects, "c")->parent()->isExpanded(), "Rebuilding the scene lost a collapsed group");
     run("undo");
+    check(!objectItem(objects, "c")->parent()->isExpanded(), "Undo lost a collapsed object group");
     run("select");
 
-    auto *row = objects->topLevelItem(0);
+    auto *row = objectItem(objects, "A");
     const int eye = objects->columnViewportPosition(2) + objects->columnWidth(2) / 2;
     click(objects->viewport(), QPoint(eye, objects->visualItemRect(row).center().y()));
     check(selected() == "A" && !visible->isChecked() && pointLabel->isChecked() && !canvas->canLabel(id),
           "The eye should hide the point and preserve its name setting");
     QTemporaryDir folder;
     check(folder.isValid(), "Cannot create test folder");
-    const auto file = folder.filePath("hidden.json");
+    const auto file = folder.filePath("hidden.gtype");
     studio.saveFile(file, [](bool ok) { check(ok, "Cannot save object state"); });
     waitIdle(studio);
     studio.openFile(file, [](bool ok) { check(ok, "Cannot reopen hidden objects"); });
     waitIdle(studio);
-    objects->setCurrentItem(objects->topLevelItem(0));
+    objects->setCurrentItem(objectItem(objects, "A"));
     check(!visible->isChecked() && locked->isChecked() && !studio.isWindowModified(),
           "Hidden and locked state did not survive reopening");
-    objects->setCurrentItem(objects->topLevelItem(2));
+    objects->setCurrentItem(objectItem(objects, "c"));
     drag(a);
     check(selected() == "c" && moves.isEmpty() && !pointLabel->isVisible(),
           "A locked center handle must not move or replace the selected circle");
-    objects->setCurrentItem(objects->topLevelItem(0));
+    objects->setCurrentItem(objectItem(objects, "A"));
     toggle(locked);
     toggle(visible);
     check(visible->isChecked() && canvas->canLabel(id), "Showing the point did not restore its name");
@@ -135,7 +221,7 @@ void checkObjectState() {
     click(canvas, canvas->toWidget({25, 25}));
     drag(a);
     check(selected().isEmpty() && moves.isEmpty(), "Hidden point accepted a drag with no selection");
-    objects->setCurrentItem(objects->topLevelItem(2));
+    objects->setCurrentItem(objectItem(objects, "c"));
     drag(a);
     check(selected() == "c" && moves.size() == 2 && moves.first()[0].toString() == "A"
               && moves.first()[3].toBool() && !moves.last()[3].toBool() && editor->toPlainText() != source,
@@ -151,11 +237,11 @@ void checkObjectState() {
     run("apply");
     auto *tabs = studio.findChild<QTabWidget *>();
     tabs->setCurrentIndex(0);
-    objects->setCurrentItem(objects->topLevelItem(0));
+    objects->setCurrentItem(objectItem(objects, "A"));
     run("lock");
-    objects->setCurrentItem(objects->topLevelItem(1));
+    objects->setCurrentItem(objectItem(objects, "B"));
     run("visibility");
-    objects->setCurrentItem(objects->topLevelItem(2));
+    objects->setCurrentItem(objectItem(objects, "v"));
     moves.clear();
     const auto origin = canvas->toWidget({450, 320});
     drag(origin);
@@ -182,7 +268,7 @@ void checkDeletion() {
     };
     auto select = [&](int row) {
         tabs->setCurrentIndex(0);
-        objects->setCurrentItem(objects->topLevelItem(row));
+        objects->setCurrentItem(objectItem(objects, QStringList{"A", "B", "edge", "caption"}.at(row)));
     };
     auto pressDelete = [&](QWidget *target) {
         studio.activateWindow();
@@ -217,7 +303,7 @@ void checkDeletion() {
     run("restore");
     select(0);
     confirm(canvas, "cancelDelete", true);
-    check(editor->toPlainText() == original && objects->topLevelItemCount() == 4, "Cancel removed an object");
+    check(editor->toPlainText() == original && objectCount(objects) == 4, "Cancel removed an object");
 
     select(3);
     run("lock");
@@ -248,10 +334,10 @@ void checkDeletion() {
     run("lock");
     select(0);
     confirm(objects, "deleteAll", true);
-    check(objects->topLevelItemCount() == 1 && editor->toPlainText().trimmed() == "B=(4,0)",
+    check(objectCount(objects) == 1 && editor->toPlainText().trimmed() == "B=(4,0)",
           "Cascade removed an unrelated object or left a dependent");
     run("undo");
-    check(objects->topLevelItemCount() == 4 && editor->toPlainText() == original,
+    check(objectCount(objects) == 4 && editor->toPlainText() == original,
           "Cascade must be undone in one step");
     select(3);
     pressDelete(canvas);

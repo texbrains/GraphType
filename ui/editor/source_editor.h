@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QMap>
 #include <QPlainTextEdit>
 
 class SourceEditor final : public QPlainTextEdit {
@@ -9,6 +10,8 @@ public:
     explicit SourceEditor(QWidget *parent = nullptr);
     void setDeclarationLine(int line);
     void locateDeclaration(int line);
+    void foldAll();
+    void unfoldAll();
 
 signals:
     void lineActivated(int line);
@@ -16,10 +19,27 @@ signals:
 private:
     class Gutter;
     void mouseReleaseEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void insertFromMimeData(const QMimeData *mime) override;
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
     void layoutGutter();
+    void refreshFolds();
+    void applyFolds(bool moveCursor = false);
+    bool folded(int start) const;
+    void setFolded(int start, bool collapse);
+    int enclosingFold(int blockNumber) const;
+    void reveal(int blockNumber);
+    void toggleFold(int start);
 
     Gutter *gutter;
+    // Zero-based block numbers, inclusive. Ranges only affect presentation.
+    QMap<int, int> folds;
+    struct FoldAnchor {
+        QTextCursor cursor;
+        QString heading;
+    };
+    QMap<int, FoldAnchor> collapsed;
     int declarationLine = 0;
+    bool updatingFolds = false;
 };

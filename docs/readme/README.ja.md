@@ -43,7 +43,7 @@
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="保存とエクスポート"></a><br>
 <b>保存とエクスポート</b><br>
-作図内容は JSON で保存できます。印刷のほか、PDF、EMF、TikZ への書き出しにも対応しています。SVG では文字のアウトライン化、編集可能なテキスト、フォントのサブセット埋め込みから選べます。
+作図内容とスタイルは <code>.gtype</code> ファイルに保存できます。印刷のほか、PDF、EMF、TikZ への書き出しにも対応しています。SVG では文字のアウトライン化、編集可能なテキスト、フォントのサブセット埋め込みから選べます。
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP サーバー"></a><br>
@@ -57,7 +57,7 @@ MCP 経由で図の内容を調べ、変更を反映する前に仕上がりを�
 
 ## はじめに
 
-GraphType は開発初期の段階です。デスクトップ版の表示言語は英語と簡体字中国語です。地球儀のアイコンをクリックして言語を選び、エディターを再起動してください。
+GraphType は開発初期の段階です。デスクトップ版の表示言語は英語と簡体字中国語です。地球儀のアイコンをクリックして言語を選ぶと、再起動せずにすぐ切り替わります。
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
@@ -75,25 +75,15 @@ ctest --test-dir build -C Release --output-on-failure
 
 <a id="examples"></a>
 
-## 作図例
+## 完全四辺形の円の配置
 
-[三角形の内接円と外接円](../../examples/triangle.txt) · [直径上に中心を持つ 2 つの円](../../examples/circles.txt)
+ネイティブ図稿を開き、4 本の直線の端点をドラッグします。16 個の内心・傍心、24 個の直径円、16 個の追加の三重交点、8 個の八点円が同じ構成関係に従って更新されます。
 
-[三角形の垂心](../../examples/orthocenter.txt) · [円外の点から引いた接線](../../examples/tangents.txt)
+<p align="center">
+<a href="../assets/complete_quadrilateral.svg"><img src="../assets/complete_quadrilateral.svg" width="760" alt="完全四辺形の円の配置"></a>
+</p>
 
-[三角形の中点連結定理](../../examples/midline.txt) · [相似な三角形](../../examples/similar.txt) · [円周角](../../examples/inscribed.txt) · [斜面上の物体に働く力](../../examples/incline.txt)
-
-**Source** タブを開き、作図例を貼り付けて **Apply changes** を選びます。点 C をドラッグしてみてください。1 回の取り消しで移動前の状態に戻せます。
-
-```text
-A = (0, 0)
-B = (4, 0)
-C = (1, 3)
-
-frame = triangle(A, B, C)
-inner = incircle(A, B, C)
-outer = circumcircle(A, B, C)
-```
+[complete_quadrilateral.gtype](../../examples/complete_quadrilateral.gtype) · [構成と検証（中国語）](../complete-quadrilateral.md) · [その他の例](../../examples)
 
 <a id="mcp"></a>
 
@@ -112,5 +102,7 @@ cargo run --locked -- --mcp
 ## 仕組み
 
 Qt のキャンバスとソースエディターは、Rust で実装した共通の作図モデルを使います。ラベルの組版には [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) のライブラリを利用するため、TexType アプリのインストールは不要です。
+
+`.gtype` ファイルは UTF-8 で記述された JSON です。GraphType は最後に確定した図と未適用のソースの下書きをローカルに自動保存します。アプリが異常終了した場合は、次回の起動時に復元して別のファイルに保存できます。
 
 [開発ガイド](../development.md) · <a href="../README.md">設計ノート（中国語）</a> · [ライセンス](../../LICENSE)

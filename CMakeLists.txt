@@ -21,42 +21,57 @@ add_custom_target(GraphTypeEngine
     COMMAND_EXPAND_LISTS VERBATIM
 )
 
+add_library(GraphTypeSession STATIC
+    ui/engine.cpp ui/engine.h ui/session.cpp ui/session.h ui/snapshot.cpp
+    ui/recovery.cpp ui/recovery.h)
+target_compile_features(GraphTypeSession PUBLIC cxx_std_23)
+target_include_directories(GraphTypeSession PUBLIC ui)
+target_link_libraries(GraphTypeSession PUBLIC Qt6::Core)
+
 add_library(GraphTypeUi STATIC
     ui/layout.cpp ui/commands.cpp ui/palette.cpp ui/files.cpp ui/theme.h ui/translations.h
     ui/icons/icons.cpp ui/icons/icons.h ui/inspector.cpp ui/inspector.h
     ui/style_editor.cpp ui/style_editor.h
     ui/editor/source_editor.cpp ui/editor/source_editor.h
     ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp
-    ui/session.cpp ui/session.h
-    ui/studio.cpp ui/studio.h ui/deletion.cpp
+    ui/canvas/snapping.cpp ui/canvas/snapping.h ui/canvas/snap_interaction.cpp
+    ui/snap_controls.cpp ui/print_preview.cpp ui/print_preview.h
+    ui/studio.cpp ui/studio.h ui/deletion.cpp ui/recover_drawings.cpp ui/clipboard.cpp
+    ui/file_association.cpp ui/file_association.h
 )
-qt_add_lrelease(GraphTypeUi
+qt_add_translations(GraphTypeUi
+    SOURCE_TARGETS GraphTypeUi GraphTypeSession
+    SOURCES ui/main.cpp
     TS_FILES ui/i18n/graphtype_zh_CN.ts
-    QM_FILES_OUTPUT_VARIABLE catalogs)
-qt_add_resources(GraphTypeUi "graphtype_languages"
-    PREFIX "/i18n" BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${catalogs})
+    LUPDATE_OPTIONS -locations none -no-obsolete)
 
 qt_add_resources(GraphTypeUi "graphtype_brand"
     PREFIX "/" BASE "ui/icons" FILES ui/icons/texbrains.svg ui/icons/wordmark.svg ui/icons/down.svg ui/icons/up.svg)
 
 qt_add_resources(GraphTypeUi "graphtype_examples"
     PREFIX "/examples" BASE "examples" FILES
-    examples/midline.txt examples/similar.txt examples/inscribed.txt
+    examples/complete_quadrilateral.gtype examples/feuerbach.gtype examples/midline.txt examples/measurements.txt examples/similar.txt examples/inscribed.txt
     examples/tangents.txt examples/orthocenter.txt
     examples/triangle.txt examples/circles.txt examples/incline.txt examples/axes.txt)
 
-target_compile_features(GraphTypeUi PUBLIC cxx_std_23)
-target_include_directories(GraphTypeUi PUBLIC ui)
-target_link_libraries(GraphTypeUi PUBLIC Qt6::Widgets Qt6::Svg Qt6::PrintSupport)
+target_link_libraries(GraphTypeUi PUBLIC GraphTypeSession Qt6::Widgets Qt6::Svg Qt6::PrintSupport)
 if(MSVC)
-    target_compile_options(GraphTypeUi PUBLIC /utf-8 /W4 /permissive-)
+    target_compile_options(GraphTypeSession PUBLIC "$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/W4;/permissive->")
 else()
-    target_compile_options(GraphTypeUi PUBLIC -Wall -Wextra -Wpedantic)
+    target_compile_options(GraphTypeSession PUBLIC -Wall -Wextra -Wpedantic)
 endif()
 
 add_executable(GraphTypeStudio WIN32 ui/main.cpp)
 target_link_libraries(GraphTypeStudio PRIVATE GraphTypeUi)
 add_dependencies(GraphTypeStudio GraphTypeEngine)
+if(WIN32)
+    enable_language(RC)
+    target_sources(GraphTypeStudio PRIVATE ui/windows_resources.rc)
+    set_property(SOURCE ui/windows_resources.rc APPEND PROPERTY OBJECT_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/ui/icons/graphtype-app.ico;${CMAKE_CURRENT_SOURCE_DIR}/ui/icons/gtype-document.ico")
+    target_include_directories(GraphTypeStudio PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ui")
+    target_link_libraries(GraphTypeUi PUBLIC advapi32 shell32)
+endif()
 
 add_executable(GraphTypeBenchmark EXCLUDE_FROM_ALL benchmarks/drag.cpp)
 target_include_directories(GraphTypeBenchmark PRIVATE tests/ui)
@@ -65,17 +80,33 @@ add_dependencies(GraphTypeBenchmark GraphTypeEngine)
 
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)
+    add_executable(GraphTypeEngineTests tests/ui/engine_tests.cpp)
+    target_link_libraries(GraphTypeEngineTests PRIVATE GraphTypeSession)
+    add_dependencies(GraphTypeEngineTests GraphTypeEngine)
+    add_test(NAME engine COMMAND GraphTypeEngineTests)
+    add_executable(GraphTypeSessionTests tests/ui/session_tests.cpp)
+    target_link_libraries(GraphTypeSessionTests PRIVATE GraphTypeSession)
+    add_test(NAME session COMMAND GraphTypeSessionTests)
+    add_executable(GraphTypeAutosaveTests tests/ui/autosave_tests.cpp)
+    target_link_libraries(GraphTypeAutosaveTests PRIVATE GraphTypeSession)
+    add_test(NAME autosave COMMAND GraphTypeAutosaveTests)
     add_executable(GraphTypeSmoke
         tests/ui/smoke.cpp tests/ui/interaction_tests.cpp tests/ui/object_tests.cpp
-        tests/ui/construction_tests.cpp tests/ui/style_tests.cpp tests/ui/test_helpers.h)
+        tests/ui/construction_tests.cpp tests/ui/style_tests.cpp tests/ui/measurement_tests.cpp
+        tests/ui/recovery_tests.cpp tests/ui/autosave_dialog_tests.cpp tests/ui/test_helpers.h
+        tests/ui/window_placement_tests.cpp tests/ui/source_folding_tests.cpp
+        tests/ui/publication_region_tests.cpp tests/ui/free_canvas_tests.cpp
+        tests/ui/language_switch_tests.cpp tests/ui/multi_inspector_tests.cpp tests/ui/p0_batch_tests.cpp tests/ui/arrangement_tests.cpp tests/ui/snapping_tests.cpp tests/ui/print_preview_tests.cpp tests/ui/file_drop_tests.cpp tests/ui/file_association_tests.cpp)
     target_link_libraries(GraphTypeSmoke PRIVATE GraphTypeUi Qt6::Test)
-    add_dependencies(GraphTypeSmoke GraphTypeEngine)
+    add_dependencies(GraphTypeSmoke GraphTypeEngine GraphTypeStudio)
     add_test(NAME desktop COMMAND GraphTypeSmoke --language en)
     add_test(NAME desktop_zh COMMAND GraphTypeSmoke --language zh_CN)
     # Keep keyboard and popup focus inside the test process on unattended runners.
     set_tests_properties(desktop desktop_zh PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     if(WIN32)
-        set_tests_properties(desktop desktop_zh PROPERTIES ENVIRONMENT_MODIFICATION
+        target_sources(GraphTypeSmoke PRIVATE tests/ui/emf_playback_tests.cpp)
+        target_link_libraries(GraphTypeSmoke PRIVATE gdiplus gdi32)
+        set_tests_properties(engine session autosave desktop desktop_zh PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_QPA_FONTDIR=set:$ENV{WINDIR}/Fonts")
     endif()
 endif()

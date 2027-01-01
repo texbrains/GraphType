@@ -40,6 +40,17 @@ pub(crate) enum Paint {
 }
 
 impl Paint {
+    // Arrowhead polygons are stroke ink, not a separate interior fill.
+    pub(crate) fn component_alpha(&self, style: &Style) -> (f64, f64) {
+        let stroke = style.stroke_opacity.unwrap_or(1.);
+        let fill = if matches!(self, Self::Arrow { .. }) {
+            stroke
+        } else {
+            style.fill_opacity.unwrap_or(1.)
+        };
+        (fill, stroke)
+    }
+
     pub(crate) fn width(&self) -> f64 {
         match self {
             Self::Circle { width, .. }

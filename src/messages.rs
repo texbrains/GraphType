@@ -1,27 +1,45 @@
-//! A process uses one language. Documents, source tokens and protocol keys stay unchanged.
+//! Runtime diagnostics language. Documents, source tokens and protocol keys stay unchanged.
+use std::cell::Cell;
 use std::fmt::Display;
-use std::sync::OnceLock;
 
+#[derive(Clone, Copy)]
 enum Language {
     English,
     SimplifiedChinese,
 }
 
-static LANGUAGE: OnceLock<Language> = OnceLock::new();
+thread_local! {
+    static LANGUAGE: Cell<Language> = const { Cell::new(Language::English) };
+}
 
-/// Called once by the CLI before opening its session. Library users default to English.
+/// Called by the CLI before opening its session. Library users default to English.
 pub fn init_from_env() {
-    LANGUAGE.get_or_init(|| match std::env::var("GRAPHTYPE_LANGUAGE").as_deref() {
-        Ok("zh_CN") => Language::SimplifiedChinese,
-        _ => Language::English,
-    });
+    let _ = set_language(&std::env::var("GRAPHTYPE_LANGUAGE").unwrap_or_default());
+}
+
+pub fn current_language() -> &'static str {
+    match LANGUAGE.get() {
+        Language::English => "en",
+        Language::SimplifiedChinese => "zh_CN",
+    }
+}
+
+/// Change the language on this session's owning thread, without editing any document.
+pub fn set_language(code: &str) -> Result<(), &'static str> {
+    let language = match code {
+        "en" => Language::English,
+        "zh_CN" => Language::SimplifiedChinese,
+        _ => return Err(unsupported_language()),
+    };
+    LANGUAGE.set(language);
+    Ok(())
 }
 
 // Format strings are checked at compile time in both languages.
 macro_rules! message {
     ($name:ident, $en:literal, $zh:literal) => {
         pub fn $name() -> &'static str {
-            match LANGUAGE.get().unwrap_or(&Language::English) {
+            match LANGUAGE.get() {
                 Language::English => $en,
                 Language::SimplifiedChinese => $zh,
             }
@@ -29,7 +47,7 @@ macro_rules! message {
     };
     ($name:ident($($arg:ident),+), $en:literal, $zh:literal) => {
         pub fn $name($($arg: impl Display),+) -> String {
-            match LANGUAGE.get().unwrap_or(&Language::English) {
+            match LANGUAGE.get() {
                 Language::English => format!($en),
                 Language::SimplifiedChinese => format!($zh),
             }
@@ -37,6 +55,11 @@ macro_rules! message {
     };
 }
 
+message!(
+    unsupported_language,
+    "Unsupported language. Use en or zh_CN.",
+    "不支持的语言。请选择 en 或 zh_CN。"
+);
 message!(
     line(number, reason),
     "Line {number}: {reason}",
@@ -117,6 +140,31 @@ message!(
     branch_number,
     "Choose solution 1 or 2.",
     "解的序号应为 1 或 2"
+);
+message!(
+    not_measurable(name),
+    "Cannot measure “{name}”. Choose a point, segment, arrow, circle, angle mark or triangle.",
+    "无法测量“{name}”。请选择点、线段、箭头、圆、角标记或三角形。"
+);
+message!(
+    measurement_precision,
+    "Choose 0 to 9 decimal places for a measurement.",
+    "测量标注的小数位数应为 0 到 9。"
+);
+message!(
+    measurement_unit,
+    "Use deg or rad for angles and none, mm, cm, m, km, in or ft for other measurements. Reset the label style before changing to an incompatible quantity.",
+    "角度可选 deg、rad，其余测量可选 none、mm、cm、m、km、in、ft。改绑到单位不兼容的对象前，请先重置标注样式。"
+);
+message!(
+    undefined_measurement(label, target),
+    "“{label}” cannot measure “{target}”.",
+    "标注“{label}”无法测量“{target}”。"
+);
+message!(
+    publication_error(details),
+    "{details} Fix the construction or hide the affected labels before exporting or printing.",
+    "{details}请修复构造或隐藏相关标注，再导出或打印。"
 );
 message!(
     invalid_anchor(name),
@@ -215,8 +263,8 @@ message!(
 );
 message!(
     no_label(name),
-    "Cannot position a label on “{name}”. Choose a point name, formula, text block or legend.",
-    "无法调整“{name}”的标注位置，请选择点名、公式、文本块或图例"
+    "Cannot position a label on “{name}”. Choose a point name, formula, text block, measurement or legend.",
+    "无法调整“{name}”的标注位置，请选择点名、公式、文本块、测量标注或图例"
 );
 message!(
     axis_range,
@@ -261,8 +309,8 @@ message!(
 );
 message!(
     style_range,
-    "Use a width of 0.25–24, opacity of 0–1 and font size of 1–512.",
-    "线宽范围为 0.25–24，不透明度为 0–1，字号为 1–512。"
+    "Use a width of 0.25–24, opacity of 0–1, font size of 1–512 and point radius of 0.75–24.",
+    "线宽范围为 0.25–24，不透明度为 0–1，字号为 1–512，点半径为 0.75–24。"
 );
 message!(invalid_color, "Use #RRGGBB for colors.", "颜色应为 #RRGGBB");
 message!(
@@ -367,7 +415,8 @@ message!(
      For mixed text use title=text(A,\"Time $t$ / ms\\nSeries 1\",240,center,-90,24,1.2). Width (auto or numeric), alignment (left/center/right), clockwise degrees, size and line spacing are optional trailing arguments. \
      Use style with one or more properties, or resetstyle to restore defaults. Width and dash apply to strokes, fill to circles and triangles, arrow to arrows, fontSize to point names and annotations. Opacity ranges from 0 to 1. \
      Use axis(A,B,0,10,\"Time $t$ / s\") for automatic ticks and legend(P,s,\"Sample\",f,\"Fit\") for named swatches at a point. \
-     The label edit sets a point name, formula, text or legend offset to [dx,dy] in page units (right, down) or null for automatic placement. \
+     Use m=measure(s) for length (segment or arrow), radius (circle), angle (angle or rightangle), area (triangle) or coordinates (point). Set precision (0–9 decimal places) and unit in style. Angles convert between deg and rad. Other units label world values without conversion. Undefined visible measurements block export. \
+     The label edit sets a point name, formula, text, measurement or legend offset to [dx,dy] in page units (right, down) or null for automatic placement. \
      Set visible with visibility for an object or pointlabel for a point name. Use lock with locked=true to prevent direct edits. \
      Check scene.dependencies before delete. Set cascade=true only to delete all dependents together.",
     "按当前修订号整批改图。preview 为 true 时只试算。apply 替换全文，append 追加声明，fit 适配画布。\
@@ -381,7 +430,8 @@ message!(
      混排用 title=text(A,\"时间 $t$ / ms\\n系列 1\",240,center,-90,24,1.2)。宽度（auto 或数字）、对齐（left/center/right）、顺时针角度、字号和行距可从末尾开始省略。\
      用 style 调整一项或多项样式，用 resetstyle 恢复默认值。线条支持 width 和 dash，圆和三角形支持 fill，箭头支持 arrow，点名与标注支持 fontSize。opacity 取值 0 到 1。\
      用 axis(A,B,0,10,\"时间 $t$ / s\") 自动排刻度，用 legend(P,s,\"实测\",f,\"拟合\") 在点旁排列图例。\
-     用 label 设置点名、公式、文本块或图例的 offset 为纸面偏移 [dx,dy]（向右、向下），设为 null 恢复自动布局。\
+     用 m=measure(s) 标注线段或箭头的长度、圆的半径、角标记的角度、三角形的面积或点的坐标。用 style 设置小数位 precision（0 到 9）和单位 unit。角度在 deg 与 rad 间换算，其他单位只标明世界坐标的含义。未隐藏的测量标注失效时会阻止导出。\
+     用 label 设置点名、公式、文本块、测量标注或图例的 offset 为纸面偏移 [dx,dy]（向右、向下），设为 null 恢复自动布局。\
      用 visibility 或 pointlabel 的 visible 控制对象或点名显隐，用 lock 的 locked 锁定或解锁对象。\
      删除前用 scene.dependencies 检查依赖关系，仅在确认一起删除所有依赖对象时才将 delete 的 cascade 设为 true。"
 );
@@ -412,11 +462,50 @@ message!(unknown_method, "Method not found", "找不到方法");
 message!(parse_error, "Parse error", "解析错误");
 message!(
     emf_transparency,
-    "EMF requires opaque objects. Set opacity to 100% or export PDF or SVG.",
-    "EMF 需要不透明的对象。请将不透明度设为 100%，或改用 PDF 或 SVG。"
+    "EMF requires opaque objects. Use 0% or 100% overall, stroke and fill opacity, or export PDF, SVG or TikZ.",
+    "EMF 需要不透明的对象。请将整体、描边和填充不透明度设为 0% 或 100%，或改用 PDF、SVG 或 TikZ。"
 );
 message!(
     vector_dimensions,
     "Coordinates exceed the vector export range. Refit the drawing or use SVG.",
     "坐标超出矢量导出范围。请重新适配图稿或改用 SVG。"
+);
+
+message!(
+    export_region,
+    "Invalid export region or output dimensions. Choose a finite rectangle and a positive output size.",
+    "无效的导出范围或成品尺寸。请选择有限矩形和正的成品尺寸。"
+);
+
+message!(
+    publication_scale,
+    "Use a positive physical scale between 1e-9 and 1e9 mm per model unit, and a model-unit label of at most 64 characters.",
+    "实际比例尺应在每模型单位 1e-9 至 1e9 毫米之间，模型单位标签最多 64 个字符。"
+);
+
+message!(
+    arrange_minimum(count),
+    "Select at least {count} objects for this arrangement.",
+    "请至少选择 {count} 个对象。"
+);
+message!(
+    arrange_mixed,
+    "Arrange geometry and standalone labels separately.",
+    "请分别排列几何对象和独立标注。"
+);
+message!(
+    arrange_unavailable(name),
+    "Cannot arrange {name}: select visible, defined finite objects.",
+    "无法排列 {name}：请选择可见、已定义的有限对象。"
+);
+message!(
+    arrange_shared(name),
+    "The selected objects share free point {name}. Arrange independent constructions instead.",
+    "选中的对象共用自由点 {name}，请排列相互独立的构造。"
+);
+
+message!(
+    arrange_no_space,
+    "Not enough space for equal non-overlapping gaps. Move the outer objects farther apart or distribute centers instead.",
+    "没有足够空间形成等距且不重叠的间隔。请拉开两端对象距离，或改用等中心间距分布。"
 );

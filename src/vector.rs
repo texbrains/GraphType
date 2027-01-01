@@ -5,8 +5,8 @@ mod pdf;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use emf::write as emf;
-pub(crate) use pdf::write as pdf;
+pub(crate) use emf::{write as emf, write_in as emf_in};
+pub(crate) use pdf::{write as pdf, write_in as pdf_in};
 
 use crate::{labels, messages as msg, paint::Paint, Point, Style};
 use kurbo::{Affine, BezPath, Circle, PathEl, QuadBez, Shape};
@@ -19,6 +19,27 @@ struct Stroke {
     color: Color,
     width: f64,
     dash: Vec<f64>,
+}
+
+/// Translate first, then scale into a finite output page. In particular, avoid
+/// requiring a PDF or GDI reader to subtract two very large coordinates when
+/// the user publishes a small region far from the original paper.
+fn page_path(
+    path: &BezPath,
+    mut stroke: Option<Stroke>,
+    sheet: crate::publication::Sheet,
+) -> (BezPath, Option<Stroke>) {
+    let mut path = path.clone();
+    let [l, t, _, _] = sheet.bounds;
+    path.apply_affine(Affine::translate((-l, -t)));
+    path.apply_affine(Affine::scale(sheet.scale));
+    if let Some(pen) = &mut stroke {
+        pen.width *= sheet.scale;
+        for d in &mut pen.dash {
+            *d *= sheet.scale;
+        }
+    }
+    (path, stroke)
 }
 
 fn line(points: &[Point], close: bool) -> BezPath {

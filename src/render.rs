@@ -4,10 +4,11 @@ mod marks;
 use crate::labels::{Content, Label};
 use crate::paint::Paint;
 use crate::placement::{
-    around, label_position, overlaps, search_area, Bounds, Obstacle, Obstacles,
+    around, label_position, label_position_with_hint, overlaps, search_area, Bounds, Obstacle,
+    Obstacles,
 };
 use crate::publication::{self, Format};
-use crate::{messages as msg, Frame, Kind, Point, Scene, Shape, Style};
+use crate::{messages as msg, Frame, Kind, Point, Quantity, Scene, Shape, Style};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -70,6 +71,76 @@ struct Placement {
     anchor: Point,
     angle: f64,
     manual: Option<Point>,
+    measurement: Option<Quantity>,
+}
+
+impl Placement {
+    fn for_label(
+        scene: &Scene,
+        decl: &crate::Declaration,
+        frame: Frame,
+        point: Point,
+        outward: &BTreeMap<&str, f64>,
+        unbounded: bool,
+    ) -> Result<Self, String> {
+        let mut placement = Self {
+            anchor: frame.project(point),
+            angle: label_angle(scene, decl, outward),
+            manual: scene.doc.objects[&decl.name].offset,
+            measurement: None,
+        };
+        if let Kind::Measure(target) = &decl.kind {
+            placement.measurement = scene.quantity(decl);
+            // Fit deliberately crops oversized circumcircles. Anchor to the near
+            // arc when the usual rightmost point is outside the sheet.
+            if let Some(Shape::Circle(c)) = scene.shape(target).filter(|_| !unbounded) {
+                let (x, y) = placement.anchor;
+                if !(0.0..=900.).contains(&x) || !(0.0..=640.).contains(&y) {
+                    let (cx, cy) = frame.project(c.center);
+                    let angle = (320. - cy).atan2(450. - cx);
+                    let r = c.radius * frame.scale;
+                    placement.anchor = (cx + r * angle.cos(), cy + r * angle.sin());
+                    placement.angle = angle;
+                }
+            }
+        }
+        if !placement.anchor.0.is_finite() || !placement.anchor.1.is_finite() {
+            return Err(msg::point_projection(&decl.name));
+        }
+        Ok(placement)
+    }
+
+    fn position(
+        self,
+        radius: f64,
+        block: Option<Point>,
+        obstacles: &Obstacles,
+        hint: Option<Point>,
+    ) -> Point {
+        let (x, y) = self.anchor;
+        if let Some((dx, dy)) = self.manual {
+            return (x + dx, y + dy);
+        }
+        // Prefer the centroid for area, the normal for length and the inside
+        // of an angle beyond its arc. Fall back to the regular obstacle search.
+        if let (Some(quantity), Some((w, h))) = (self.measurement, block) {
+            let (sin, cos) = self.angle.sin_cos();
+            let extent = w * cos.abs() + h * sin.abs();
+            let distances: &[f64] = match quantity {
+                Quantity::Area => &[0.],
+                Quantity::Angle => &[extent + 42., extent + 58.],
+                Quantity::Length => &[extent + 12., extent + 22.],
+                _ => &[],
+            };
+            for distance in distances {
+                let center = (x + cos * distance, y + sin * distance);
+                if obstacles.fits(center, (w, h)) {
+                    return center;
+                }
+            }
+        }
+        label_position_with_hint(self.anchor, radius, block, self.angle, obstacles, hint)
+    }
 }
 
 // The label outline survives position changes. The placement is frame-specific.
@@ -85,7 +156,7 @@ enum InkKind {
     Chart,
     Mark {
         shape: Shape,
-        visible: [bool; 2],
+        end_insets: [f64; 2],
         point: Option<Handle>,
         obstacles: Vec<Obstacle>,
     },
@@ -103,6 +174,25 @@ impl Graphic {
 
     pub fn opacity(&self) -> f64 {
         self.ink.style.opacity.unwrap_or(1.)
+    }
+
+    pub fn fill_opacity(&self) -> f64 {
+        self.ink.style.fill_opacity.unwrap_or(1.)
+    }
+
+    pub fn stroke_opacity(&self) -> f64 {
+        self.ink.style.stroke_opacity.unwrap_or(1.)
+    }
+
+    pub(crate) fn visible_ink(&self) -> bool {
+        if self.opacity() == 0. {
+            return false;
+        }
+        if self.layer == 3 || self.stroke_opacity() > 0. {
+            return true;
+        }
+        self.fill_opacity() > 0.
+            && matches!(&self.ink.body, Paint::Circle {fill, ..} | Paint::Triangle {fill, ..} if fill != "none")
     }
 
     pub fn dash_pattern(&self) -> Option<Vec<f64>> {
@@ -144,6 +234,30 @@ impl Graphic {
         }
     }
 
+    /// This mark is an unbounded mathematical line, not a segment.
+    pub fn is_infinite_line(&self) -> bool {
+        matches!(
+            self.ink.kind,
+            InkKind::Mark {
+                shape: Shape::Line(_),
+                ..
+            }
+        )
+    }
+
+    fn invalidation_bounds(&self, unbounded: bool) -> Bounds {
+        if unbounded && self.is_infinite_line() {
+            [
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                f64::INFINITY,
+            ]
+        } else {
+            self.bounds
+        }
+    }
+
     pub fn same_ink(&self, old: &Self) -> bool {
         Arc::ptr_eq(&self.ink, &old.ink)
     }
@@ -167,6 +281,8 @@ pub struct DisplayList {
     pub hidden_points: Vec<HiddenPoint>,
     pub frame: Frame,
     pub warnings: Vec<String>,
+    pub publication_error: Option<String>,
+    unbounded: bool,
 }
 
 fn typeset(
@@ -239,10 +355,25 @@ fn label_angle(scene: &Scene, decl: &crate::Declaration, outward: &BTreeMap<&str
             (Some(Shape::Point(p)), Some(Shape::Point(q))) => Some([p, q]),
             _ => None,
         },
-        Kind::Formula { anchor, .. } | Kind::Text { anchor, .. } => match scene.shape(anchor) {
-            Some(Shape::Arrow(ab) | Shape::Segment(ab)) => Some(ab),
-            _ => None,
-        },
+        Kind::Formula { anchor, .. } | Kind::Text { anchor, .. } | Kind::Measure(anchor) => {
+            match scene.shape(anchor) {
+                Some(Shape::Arrow(ab) | Shape::Segment(ab)) => Some(ab),
+                Some(Shape::Circle(_)) => return 0.,
+                Some(Shape::Angle(corners, _)) => {
+                    let [a, b] = crate::geometry::Angle::new(corners)
+                        .expect("constructed angle")
+                        .bisector();
+                    return (a.1 - b.1).atan2(b.0 - a.0);
+                }
+                Some(Shape::Point(_)) if matches!(kind, Kind::Measure(_)) => {
+                    return outward
+                        .get(anchor.as_str())
+                        .copied()
+                        .unwrap_or(-std::f64::consts::FRAC_PI_4);
+                }
+                _ => None,
+            }
+        }
         _ => None,
     };
     if let Some([a, b]) = line {
@@ -257,23 +388,41 @@ fn label_angle(scene: &Scene, decl: &crate::Declaration, outward: &BTreeMap<&str
 
 impl DisplayList {
     pub fn build(scene: &Scene, previous: Option<&Self>) -> Result<Self, String> {
+        Self::build_mode(scene, previous, false)
+    }
+
+    pub fn build_workspace(scene: &Scene, previous: Option<&Self>) -> Result<Self, String> {
+        Self::build_mode(scene, previous, true)
+    }
+
+    fn build_mode(scene: &Scene, previous: Option<&Self>, unbounded: bool) -> Result<Self, String> {
         let frame = scene.frame();
         frame.validate()?;
-        let previous = previous.filter(|old| old.frame == frame);
+        let previous = previous.filter(|old| old.frame == frame && old.unbounded == unbounded);
         let prior = |key: &u64| previous.and_then(|list| list.nodes.get(key));
         let mut nodes = BTreeMap::new();
         let mut hidden_points = Vec::new();
         let mut obstacles = Obstacles::new();
+        obstacles.unbounded = unbounded;
         let outward = outward_angles(scene);
         let mut labels = Vec::new();
         let mut charts = Vec::new();
+        let mut undefined = Vec::new();
         let mut dirty = Vec::new();
         for (order, decl) in scene.decls.iter().enumerate() {
             let name = &decl.name;
+            let item = &scene.doc.objects[name];
             let Some(shape) = scene.shape(name) else {
+                if let Kind::Measure(target) = &decl.kind {
+                    if !item.hidden {
+                        undefined.push(msg::line(
+                            decl.line,
+                            msg::undefined_measurement(name, target),
+                        ));
+                    }
+                }
                 continue;
             };
-            let item = &scene.doc.objects[name];
             if item.hidden {
                 if let Shape::Point(p) = shape {
                     hidden_points.push(HiddenPoint {
@@ -291,13 +440,9 @@ impl DisplayList {
             // The low bit distinguishes a label from its owner's mark.
             let key = u64::from(item.id) * 2;
             if let Shape::Point(p) | Shape::Formula(p) = shape {
-                let anchor = frame.project(p);
-                let placement = Placement {
-                    anchor,
-                    angle: label_angle(scene, decl, &outward),
-                    manual: item.offset,
-                };
                 if !item.label_hidden {
+                    let placement =
+                        Placement::for_label(scene, decl, frame, p, &outward, unbounded)?;
                     labels.push((key + 1, order, placement));
                 }
                 if matches!(shape, Shape::Formula(_)) {
@@ -305,16 +450,23 @@ impl DisplayList {
                 }
             }
             // An arrow meets a visible endpoint's rim, or the exact hidden coordinate.
-            let visible = match &decl.kind {
-                Kind::Arrow(ab) => ab.each_ref().map(|p| !scene.doc.objects[p].hidden),
-                _ => [false; 2],
+            let end_insets = match &decl.kind {
+                Kind::Arrow(ab) => ab.each_ref().map(|p| {
+                    let end = &scene.doc.objects[p];
+                    if end.hidden {
+                        0.
+                    } else {
+                        end.style.point_radius.unwrap_or(7.5) * 1.2
+                    }
+                }),
+                _ => [0.; 2],
             };
             let cached = prior(&key).filter(|node| {
                 node.ink.name == *name
                     && node.ink.color == item.color
                     && node.ink.style == item.style
-                    && matches!(node.ink.kind, InkKind::Mark {shape:old,visible:prior,..}
-                        if shape == old && prior == visible)
+                    && matches!(node.ink.kind, InkKind::Mark {shape:old,end_insets:prior,..}
+                        if shape == old && prior == end_insets)
             });
             let mark = if let Some(old) = cached {
                 Graphic {
@@ -323,12 +475,14 @@ impl DisplayList {
                     ..old.clone()
                 }
             } else {
-                let Some(mark) = marks::project_mark(scene, frame, order, shape, visible)? else {
+                let Some(mark) =
+                    marks::project_mark(scene, frame, order, shape, end_insets, unbounded)?
+                else {
                     continue;
                 };
-                dirty.push(mark.bounds);
+                dirty.push(mark.invalidation_bounds(unbounded));
                 if let Some(old) = prior(&key) {
-                    dirty.push(old.bounds);
+                    dirty.push(old.invalidation_bounds(unbounded));
                 }
                 mark
             };
@@ -378,7 +532,7 @@ impl DisplayList {
                 if node.placement.is_some() && *key < chart::FIRST_KEY {
                     count += 1;
                 } else if !nodes.contains_key(key) {
-                    dirty.push(node.bounds);
+                    dirty.push(node.invalidation_bounds(unbounded));
                 }
             }
             reflow = count != labels.len()
@@ -400,7 +554,7 @@ impl DisplayList {
                 .font_size
                 .or_else(|| decl.kind.default_font_size())
                 .expect("label font");
-            let content = Content::of(&decl.name, &decl.kind, size);
+            let content = Content::of(scene, decl, size);
             let ink = typeset(&decl.name, item, content, previous_label)
                 .map_err(|e| msg::line(decl.line, msg::label_error(&decl.name, e)))?;
             let InkKind::Label {
@@ -411,8 +565,8 @@ impl DisplayList {
             else {
                 unreachable!("label key")
             };
-            let block =
-                matches!(decl.kind, Kind::Text { .. }).then_some((size.0 / 2., size.1 / 2.));
+            let block = matches!(decl.kind, Kind::Text { .. } | Kind::Measure(_))
+                .then_some((size.0 / 2., size.1 / 2.));
             let anchor = placement.anchor;
             let search = search_area(anchor, radius);
             let cached = previous_label.filter(|old| {
@@ -427,10 +581,18 @@ impl DisplayList {
                     ..old.clone()
                 }
             } else {
-                let center = match placement.manual {
-                    Some((dx, dy)) => (anchor.0 + dx, anchor.1 + dy),
-                    None => label_position(anchor, radius, block, placement.angle, &obstacles),
-                };
+                let hint = previous_label.and_then(|old| {
+                    let previous = old.placement?;
+                    if previous.manual.is_some() {
+                        return None;
+                    }
+                    let [l, t, r, b] = old.bounds;
+                    Some((
+                        anchor.0 + l.midpoint(r) - previous.anchor.0,
+                        anchor.1 + t.midpoint(b) - previous.anchor.1,
+                    ))
+                });
+                let center = placement.position(radius, block, &obstacles, hint);
                 let bounds = match block {
                     Some((w, h)) => [center.0 - w, center.1 - h, center.0 + w, center.1 + h],
                     None => around(center, radius),
@@ -461,11 +623,37 @@ impl DisplayList {
             obstacles.insert(obstacle, label.bounds);
             nodes.insert(key, label);
         }
+        let publication_error =
+            (!undefined.is_empty()).then(|| msg::publication_error(undefined.join(" ")));
+        let mut warnings = scene.geometry.warnings();
+        warnings.extend(undefined);
         Ok(Self {
             frame,
             nodes,
             hidden_points,
-            warnings: scene.geometry.warnings(),
+            warnings,
+            publication_error,
+            unbounded,
+        })
+    }
+
+    /// Finite visible ink, including annotations, with a modest margin.
+    /// Infinite lines are clipped only by the selected export or view region.
+    pub fn automatic_region(&self) -> Bounds {
+        let mut bounds: Option<Bounds> = None;
+        for node in self.nodes.values() {
+            if node.is_infinite_line() || !node.visible_ink() {
+                continue;
+            }
+            let [l, t, r, b] = node.paint_bounds();
+            bounds = Some(match bounds {
+                None => [l, t, r, b],
+                Some([a, c, d, e]) => [a.min(l), c.min(t), d.max(r), e.max(b)],
+            });
+        }
+        bounds.map_or([0., 0., 900., 640.], |[l, t, r, b]| {
+            let pad = 24.;
+            [l - pad, t - pad, r + pad, b + pad]
         })
     }
 
@@ -477,23 +665,114 @@ impl DisplayList {
             .map(|n| (&n.ink.body, n.offset, &n.ink.style))
     }
 
+    // Retain the canonical geometry and label positions. Only the
+    // publication boundary clips an infinite line to finite endpoints.
+    fn region_nodes(&self, region: Bounds) -> Vec<(&Graphic, Option<Paint>)> {
+        let mut parts = Vec::new();
+        for node in self.nodes.values() {
+            let replacement = if let InkKind::Mark {
+                shape: Shape::Line(points),
+                ..
+            } = node.ink.kind
+            {
+                let width = node.ink.body.width();
+                let [l, t, r, b] = region;
+                let pad = width / 2. + 1.;
+                let Some([a, b]) = marks::clipped(
+                    points.map(|p| self.frame.project(p)),
+                    [l - pad, t - pad, r + pad, b + pad],
+                ) else {
+                    continue;
+                };
+                Some(Paint::Segment {
+                    line: [a.0, a.1, b.0, b.1],
+                    stroke: node.ink.color.clone(),
+                    width,
+                })
+            } else {
+                if !overlaps(node.bounds, region) {
+                    continue;
+                }
+                None
+            };
+            parts.push((node, replacement));
+        }
+        parts.sort_by_key(|(node, _)| (node.layer, node.order));
+        parts
+    }
+
+    fn region_parts<'a>(
+        nodes: &'a [(&'a Graphic, Option<Paint>)],
+    ) -> impl Iterator<Item = (&'a Paint, Point, &'a Style)> {
+        nodes.iter().map(|(node, body)| {
+            (
+                body.as_ref().unwrap_or(&node.ink.body),
+                node.offset,
+                &node.ink.style,
+            )
+        })
+    }
+
+    /// Publish a finite rectangle of a workspace list, at its native scale
+    /// or an explicitly requested physical width in CSS pixels.
+    pub fn export_region(
+        &self,
+        format: Format,
+        bounds: Bounds,
+        width: Option<f64>,
+    ) -> Result<String, String> {
+        self.check_publication()?;
+        let sheet = publication::Sheet::new(bounds, width)?;
+        let nodes = self.region_nodes(bounds);
+        let parts = Self::region_parts(&nodes);
+        match format {
+            Format::Tikz => crate::tikz::write_in(parts, sheet),
+            _ => publication::svg_in(parts, format, sheet),
+        }
+    }
+
+    pub fn pdf_region(&self, bounds: Bounds, width: Option<f64>) -> Result<Vec<u8>, String> {
+        self.check_publication()?;
+        let sheet = publication::Sheet::new(bounds, width)?;
+        let nodes = self.region_nodes(bounds);
+        crate::vector::pdf_in(Self::region_parts(&nodes), sheet)
+    }
+
+    pub fn emf_region(&self, bounds: Bounds, width: Option<f64>) -> Result<Vec<u8>, String> {
+        self.check_publication()?;
+        let sheet = publication::Sheet::new(bounds, width)?;
+        let nodes = self.region_nodes(bounds);
+        crate::vector::emf_in(Self::region_parts(&nodes), sheet)
+    }
+
+    fn check_publication(&self) -> Result<(), String> {
+        match &self.publication_error {
+            Some(error) => Err(error.clone()),
+            None => Ok(()),
+        }
+    }
+
     pub fn pdf(&self) -> Result<Vec<u8>, String> {
+        self.check_publication()?;
         crate::vector::pdf(self.ordered())
     }
 
     pub fn emf(&self) -> Result<Vec<u8>, String> {
+        self.check_publication()?;
         crate::vector::emf(self.ordered())
     }
 
     pub fn export(&self, format: Format) -> Result<String, String> {
+        self.check_publication()?;
         let parts = self.ordered();
         match format {
             Format::Tikz => crate::tikz::write(parts),
             _ => publication::svg(parts, format),
         }
     }
+    /// In-editor preview, including incomplete constructions. Use export for publication.
     pub fn svg(&self) -> String {
-        self.export(Format::Svg)
+        publication::svg(self.ordered(), Format::Svg)
             .expect("outlined SVG uses only resolved paths")
     }
 }

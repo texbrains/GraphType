@@ -142,11 +142,24 @@ bool Canvas::Fragment::read(const QJsonObject &item) {
     layer = item["layer"].toInt(-1);
     order = item["order"].toInteger(-1);
     locked = item["locked"].toBool();
+    infinite = item["infinite"].toBool();
     if (item.contains("opacity")) {
         opacity = item["opacity"].toDouble(-1);
         if (opacity < 0 || opacity > 1)
             return false;
     }
+    if (item.contains("fillOpacity")) {
+        fillOpacity = item["fillOpacity"].toDouble(-1);
+        if (fillOpacity < 0 || fillOpacity > 1)
+            return false;
+    }
+    if (item.contains("strokeOpacity")) {
+        strokeOpacity = item["strokeOpacity"].toDouble(-1);
+        if (strokeOpacity < 0 || strokeOpacity > 1)
+            return false;
+    }
+
+    kind = item["kind"].toString();
     point = item["point"].toObject();
     if (layer == 2) {
         name = point["name"].toString();
@@ -175,7 +188,9 @@ bool Canvas::Fragment::read(const QJsonObject &item) {
 
     ink = std::make_unique<Ink>();
     if (layer != 3)
-        return ink->readGeometry(item["body"].toObject(), layer);
+        return ink->readGeometry(item["body"].toObject(), layer)
+               && (!infinite || (layer == 1 && ink->vertices.size() == 2
+                                  && ink->vertices[0] != ink->vertices[1]));
     return ink->readLabel(item["body"].toObject()["paths"].toArray());
 }
 
@@ -184,6 +199,9 @@ bool Canvas::display(const QJsonObject &scene) {
     const auto nextSerial = scene["serial"].toInteger(-1);
     const auto focus = scene["center"].toArray();
     const double nextScale = scene["scale"].toDouble();
+    const auto content = scene["contentBounds"].toArray();
+    if (scene.contains("contentBounds") && !coordinates(content, 4))
+        return false;
     if (!scene["reset"].isBool() || nextSerial < 0 || !coordinates(focus, 2) || nextScale <= 0
         || !scene["upsert"].isArray() || !scene["remove"].isArray())
         return false;
@@ -227,7 +245,7 @@ bool Canvas::display(const QJsonObject &scene) {
         if (!it->second.ink) {
             const auto old = fragments.find(key);
             if (reset || old == fragments.end() || old->second.layer != it->second.layer
-                || old->second.id != it->second.id)
+                || old->second.id != it->second.id || old->second.infinite != it->second.infinite)
                 return false;
         }
     }
@@ -237,6 +255,14 @@ bool Canvas::display(const QJsonObject &scene) {
             return false;
     }
 
+    if (!content.isEmpty()) {
+        const QRectF next(QPointF(content[0].toDouble(), content[1].toDouble()),
+                          QPointF(content[2].toDouble(), content[3].toDouble()));
+        if (!next.isValid())
+            return false;
+        contentRegion = next;
+    }
+    if(dragName.isEmpty())clearSnap();
     setHover(0);
     const auto paper = sheet();
     auto dirty = handleBounds();
@@ -247,14 +273,14 @@ bool Canvas::display(const QJsonObject &scene) {
     // Dense label changes can produce thousands of slivers. Keep the clip
     // simple once the region becomes more expensive than drawing its gaps.
     auto invalidate = [&](const Fragment &part) {
-        dirty += inkRect(paper, part.bounds, highlight(part) != Highlight::Off);
+        dirty += inkRect(paper, part, highlight(part) != Highlight::Off);
         if (dirty.rectCount() > 32)
             dirty = QRegion(dirty.boundingRect());
     };
     bool reorder = reset || !removed.isEmpty();
     if (reset) {
         fragments.swap(changes);
-        dirty += paper.toAlignedRect();
+        dirty += rect();
     } else {
         for (const auto value : removed) {
             auto old = fragments.extract(value.toInteger());
@@ -287,9 +313,30 @@ bool Canvas::display(const QJsonObject &scene) {
         });
     }
 
+    // Source edits or an explicit paper refit can change the reference frame.
+    // Keep the free camera's world-space center and magnification unchanged;
+    // paper preview instead follows the new paper composition.
+    const QPointF nextCenter(focus[0].toDouble(), focus[1].toDouble());
+    if (!reset && scale > 0 && (scale != nextScale || center != nextCenter)) {
+        const double base = paper.width() / (900. * viewZoom);
+        auto remap = [&](double &zoom, QPointF &shift) {
+            const double length = base * zoom * scale;
+            const QPointF world = center - QPointF(shift.x(), -shift.y()) / length;
+            zoom = std::clamp(zoom * scale / nextScale, 0.001, 64.);
+            const auto delta = (nextCenter - world) * (base * zoom * nextScale);
+            shift = {delta.x(), -delta.y()};
+        };
+        if (paperPreview)
+            remap(freeViewZoom, freeViewShift);
+        else {
+            remap(viewZoom, viewShift);
+            emit zoomChanged(viewZoom);
+            dirty += rect();
+        }
+    }
     serial = nextSerial;
     scale = nextScale;
-    center = {focus[0].toDouble(), focus[1].toDouble()};
+    center = nextCenter;
     if (replaceHidden)
         hiddenPoints.swap(nextHidden);
     dirty += handleBounds();
@@ -302,11 +349,8 @@ QRectF Canvas::sheet() const {
     QSizeF size(900, 640);
     size.scale(width() - 40, height() - 40, Qt::KeepAspectRatio);
     QRectF paper({}, size * viewZoom);
-    // Keep an edge reachable, even after a resize.
-    const double xLimit = (width() + paper.width()) / 2 - 32;
-    const double yLimit = (height() + paper.height()) / 2 - 32;
-    paper.moveCenter(QRectF(rect()).center() + QPointF(std::clamp(viewShift.x(), -xLimit, xLimit),
-                                                       std::clamp(viewShift.y(), -yLimit, yLimit)));
+    // Page coordinates provide a stable reference scale and origin, not a boundary.
+    paper.moveCenter(QRectF(rect()).center() + viewShift);
     return paper;
 }
 
@@ -322,7 +366,7 @@ bool Canvas::canLabel(qint64 id) const {
 }
 
 Canvas::Highlight Canvas::highlight(const Fragment &part) const {
-    if (part.id == selectedId || hasPicked(part.id))
+    if (selectionIds.contains(part.id) || hasPicked(part.id))
         return Highlight::Selected;
     return part.layer == 2 && inputIds.contains(part.id) ? Highlight::Input : Highlight::Off;
 }
@@ -364,24 +408,62 @@ QRegion Canvas::selectionBounds() const {
     const auto paper = sheet();
     for (const auto *part : paintOrder) {
         if (highlight(*part) != Highlight::Off)
-            bounds += inkRect(paper, part->bounds, true);
+            bounds += inkRect(paper, *part, true);
     }
     return bounds;
 }
 
 void Canvas::setSelection(qint64 id, const QList<qint64> &inputs) {
-    if (selectedId == id && inputIds == inputs)
+    setSelectionSet(id ? QList<qint64>{id} : QList<qint64>{}, id, inputs);
+}
+
+void Canvas::setSelectionSet(const QList<qint64> &ids, qint64 primary, const QList<qint64> &inputs) {
+    if (selection == ids && selectedId == primary && inputIds == inputs)
         return;
     if (hiddenPoints.contains(hoverId))
         setHover(0);
     const auto old = selectionBounds();
-    selectedId = id;
-    inputIds = inputs;
+    selection = ids;
+    selectionIds = QSet<qint64>(ids.begin(), ids.end());
+    selectedId = primary;
+    inputIds = ids.size() == 1 ? inputs : QList<qint64>{};
     update(old | selectionBounds());
 }
 
+QList<qint64> Canvas::visibleObjectIds() const {
+    QList<qint64> ids;
+    QSet<qint64> seen;
+    for (const auto *part : paintOrder)
+        if (part->visibleInk() && !seen.contains(part->id)) {
+            seen.insert(part->id);
+            ids.append(part->id);
+        }
+    return ids;
+}
+
+QPointF Canvas::worldDelta(QPointF pixels) const {
+    if (scale <= 0)
+        return {};
+    return QPointF(pixels.x(), -pixels.y()) / (sheet().width() / 900. * scale);
+}
+
+void Canvas::revealObjects(const QList<qint64> &ids) {
+    if (paperPreview || ids.isEmpty())
+        return;
+    const QSet<qint64> wanted(ids.begin(), ids.end());
+    QRectF bounds;
+    for (const auto *part : paintOrder) {
+        if (wanted.contains(part->id) && !part->infinite)
+            bounds = bounds.isNull() ? part->bounds : bounds.united(part->bounds);
+    }
+    if (bounds.isValid() && !visibleBounds().intersects(bounds)) {
+        viewShift += QRectF(rect()).center() - toWidget(bounds.center());
+        update();
+    }
+}
+
 void Canvas::setHover(qint64 id) {
-    if (!isEnabled() || !dragName.isEmpty() || spaceHeld || panButton != Qt::NoButton)
+    if (!isEnabled() || !dragName.isEmpty() || marquee || spaceHeld || panButton != Qt::NoButton)
         id = 0;
     if (id == hoverId)
         return;
@@ -389,7 +471,7 @@ void Canvas::setHover(qint64 id) {
     QRegion dirty;
     for (const auto *part : paintOrder) {
         if (part->id == hoverId || part->id == id)
-            dirty += inkRect(paper, part->bounds, true);
+            dirty += inkRect(paper, *part, true);
     }
     if (hiddenPoints.contains(hoverId) || hiddenPoints.contains(id))
         dirty += handleBounds();

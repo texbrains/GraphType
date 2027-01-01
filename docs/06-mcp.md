@@ -21,7 +21,29 @@
 
 `apply` 替换完整源码，`append` 追加声明。局部修改可以用 `move`、`rename`、`style`，取景可以用 `fit`。批内按顺序执行，每步都要能解析，互相引用的新对象应写进同一次源码操作。任一步失败，整批不生效。
 
-可通过 `apply` 或 `append` 创建[混排文本块](08-language.md#图例轴标题和混排注释)。对点名、公式或文本块提交 `{"op":"label","name":"M","offset":[20,-35]}`，标注中心将位于锚点右方 20、上方 35 个纸面单位。把 `offset` 设为 `null` 可恢复自动定位。手动偏移随 `scene.inspect` 的对象返回。
+可通过 `apply` 或 `append` 创建[混排文本块](08-language.md#混排注释)。对点名、公式、文本块、测量标注或图例提交 `{"op":"label","name":"M","offset":[20,-35]}`，标注中心将位于锚点右方 20、上方 35 个纸面单位。把 `offset` 设为 `null` 可恢复自动定位。手动偏移随 `scene.inspect` 的对象返回。
+
+### 动态测量标注
+
+在新的 MCP 会话用 `scene.apply` 试算以下批次。确认后把 `preview` 改为 `false`，用同一修订号提交。`measure` 接受一个[可测对象名](08-language.md#动态测量标注)。
+
+```json
+{
+  "revision": 0,
+  "preview": true,
+  "edits": [
+    {"op":"apply","source":"A=(0,0)\nB=(4,0)\nC=(0,3)\ns=segment(B,C)\na=angle(B,A,C)"},
+    {"op":"append","source":"d=measure(s)\nalpha=measure(a)"},
+    {"op":"style","name":"d","precision":1,"unit":"cm"},
+    {"op":"style","name":"alpha","precision":3,"unit":"rad"},
+    {"op":"label","name":"d","offset":[35,-35]}
+  ]
+}
+```
+
+`scene.inspect` 和 `scene.apply` 的对象列表中，被测对象和标注都有 `quantity`（`length`、`radius`、`angle`、`area`、`coordinates`）及未按显示精度舍入的 `measure`。坐标是 `[x,y]`，角度原始值用度。标注的 `kind` 为 `measure`，`inputs` 指向被测对象的标识，`display` 是图中读数。上例中 d 显示 `5.0 cm`，alpha 的原始值为 `90`，显示 `1.571 rad`。
+
+若目标失效，标注的 `measure` 和 `display` 为 `null`，`quantity` 和引用保留。响应的 `publicationError` 会指出未隐藏的失效标注，正常时为 `null`。`render.preview` 只读取提交后的图稿，有此错误时返回 `isError: true`。修复目标或显式隐藏对应标注后再调用。
 
 ### 构造与样式
 
@@ -32,8 +54,12 @@
 | `color`、`opacity` | 所有对象。颜色用 `#RRGGBB`，不透明度从 0 到 1 |
 | `width`、`dash` | 几何线条与标记。宽度 0.25 到 24，线型选 `solid`、`dashed`、`dotted` 或 `dashdot` |
 | `fill` | 圆和三角形。`#RRGGBB` 或 `none` |
+| `strokeOpacity`、`fillOpacity` | 独立描边/填充不透明度，0 到 1；线条类几何支持描边，圆和三角形支持填充，点标记和文字使用整体 `opacity` |
 | `arrow` | 箭头。`end`、`start`、`both`、`open` 或 `none` |
-| `fontSize` | 点名、公式和文本标注，1 到 512 个纸面单位 |
+| `pointRadius` | 仅几何点，0.75 到 24 个纸面单位；默认 7.5，箭头端点避让随点半径更新 |
+| `fontSize` | 点名、公式、文本块、测量标注、坐标轴和图例，1 到 512 个纸面单位 |
+| `precision` | 仅测量标注，整数 0 到 9，默认保留 2 位小数 |
+| `unit` | 仅测量标注。角度可选 `deg`（默认）或 `rad`，切换时换算数值。其余可选 `none`（默认）、`mm`、`cm`、`m`、`km`、`in`、`ft`。长度单位仅作标记，面积自动平方，坐标在整对数字后标单位 |
 
 `{"op":"resetstyle","name":"c"}` 恢复默认样式。更改样式保留源码、几何依赖、显隐和手动偏移。`scene.inspect` 返回保存的样式属性。
 
@@ -47,10 +73,18 @@
 | `{"op":"pointlabel","name":"A","visible":false}` | 只隐藏点名 A，保留该点与标注偏移 |
 | `{"op":"lock","name":"c","locked":true}` | 保护 c 的定义、名称和样式。移动上游点仍会更新圆 |
 | `{"op":"delete","name":"M"}` | 如果仍有对象引用 M，则拒绝删除 |
+| `{"op":"translate","names":["A","B"],"delta":[1,2]}` | 平移选中构造的去重自由输入，上游锁定时拒绝 |
+| `{"op":"deleteMany","names":["A","B"],"cascade":true}` | 依赖并集级联删除，一个编辑事务 |
 
 提交本章示例后，调用 `scene.dependencies` 并传入 `{"name":"A"}`，会得到 `"dependents":["M","c"]`。它按声明顺序列出所有直接和间接依赖者，每个只列一次。`locked` 列出其中已锁定的对象。查询不会改变修订号。
 
 要一起移除 A、M 和 c，先检查依赖和锁定状态，再用查询返回的修订号预览 `{"op":"delete","name":"A","cascade":true}`。目标或任一受影响的对象锁定时，整批失败。若只希望隐藏辅助点，使用 `visibility` 即可。
+
+### 对齐分布与文档比例尺
+
+`arrange` 接受 `names` 数组与 `mode`（`left`、`hcenter`、`right`、`top`、`vcenter`、`bottom`、`distribute_horizontal`、`distribute_vertical`、`distribute_horizontal_gaps`、`distribute_vertical_gaps`）。对齐至少两个，分布至少三个对象，独立构造与标注分别排列。共享自由根或锁定输入拒绝操作；等边缘间隙不足时拒绝。全部仍使用 `scene.apply` 的预览、修订及原子提交机制。
+
+`publicationScale` 编辑的 `publication` 字段为对象（可选 `mmPerWorldUnit` 与 `modelUnit`）或 `null`。例如 `{"op":"publicationScale","publication":{"mmPerWorldUnit":12.7,"modelUnit":"cm"}}` 声明每世界单位对应 12.7 毫米；模型单位标签不改变坐标或测量数值。显式出版区域未覆盖实际宽度时采用文档比例尺。MCP 现有 `render.preview` 仍使用原始固定纸面预览。
 
 ## 后续目标 · 模型和人编辑同一个对象
 

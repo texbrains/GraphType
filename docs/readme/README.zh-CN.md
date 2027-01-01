@@ -31,7 +31,7 @@
 <td width="50%" valign="top">
 <a href="../assets/diameter.svg"><img src="../assets/geometry.svg" width="100%" alt="动态几何"></a><br>
 <b>动态几何</b><br>
-选取 A、B 两点即可作出中点 M。M 的坐标由两个端点决定。
+作出线段 AB 的中点 M，给 AB 标上长度。拖动端点，中点和长度读数同步更新。
 </td>
 <td width="50%" valign="top">
 <a href="../../examples/triangle.txt"><img src="../assets/source.svg" width="100%" alt="源码编辑"></a><br>
@@ -43,7 +43,7 @@
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="保存与导出"></a><br>
 <b>保存与导出</b><br>
-保存为 JSON，保留构造关系和样式。可直接打印，或导出 PDF、EMF 和 TikZ 源码。<a href="../05-publishing.md#字体与文字交付">导出 SVG</a> 时可选择文字转轮廓、保留可编辑文字或嵌入字体子集。
+将构造关系和样式保存为 <code>.gtype</code> 图稿。可直接打印，或导出 PDF、EMF 和 TikZ 源码。<a href="../05-publishing.md#字体与文字交付">导出 SVG</a> 时可选择文字转轮廓、保留可编辑文字或嵌入字体子集。
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP 服务"></a><br>
@@ -57,7 +57,7 @@
 
 ## 快速开始
 
-GraphType 是 TeXBrains 旗下的科研绘图编辑器，目前处于开发初期。桌面端支持英文和简体中文。单击地球图标，选择语言后重启编辑器即可生效。
+GraphType 是 TeXBrains 旗下的科研绘图编辑器，目前处于开发初期。桌面端支持英文和简体中文。单击地球图标即可即时切换语言，无需重启，不丢失图稿历史。
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
@@ -75,29 +75,23 @@ ctest --test-dir build -C Release --output-on-failure
 
 首次启动默认使用英文。可用 `--language zh_CN` 或 `--language en` 指定本次界面语言。
 
+自由画布不受参考图纸边界限制。可搜索并折叠对象分组、折叠源码章节与属性，按 `F` 适配图形视图，或切换图纸预览。支持临时网格与几何吸附、智能辅助线、六种对齐和等中心／等边缘间隙分布。导出可选自动、当前视图、原始图纸或自定义范围，指定实际尺寸或固定文档比例尺，并在软件内一站式选择打印机、实时预览与打印。[工作区指南](../workspace.md)
+
+Windows 下可在「文件 → 注册 .gtype 文件关联…」注册当前程序及其同款软件图标（也可运行 `GraphTypeStudio.exe --register-file-association`）。双击关联的图稿直接打开；如果已有默认应用，由系统「打开方式」选择。拖入 `.gtype` 文件可打开到空白画布，或选择新窗口、替换当前图稿、追加到当前图稿；文件菜单也提供「追加图稿…」。追加保留双方的可编辑构造与样式，自动重命名冲突对象，并支持一次撤销。
+
 从「文件 → 示例库」打开可编辑的图稿，按 `Ctrl+Shift+P` 搜索命令。在「文件 → 快捷键」中查看[常用键位](../assets/shortcuts-zh.png)。
 
 <a id="examples"></a>
 
-## 示例
+## 完全四边形圆系
 
-[三角形的内切圆与外接圆](../../examples/triangle.txt) · [同一直径上的两个圆](../../examples/circles.txt)
+打开原生图稿，拖动四条直线的任一端点。16 个内旁心、24 个直径圆、16 个额外三重交点和 8 个八点圆保持真实构造关系；蓝、红两组圆的等幂轴通过米克尔点。
 
-[三角形的垂心](../../examples/orthocenter.txt) · [过圆外一点作切线](../../examples/tangents.txt)
+<p align="center">
+<a href="../assets/complete_quadrilateral.svg"><img src="../assets/complete_quadrilateral.svg" width="760" alt="完全四边形圆系"></a>
+</p>
 
-[三角形中位线](../../examples/midline.txt) · [相似三角形](../../examples/similar.txt) · [圆周角](../../examples/inscribed.txt) · [斜面受力图](../../examples/incline.txt)
-
-打开右栏的「源码」，粘贴以下声明，点击「应用修改」。试着拖动顶点 C，撤销一次即可回到原来的位置。
-
-```text
-A = (0, 0)
-B = (4, 0)
-C = (1, 3)
-
-frame = triangle(A, B, C)
-inner = incircle(A, B, C)
-outer = circumcircle(A, B, C)
-```
+[complete_quadrilateral.gtype](../../examples/complete_quadrilateral.gtype) · [几何构造与验收](../complete-quadrilateral.md) · [其他示例](../../examples)
 
 <a id="mcp"></a>
 
@@ -116,5 +110,9 @@ cargo run --locked -- --mcp
 ## 工作原理
 
 Qt 画布与源码编辑器共用一份 Rust 图稿模型。点名、公式和文本块由 [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) 排版库绘制，无需安装 TexType 应用。
+
+绘图引擎意外退出时，桌面端会尝试[重启并恢复最近确认的图稿](../workspace.md#引擎重启与离线另存)。尚未应用的源码保留在窗口中，图稿的撤销历史从恢复后重新开始。
+
+`.gtype` 图稿采用 UTF-8 编码的 JSON。GraphType 在本机自动保存最近确认的图稿和未应用的源码草稿。应用意外退出后，下次启动时可以恢复并另存为新文件。
 
 [开发指南](../development.md) · [MCP 调用示例](../06-mcp.md) · <a href="../README.md">设计文档</a> · [许可证](../../LICENSE)

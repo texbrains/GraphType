@@ -75,6 +75,20 @@ impl Axis {
             .is_none_or(|length| t >= -EPS * length && t <= (1. + EPS) * length)
     }
 
+    pub(crate) fn contains_point(self, p: Point) -> bool {
+        let v = delta(self.origin, p);
+        let scale = v.0.hypot(v.1).max(self.extent.unwrap_or(0.));
+        let roundoff = 32.
+            * f64::EPSILON
+            * p.0
+                .abs()
+                .max(p.1.abs())
+                .max(self.origin.0.abs())
+                .max(self.origin.1.abs());
+        cross(v, self.direction).abs() <= (8. * EPS * scale).max(roundoff)
+            && self.contains(dot(v, self.direction))
+    }
+
     pub fn intersect(self, other: Self) -> Option<Point> {
         let determinant = cross(self.direction, other.direction);
         if determinant.abs() <= EPS {
@@ -113,21 +127,49 @@ fn half_chord(radius: f64, distance: f64) -> Option<f64> {
 }
 
 impl Circle {
+    pub(crate) fn contains_point(self, p: Point) -> bool {
+        let v = delta(self.center, p);
+        let roundoff = 32.
+            * f64::EPSILON
+            * p.0
+                .abs()
+                .max(p.1.abs())
+                .max(self.center.0.abs())
+                .max(self.center.1.abs());
+        (v.0.hypot(v.1) - self.radius).abs() <= (8. * EPS * self.radius).max(roundoff)
+    }
+
     pub(crate) fn intersect(self, other: Self, branch: u8) -> Option<Point> {
         let v = delta(self.center, other.center);
         let u = unit(v)?;
         let d = v.0.hypot(v.1);
-        let (r, s) = (self.radius, other.radius);
-        if d > (r + s) * (1. + EPS) || d < (r - s).abs() * (1. - EPS) {
+        let (small, large, axis) = if self.radius <= other.radius {
+            (self, other, u)
+        } else {
+            (other, self, (-u.0, -u.1))
+        };
+        let (r, s) = (small.radius, large.radius);
+        // At internal tangency the radius difference can be tiny compared
+        // with the rounding error in either radius. Classify before dividing by d.
+        let tolerance = (EPS * r).max(16. * f64::EPSILON * s);
+        let gap = d - s;
+        if d <= tolerance || gap.abs() > r + tolerance {
             return None;
         }
-        // Factor the difference of squares to avoid overflow and cancellation.
-        let along = 0.5 * (d + (r - s) / d * (r + s));
+        if (gap.abs() - r).abs() <= tolerance {
+            return (branch == 1).then(|| offset(small.center, axis, r.copysign(gap)));
+        }
+        // Work on the smaller circle. Factor the closest pair of squared lengths.
+        let along = if d < r {
+            0.5 * (d + (r - s) / d * (r + s))
+        } else {
+            0.5 * (gap * (1. + s / d) + r / d * r)
+        };
         let half = half_chord(r, along.abs())?;
         if half == 0. && branch == 2 {
             return None;
         }
-        let foot = offset(self.center, u, along);
+        let foot = offset(small.center, axis, along);
         Some(offset(
             foot,
             left(u),
@@ -166,6 +208,13 @@ impl Angle {
 
     pub fn is_right(&self) -> bool {
         dot(self.a, self.b).abs() <= EPS
+    }
+
+    pub fn degrees(&self) -> f64 {
+        cross(self.a, self.b)
+            .abs()
+            .atan2(dot(self.a, self.b))
+            .to_degrees()
     }
 
     pub fn bisector(&self) -> [Point; 2] {
@@ -251,6 +300,28 @@ mod tests {
             }
             let (_, outer) = circles([origin, b, (0.0, s)]).unwrap();
             assert!((outer.radius / s - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-14);
+        }
+    }
+
+    #[test]
+    fn intersections_resolve_a_small_circle_near_a_large_rim_in_both_orders() {
+        for scale in [1e-100, 1., 1e90] {
+            let big = Circle {
+                center: (0., 0.),
+                radius: scale * 1e8,
+            };
+            let small = Circle {
+                center: (big.radius, 0.),
+                radius: scale,
+            };
+            for (first, second, sign) in [(big, small, 1.), (small, big, -1.)] {
+                for branch in [1, 2] {
+                    let (x, y) = first.intersect(second, branch).unwrap();
+                    assert!((x / big.radius - 1.).abs() < 1e-14);
+                    let expected = if branch == 1 { sign } else { -sign };
+                    assert!((y / scale - expected).abs() < 1e-12);
+                }
+            }
         }
     }
 }

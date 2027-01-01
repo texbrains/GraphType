@@ -12,6 +12,7 @@ const char *pathFor(Icons::Shape shape) {
     case Text: return "M4 8V5h16v3M12 5v14M8 19h8";
     case Axis: return "M4 4v16h17M4 9h3m-3 5h3m3 6v-3m5 3v-3M3 5l1-2 1 2m14 14 2 1-2 1";
     case Legend: return "M3 7h5m4 0h9M3 12h5m4 0h7M3 17h5m4 0h9";
+    case Measure: return "M3 6v12M21 6v12M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4";
     case Formula: return "M3 9h9M3 21c6 0 3-18 10-18l2 1M12 12l7 8m-7 0 8-8";
     case Point: return "M12 3v3m0 12v3M3 12h3m12 0h3M9.5 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0";
     case Segment: return "M6.5 17.5l11-11M3 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0";
@@ -75,7 +76,7 @@ QIcon Icons::object(const QString &kind, const QColor &color) {
     };
     static constexpr std::pair<QStringView, Shape> shapes[] = {
         {u"segment", Segment}, {u"arrow", Arrow}, {u"formula", Formula}, {u"text", Text},
-        {u"axis", Axis}, {u"legend", Legend},
+        {u"axis", Axis}, {u"legend", Legend}, {u"measure", Measure},
         {u"line", Line}, {u"intersect", Intersect}, {u"foot", Foot}, {u"parallel", Parallel},
         {u"perpendicular", Perpendicular}, {u"bisector", Bisector}, {u"tangent", Tangent},
         {u"angle", Angle}, {u"rightangle", RightAngle}, {u"ticks", Ticks}, {u"parallelmark", ParallelMark}

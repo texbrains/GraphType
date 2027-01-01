@@ -6,7 +6,7 @@ namespace Icons {
 enum Shape {
     Select, Point, Segment, Midpoint, Circle, Arrow, Formula, Text,
     Line, Intersect, Foot, Parallel, Perpendicular, Bisector, Tangent, Angle, RightAngle, Ticks, ParallelMark,
-    Axis, Legend, Undo, Redo, Language, Panel, Export,
+    Axis, Legend, Measure, Undo, Redo, Language, Panel, Export,
     Fit, Rename, Code, Objects, CustomColor, Visible, Hidden, Lock, Unlock
 };
 

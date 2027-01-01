@@ -43,7 +43,7 @@ M을 선분 AB의 중점으로 지정하세요. 어느 쪽 끝점을 드래그�
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="저장 및 내보내기"></a><br>
 <b>저장 및 내보내기</b><br>
-작도 내용을 JSON으로 저장하세요. 바로 인쇄하거나 PDF, EMF, TikZ로 내보낼 수 있습니다. SVG에서는 글자를 윤곽선으로 변환하거나 편집 가능한 텍스트로 유지하거나 사용한 글리프만 포함할 수 있습니다.
+작도 내용과 스타일을 <code>.gtype</code> 파일로 저장하세요. 바로 인쇄하거나 PDF, EMF, TikZ로 내보낼 수 있습니다. SVG에서는 글자를 윤곽선으로 변환하거나 편집 가능한 텍스트로 유지하거나 사용한 글리프만 포함할 수 있습니다.
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP 서버"></a><br>
@@ -57,7 +57,7 @@ MCP로 그림을 살펴보고 수정 내용을 적용하기 전에 결과를 미
 
 ## 시작하기
 
-GraphType은 개발 초기 단계입니다. 데스크톱 버전은 영어와 중국어 간체를 지원합니다. 지구본 아이콘을 클릭해 언어를 선택한 뒤 편집기를 다시 시작하세요.
+GraphType은 개발 초기 단계입니다. 데스크톱 버전은 영어와 중국어 간체를 지원합니다. 지구본 아이콘을 클릭해 언어를 선택하면 재시작 없이 즉시 전환됩니다.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
@@ -75,25 +75,15 @@ ctest --test-dir build -C Release --output-on-failure
 
 <a id="examples"></a>
 
-## 예제
+## 완전사각형의 원 구성
 
-[삼각형의 내접원과 외접원](../../examples/triangle.txt) · [지름 위에 중심이 있는 두 원](../../examples/circles.txt)
+원본 도면을 열고 네 직선 중 하나의 끝점을 드래그합니다. 16개의 내심과 방심, 24개의 지름원, 16개의 추가 삼중 교점과 8개의 팔점원이 같은 기하 관계에 따라 갱신됩니다.
 
-[삼각형의 수심](../../examples/orthocenter.txt) · [원 밖의 한 점에서 그은 접선](../../examples/tangents.txt)
+<p align="center">
+<a href="../assets/complete_quadrilateral.svg"><img src="../assets/complete_quadrilateral.svg" width="760" alt="완전사각형의 원 구성"></a>
+</p>
 
-[삼각형의 중점 연결 정리](../../examples/midline.txt) · [닮은 삼각형](../../examples/similar.txt) · [원주각](../../examples/inscribed.txt) · [빗면에서 작용하는 힘](../../examples/incline.txt)
-
-**Source** 탭을 열고 예제를 붙여 넣은 뒤 **Apply changes**를 선택하세요. 점 C를 드래그한 다음 실행 취소를 한 번 눌러 원래 위치로 되돌려 보세요.
-
-```text
-A = (0, 0)
-B = (4, 0)
-C = (1, 3)
-
-frame = triangle(A, B, C)
-inner = incircle(A, B, C)
-outer = circumcircle(A, B, C)
-```
+[complete_quadrilateral.gtype](../../examples/complete_quadrilateral.gtype) · [구성과 검증(중국어)](../complete-quadrilateral.md) · [다른 예제](../../examples)
 
 <a id="mcp"></a>
 
@@ -112,5 +102,7 @@ cargo run --locked -- --mcp
 ## 작동 원리
 
 Qt 캔버스와 소스 편집기는 Rust로 구현한 하나의 작도 모델을 공유합니다. GraphType은 [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset) 조판 라이브러리로 레이블을 표시하므로 TexType 앱을 따로 설치할 필요가 없습니다.
+
+`.gtype` 파일은 UTF-8로 인코딩된 JSON 형식입니다. GraphType은 마지막으로 확정한 도면과 아직 적용하지 않은 소스 초안을 로컬에 자동 저장합니다. 앱이 예기치 않게 종료되면 다음 실행 시 작업을 복구해 새 파일로 저장할 수 있습니다.
 
 [개발 가이드](../development.md) · <a href="../README.md">설계 문서(중국어)</a> · [라이선스](../../LICENSE)

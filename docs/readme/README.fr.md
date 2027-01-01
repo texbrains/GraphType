@@ -4,7 +4,7 @@
 
 <h3>Graphs, done right.</h3>
 
-<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">Premiers&nbsp;pas</a>&emsp;<a href="#examples">Exemples</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">Fonctionnement</a>
+<a href="https://texbrains.com/"><b>TeXBrains</b></a>&emsp;<a href="#get-started">Premiers&nbsp;pas</a>&emsp;<a href="#examples">Exemple</a>&emsp;<a href="#mcp">MCP</a>&emsp;<a href="#how-it-works">Fonctionnement</a>
 
 [![CI](https://github.com/texbrains/GraphType/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/texbrains/GraphType/actions/workflows/check.yml)
 [![AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-3265ed)](../../LICENSE)
@@ -43,7 +43,7 @@ Sélectionnez un cercle et appuyez sur <kbd>F4</kbd> pour accéder à sa déclar
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="Enregistrement et export"></a><br>
 <b>Enregistrement et export</b><br>
-Enregistrez la construction en JSON. Imprimez-la ou exportez-la en PDF, EMF ou TikZ. En SVG, vous pouvez convertir le texte en tracés, le garder modifiable ou incorporer uniquement les glyphes utilisés.
+Enregistrez la construction et ses styles dans un fichier <code>.gtype</code>. Imprimez-la ou exportez-la en PDF, EMF ou TikZ. En SVG, vous pouvez convertir le texte en tracés, le garder modifiable ou incorporer uniquement les glyphes utilisés.
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="Serveur MCP"></a><br>
@@ -57,7 +57,7 @@ Avec MCP, examinez le dessin et prévisualisez les modifications avant de les ap
 
 ## Premiers pas
 
-GraphType en est au début de son développement. L’interface de bureau est disponible en anglais et en chinois simplifié. Cliquez sur l’icône du globe, choisissez la langue, puis redémarrez l’éditeur.
+GraphType en est au début de son développement. L’interface de bureau est disponible en anglais et en chinois simplifié. Cliquez sur l’icône du globe et choisissez la langue. Le changement est immédiat, sans redémarrage.
 
 **Rust** (stable) · **C++23** · **CMake ≥ 3.24** · **Qt 6.12.x** (Widgets, Svg, PrintSupport, LinguistTools, Test)
 
@@ -75,25 +75,15 @@ Pour consulter les raccourcis clavier, ouvrez **File → Keyboard shortcuts**. [
 
 <a id="examples"></a>
 
-## Exemples
+## Quadrilatère complet
 
-[Triangle et cercles inscrit et circonscrit](../../examples/triangle.txt) · [Deux cercles sur un diamètre](../../examples/circles.txt)
+Ouvre le dessin natif et déplace une extrémité de l’une des quatre droites. Les 16 centres des cercles inscrits et exinscrits, 24 cercles de diamètre, 16 intersections triples supplémentaires et huit cercles à huit points restent liés par les mêmes constructions.
 
-[Orthocentre d’un triangle](../../examples/orthocenter.txt) · [Tangentes issues d’un point extérieur](../../examples/tangents.txt)
+<p align="center">
+<a href="../assets/complete_quadrilateral.svg"><img src="../assets/complete_quadrilateral.svg" width="760" alt="Quadrilatère complet"></a>
+</p>
 
-[Droite des milieux](../../examples/midline.txt) · [Triangles semblables](../../examples/similar.txt) · [Angle inscrit](../../examples/inscribed.txt) · [Forces sur un plan incliné](../../examples/incline.txt)
-
-Ouvrez **Source**, collez l’exemple et choisissez **Apply changes**. Déplacez C, puis annulez tout le déplacement en une seule fois.
-
-```text
-A = (0, 0)
-B = (4, 0)
-C = (1, 3)
-
-frame = triangle(A, B, C)
-inner = incircle(A, B, C)
-outer = circumcircle(A, B, C)
-```
+[complete_quadrilateral.gtype](../../examples/complete_quadrilateral.gtype) · [Construction et vérification (en chinois)](../complete-quadrilateral.md) · [Autres exemples](../../examples)
 
 <a id="mcp"></a>
 
@@ -112,5 +102,7 @@ Relevez la révision avec `scene.inspect`, prévisualisez puis validez les modif
 ## Fonctionnement
 
 La zone de dessin Qt et l’éditeur de code source partagent un même modèle de dessin écrit en Rust. Pour les légendes, GraphType utilise la bibliothèque de composition typographique de [TexType](https://github.com/texbrains/TexType/tree/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset). L’application TexType est facultative.
+
+Les fichiers `.gtype` contiennent du JSON encodé en UTF-8. GraphType sauvegarde automatiquement sur votre ordinateur le dernier dessin validé et le brouillon du code source en cours. Après un arrêt inattendu, vous pouvez récupérer votre travail au prochain démarrage et l’enregistrer dans un nouveau fichier.
 
 [Guide de développement](../development.md) · <a href="../README.md">Notes de conception (en chinois)</a> · [Licence](../../LICENSE)
