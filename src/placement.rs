@@ -218,8 +218,8 @@ impl Obstacles {
                 columns: range.columns(),
                 first_row: range.y0,
             };
-            for i in range.y0..=range.y1 {
-                self.rows[i].push(indexed);
+            for row in &mut self.rows[range.y0..=range.y1] {
+                row.push(indexed);
             }
         }
     }
