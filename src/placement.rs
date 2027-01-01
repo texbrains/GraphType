@@ -211,10 +211,15 @@ impl Obstacles {
     }
 
     pub(crate) fn insert(&mut self, item: Obstacle, bounds: Bounds) {
-        if matches!(item, Obstacle::Line(..))
+        let wide = matches!(item, Obstacle::Line(..))
             || bounds[2] - bounds[0] > 120.
-            || bounds[3] - bounds[1] > 128.
-        {
+            || bounds[3] - bounds[1] > 128.;
+        // Wide labels used to join every obstacle query, even when their
+        // finite rectangle or dot lay far away. Index those by their actual
+        // conservative bounds instead. Rings, segments and infinite lines
+        // retain the previous wide-geometry path.
+        let indexed_label = wide && matches!(item, Obstacle::Block(..) | Obstacle::Dot(..));
+        if wide && !indexed_label {
             let key = match item {
                 Obstacle::Ring((x, y), radius, stroke) => Some([
                     0,
@@ -246,6 +251,29 @@ impl Obstacles {
                 self.wide.push(item);
             }
         } else {
+            let bounds = if indexed_label {
+                let actual = match item {
+                    Obstacle::Block((x, y), (w, h)) => [x - w, y - h, x + w, y + h],
+                    Obstacle::Dot(center, r) => around(center, r),
+                    _ => unreachable!(),
+                };
+                // The retained label center is derived from its baseline
+                // offset; include both bounds plus rounding slack. This
+                // enlarges the broad phase only, never the clearance test.
+                let scale = actual
+                    .iter()
+                    .chain(&bounds)
+                    .fold(1_f64, |a, b| a.max(b.abs()));
+                let slack = 32. * f64::EPSILON * scale;
+                [
+                    actual[0].min(bounds[0]) - slack,
+                    actual[1].min(bounds[1]) - slack,
+                    actual[2].max(bounds[2]) + slack,
+                    actual[3].max(bounds[3]) + slack,
+                ]
+            } else {
+                bounds
+            };
             let range = tiles(bounds);
             let indexed = Indexed {
                 obstacle: item,
@@ -460,6 +488,139 @@ mod tests {
                     label_position(p, radius, None, 0., &grid),
                     label_position(p, radius, None, 0., &exhaustive)
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn indexed_wide_labels_match_the_global_search() {
+        let mut grid = Obstacles::new();
+        let mut old = Obstacles::new();
+        for i in 0..90 {
+            let center = (
+                -180. + f64::from((i * 157) % 1260),
+                -120. + f64::from((i * 101) % 900),
+            );
+            let half = (61. + f64::from(i % 6) * 21., 12. + f64::from(i % 7) * 9.);
+            let item = if i % 7 == 0 {
+                Obstacle::Dot(center, half.0)
+            } else {
+                Obstacle::Block(center, half)
+            };
+            let bounds = match item {
+                Obstacle::Block((x, y), (w, h)) => [x - w, y - h, x + w, y + h],
+                Obstacle::Dot(p, r) => around(p, r),
+                _ => unreachable!(),
+            };
+            grid.insert(item, bounds);
+            old.wide.push(item);
+        }
+        assert!(grid.wide.is_empty());
+        for unbounded in [false, true] {
+            grid.unbounded = unbounded;
+            old.unbounded = unbounded;
+            for x in [-100., -0.001, 0., 60., 120., 450., 840., 900., 1020.] {
+                for y in [-80., 0., 64., 128., 320., 640., 720.] {
+                    let p = (x, y);
+                    for radius in [9., 36., 91.] {
+                        for block in [None, Some((radius * 0.6, radius * 0.7))] {
+                            assert_eq!(
+                                label_position(p, radius, block, 0.37, &grid),
+                                label_position(p, radius, block, 0.37, &old),
+                                "{p:?} {radius} {block:?} {unbounded}"
+                            );
+                        }
+                        assert_eq!(
+                            grid.fits(p, (radius * 0.5, radius * 0.5)),
+                            old.fits(p, (radius * 0.5, radius * 0.5))
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn wide_label_index_preserves_cold_and_hinted_placement() {
+        let mut index = Obstacles::new();
+        let mut exhaustive = Obstacles::new();
+        let mut add = |obstacle, bounds| {
+            index.insert(obstacle, bounds);
+            exhaustive.wide.push(obstacle);
+        };
+        for i in 0..150 {
+            let x = -60. + f64::from((i * 79) % 1040);
+            let y = -70. + f64::from((i * 43) % 790);
+            let stroke = 1.5;
+            match i % 4 {
+                0 => add(Obstacle::Dot((x, y), 15.), around((x, y), 15.)),
+                1 => {
+                    let w = 8. + f64::from(i % 8) * 18.;
+                    let h = 8. + f64::from(i % 5) * 4.;
+                    add(
+                        Obstacle::Block((x, y), (w, h)),
+                        [x - w, y - h, x + w, y + h],
+                    );
+                }
+                2 => {
+                    let r = 10. + f64::from(i % 4) * 21.;
+                    add(
+                        Obstacle::Ring((x, y), r, stroke),
+                        around((x, y), r + stroke),
+                    );
+                }
+                _ => {
+                    let end = (x + 33., y - 17.);
+                    add(
+                        Obstacle::Edge((x, y), end, stroke),
+                        [x - stroke, end.1 - stroke, end.0 + stroke, y + stroke],
+                    );
+                }
+            }
+        }
+        add(
+            Obstacle::Block((450., 640.), (1500., 10.)),
+            [-1050., 630., 1950., 650.],
+        );
+        add(
+            Obstacle::Block((-900., -110.), (1000., 250.)),
+            [-1900., -360., 100., 140.],
+        );
+        add(
+            Obstacle::Line((0., 32.), (1., 0.), 2.),
+            [0., 30., 900., 34.],
+        );
+        for unbounded in [false, true] {
+            index.unbounded = unbounded;
+            exhaustive.unbounded = unbounded;
+            for p in [
+                (-75., 1.),
+                (0., 64.),
+                (60., 128.),
+                (450., 320.),
+                (840., 600.),
+                (900., 640.),
+                (1000., 720.),
+            ] {
+                for half in [(45_f64, 3.), (3., 45.), (66., 13.), (92., 18.), (12., 12.)] {
+                    let radius = half.0.hypot(half.1);
+                    let cold = label_position(p, radius, Some(half), -0.31, &exhaustive);
+                    assert_eq!(label_position(p, radius, Some(half), -0.31, &index), cold);
+                    for hint in [p, (p.0 + 180., p.1 - 90.), cold] {
+                        assert_eq!(
+                            label_position_with_hint(
+                                p,
+                                radius,
+                                Some(half),
+                                -0.31,
+                                &index,
+                                Some(hint)
+                            ),
+                            cold
+                        );
+                    }
+                    assert_eq!(index.fits(p, half), exhaustive.fits(p, half));
+                }
             }
         }
     }
