@@ -6,8 +6,10 @@ mod labels;
 mod measurement;
 pub mod messages;
 mod model;
+pub mod numeric;
 mod paint;
 mod placement;
+pub mod plot;
 #[doc(hidden)]
 pub mod profile;
 mod publication;

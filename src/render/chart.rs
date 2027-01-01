@@ -281,6 +281,93 @@ impl Chart<'_> {
         Ok(())
     }
 
+    fn coordinates(
+        &mut self,
+        coordinates: crate::plot::CoordinateSystem,
+        frame: Frame,
+    ) -> Result<(), String> {
+        let [a, b] = coordinates.corners().map(|p| frame.project(p));
+        let (left, right, top, bottom) = (a.0, b.0, b.1, a.1);
+        let (w, h) = (right - left, bottom - top);
+        if !w.is_finite() || w <= 0. || !h.is_finite() || h <= 0. {
+            return Err(msg::point_projection(&self.decl.name));
+        }
+        let count = |span: f64| (span / (3.1 * self.size)).clamp(1., 24.) as usize;
+        let x_ticks = ticks(coordinates.x_range, count(w));
+        let y_ticks = ticks(coordinates.y_range, count(h));
+        let mut grid = vec![vec![
+            (left, top),
+            (right, top),
+            (right, bottom),
+            (left, bottom),
+            (left, top),
+        ]];
+        let mut axes = Vec::new();
+        // The frame is a bounded plotting rectangle, not a fictitious axis.
+        // Only draw the real axes where zero is inside the respective range.
+        if coordinates.y_range[0] <= 0. && coordinates.y_range[1] >= 0. {
+            let y = frame.project(coordinates.map((0., 0.))).1;
+            if y.is_finite() {
+                axes.push(vec![(left, y), (right, y)]);
+            }
+        }
+        if coordinates.x_range[0] <= 0. && coordinates.x_range[1] >= 0. {
+            let x = frame.project(coordinates.map((0., 0.))).0;
+            if x.is_finite() {
+                axes.push(vec![(x, top), (x, bottom)]);
+            }
+        }
+        let mut label_bounds = Vec::new();
+        let mut last = f64::NEG_INFINITY;
+        for (i, (at, value)) in x_ticks.into_iter().enumerate() {
+            let x = left + at * w;
+            grid.push(vec![(x, top), (x, bottom)]);
+            axes.push(vec![(x, bottom), (x, bottom + 5.)]);
+            let ink = self.measure(i + 2, Content::Formula(value, self.size * 0.8))?;
+            let (tw, th) = size(&ink);
+            let center = (x, bottom + 8. + th / 2.);
+            if x - tw / 2. >= last + 4. {
+                last = x + tw / 2.;
+                label_bounds.push(rectangle(center, (tw / 2., th / 2.)));
+                self.label(i + 2, ink, center, (x, bottom));
+            }
+        }
+        last = f64::NEG_INFINITY;
+        for (i, (at, value)) in y_ticks.into_iter().enumerate() {
+            let y = bottom - at * h;
+            grid.push(vec![(left, y), (right, y)]);
+            axes.push(vec![(left - 5., y), (left, y)]);
+            let ink = self.measure(i + 34, Content::Formula(value, self.size * 0.8))?;
+            let (tw, th) = size(&ink);
+            let center = (left - 8. - tw / 2., y);
+            let bounds = rectangle(center, (tw / 2., th / 2.));
+            if at * h - th / 2. >= last + 4.
+                && !label_bounds.iter().any(|&b| super::overlaps(b, bounds))
+            {
+                last = at * h + th / 2.;
+                self.label(i + 34, ink, center, (left, y));
+            }
+        }
+        // Distinguish guide grid from axes and publication foreground ink.
+        // Keeping grid guides out of obstacle avoidance avoids forcing every
+        // ordinary point label away from an otherwise useful plot rectangle.
+        let guide_style = Style {
+            opacity: self.item.style.opacity,
+            ..Style::default()
+        };
+        self.strokes(0, grid, "#d2d9e4", 0.8, guide_style);
+        if !axes.is_empty() {
+            self.strokes(
+                1,
+                axes,
+                &self.item.color,
+                self.decl.kind.default_width(),
+                self.item.style.clone(),
+            );
+        }
+        Ok(())
+    }
+
     fn legend(
         &mut self,
         scene: &Scene,
@@ -372,21 +459,29 @@ pub(super) fn draw(
         (Kind::Axis { range, title, .. }, Shape::Segment(points)) => {
             chart.axis(points.map(|p| frame.project(p)), *range, title)?
         }
+        (Kind::Coordinates { .. }, Shape::Coordinates(coordinates)) => {
+            chart.coordinates(coordinates, frame)?
+        }
         (Kind::Legend { inputs, rows }, Shape::Formula(p)) => {
             chart.legend(scene, frame.project(p), &inputs[1..], rows, obstacles)?
         }
         _ => unreachable!("compiled chart"),
     }
-    for (_, part) in &chart.parts {
+    for (key, part) in &chart.parts {
         if !part.bounds.iter().all(|x| x.is_finite()) {
             return Err(msg::point_projection(&decl.name));
         }
         if let Paint::Mark { strokes, .. } = &part.ink.body {
+            if matches!(decl.kind, Kind::Coordinates { .. }) && *key == chart.key(0, false) {
+                continue;
+            }
             for s in strokes {
-                obstacles.insert(
-                    Obstacle::Edge(s[0], s[1], part.ink.body.width() / 2.),
-                    part.bounds,
-                );
+                for edge in s.windows(2) {
+                    obstacles.insert(
+                        Obstacle::Edge(edge[0], edge[1], part.ink.body.width() / 2.),
+                        part.bounds,
+                    );
+                }
             }
         } else {
             let [l, t, r, b] = part.bounds;

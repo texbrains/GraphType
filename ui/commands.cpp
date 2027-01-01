@@ -160,6 +160,10 @@ void Studio::createCommands() {
     c.shortcuts = add("shortcuts", QT_TR_NOOP("Keyboard shortcuts"), QKeySequence("Ctrl+/"), &Studio::showShortcuts);
     c.palette = add("palette", QT_TR_NOOP("Command palette"), QKeySequence("Ctrl+Shift+P"), &Studio::showPalette);
     c.examples = add("examples", QT_TR_NOOP("Examples"), QKeySequence("Ctrl+Shift+O"), &Studio::showExamples);
+    c.math = add("math", QT_TR_NOOP("Math…"), QKeySequence("Ctrl+Shift+M"), &Studio::showMathDialog);
+    c.math->setIcon(Icons::get(Icons::Axis));
+    c.math->setProperty("translationDetail", QString::fromUtf8(QT_TR_NOOP("Create a scalar, coordinate system or function plot.")));
+    c.math->setStatusTip(tr("Create a scalar, coordinate system or function plot."));
     c.zoomIn = add("zoomIn", QT_TR_NOOP("Zoom in"), QKeySequence::ZoomIn, [this] { canvas->zoomBy(1.25); });
     c.zoomIn->setShortcuts({c.zoomIn->shortcut(), QKeySequence("Ctrl+=")});
     c.zoomOut = add("zoomOut", QT_TR_NOOP("Zoom out"), QKeySequence::ZoomOut, [this] { canvas->zoomBy(0.8); });
@@ -452,7 +456,7 @@ void Studio::updateCommands() {
     updateAction(c.lock, single ? (allLocked ? tr("Unlock object") : tr("Lock object"))
                                 : (allLocked ? tr("Unlock selected objects") : tr("Lock selected objects")),
                  allLocked ? Icons::Unlock : Icons::Lock);
-    enable(c.visibility, object);
+    enable(c.visibility, object && panel->selectedHasRenderable());
     enable(c.pointLabel, object && panel->selectedIsPoint(), tr("Select a point first."));
     enable(c.lock, object);
     enable(c.dependents, object && single);
@@ -463,6 +467,7 @@ void Studio::updateCommands() {
     enable(c.exportDrawing, drawing);
     enable(c.print, drawing);
     enable(c.publicationScale, drawing);
+    enable(c.math, drawing);
     enable(c.rename, object && single && !locked, unlock);
     enable(c.copy, object);
     enable(c.paste, drawing && canPasteSelection());
@@ -478,8 +483,8 @@ void Studio::updateCommands() {
     panel->arrangeButton->setEnabled(drawing && selectedNames.size() >= 2);
     panel->arrangeButton->setToolTip(alignIssue.isEmpty() ? tr("Align and distribute") : alignIssue);
     c.deleteObject->setText(single ? tr("Delete object") : tr("Delete selected objects"));
-    enable(c.color, object && !locked, unlock);
-    enable(c.style, object && !locked, unlock);
+    enable(c.color, object && !locked && panel->selectedHasRenderable(), unlock);
+    enable(c.style, object && !locked && panel->selectedHasRenderable(), unlock);
     enable(c.addMeasurement, object && panel->selectedCanMeasure(), tr("Select an object with a measurement."));
     enable(c.locate, object);
     for (auto *action : {c.apply, c.restore}) {
@@ -551,7 +556,7 @@ void Studio::showShortcuts() {
     };
     const auto &c = commands;
     section(0, 0, tr("Document"), {c.newFile, c.open, c.save, c.saveAs, c.exportDrawing, c.print, c.undo, c.redo});
-    section(0, 2, tr("Canvas"), c.tools + QList<QAction *>{c.fit, c.cancel});
+    section(0, 2, tr("Canvas"), c.tools + QList<QAction *>{c.math, c.fit, c.cancel});
     const auto next = grid->rowCount();
     section(next, 0, tr("Object and source"), {c.rename, c.locate, c.selectAll, c.copy, c.paste, c.deleteObject, c.apply});
     section(next, 2, tr("Workspace"), {c.sidebar, c.palette, c.examples, c.shortcuts});

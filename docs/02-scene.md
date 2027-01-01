@@ -85,6 +85,10 @@ GraphType 直接依赖 TexType 的 [Rust 排版库](https://github.com/texbrains
 
 [标注](../src/labels.rs)通过 [`layout_with_fonts`](https://github.com/texbrains/TexType/blob/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset/src/render/mod.rs) 取得已定位的字形、线条、椭圆、前进宽度和基线四周的范围。内置数学字使用 [`outline_commands`](https://github.com/texbrains/TexType/blob/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset/src/view.rs)，原生文字保留字面、字重、字形编号和轮廓。Qt 直接接收数值路径并构造 `QPainterPath`。画布和[固定外观导出](05-publishing.md#字体与文字交付)沿用同一次布局，绘制时无须解析 SVG 或重新匹配字体。
 
+### 当前新增的数值对象
+
+标量声明、直角坐标系及显函数图已经进入同一对象 DAG。标量保存表达式和有名引用；坐标系保存原点、坐标范围和世界尺度；函数保存坐标系引用、实函数表达式及定义域。采样折线、刻度、数值读数是派生图元，不进入普通对象列表、不持久化，也不消耗 2048 对象容量。独立采样工作预算、坐标系和表达式节点预算保护大图会话。曲线暂不作为几何交点或相切构造输入；这些数学能力须在后续加入真正的数值求解，而不是依赖屏幕折线求交。
+
 ## 图层、编组与对象关系
 
 以下属于扩展设计。当前对象由稳定 ID、名称、声明、样式、显隐和锁定组成，构造按有向无环依赖图求值；多选是临时选区，内部渲染层号不是用户图层。后续区分四类不同关系：

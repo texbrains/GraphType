@@ -199,6 +199,8 @@ void Studio::showDependents(const QString &name, const QStringList &dependents) 
 void Studio::showExamples() {
     auto *picker = new Picker(this, "exampleLibrary", commands.examples->text(), tr("Search examples"),
                               [this](const QString &id) { openExample(id); });
+    picker->add("functions", tr("Functions and coordinate systems"),
+                tr("Explore four function plots with independent coordinate systems."));
     picker->add("complete_quadrilateral", tr("Complete quadrilateral"),
                 tr("Drag a line endpoint to explore the 24 diameter circles and eight eight-point circles."));
     picker->add("feuerbach", tr("Feuerbach’s theorem"),

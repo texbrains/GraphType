@@ -39,7 +39,7 @@ add_library(GraphTypeUi STATIC
     ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp
     ui/canvas/snapping.cpp ui/canvas/snapping.h ui/canvas/snap_interaction.cpp
     ui/snap_controls.cpp ui/print_preview.cpp ui/print_preview.h ui/publication_destination.h
-    ui/studio.cpp ui/studio.h ui/deletion.cpp ui/recover_drawings.cpp ui/clipboard.cpp
+    ui/studio.cpp ui/studio.h ui/deletion.cpp ui/recover_drawings.cpp ui/clipboard.cpp ui/math_dialog.cpp
     ui/file_association.cpp ui/file_association.h
 )
 qt_add_translations(GraphTypeUi
@@ -53,7 +53,7 @@ qt_add_resources(GraphTypeUi "graphtype_brand"
 
 qt_add_resources(GraphTypeUi "graphtype_examples"
     PREFIX "/examples" BASE "examples" FILES
-    examples/complete_quadrilateral.gtype examples/feuerbach.gtype examples/midline.txt examples/measurements.txt examples/similar.txt examples/inscribed.txt
+    examples/complete_quadrilateral.gtype examples/feuerbach.gtype examples/functions.gtype examples/midline.txt examples/measurements.txt examples/similar.txt examples/inscribed.txt
     examples/tangents.txt examples/orthocenter.txt
     examples/triangle.txt examples/circles.txt examples/incline.txt examples/axes.txt)
 
@@ -100,7 +100,7 @@ if(BUILD_TESTING)
         tests/ui/smoke.cpp tests/ui/interaction_tests.cpp tests/ui/object_tests.cpp
         tests/ui/construction_tests.cpp tests/ui/style_tests.cpp tests/ui/measurement_tests.cpp
         tests/ui/recovery_tests.cpp tests/ui/autosave_dialog_tests.cpp tests/ui/test_helpers.h
-        tests/ui/window_placement_tests.cpp tests/ui/source_folding_tests.cpp tests/ui/source_policy_tests.cpp tests/ui/document_transaction_tests.cpp tests/ui/diagnostic_bundle_tests.cpp
+        tests/ui/window_placement_tests.cpp tests/ui/source_folding_tests.cpp tests/ui/source_policy_tests.cpp tests/ui/document_transaction_tests.cpp tests/ui/diagnostic_bundle_tests.cpp tests/ui/numerical_tests.cpp
         tests/ui/publication_region_tests.cpp tests/ui/free_canvas_tests.cpp
         tests/ui/language_switch_tests.cpp tests/ui/multi_inspector_tests.cpp tests/ui/p0_batch_tests.cpp tests/ui/arrangement_tests.cpp tests/ui/snapping_tests.cpp tests/ui/print_preview_tests.cpp tests/ui/file_drop_tests.cpp tests/ui/file_association_tests.cpp)
     target_link_libraries(GraphTypeSmoke PRIVATE GraphTypeUi Qt6::Test)

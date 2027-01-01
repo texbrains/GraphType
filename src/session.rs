@@ -1,6 +1,6 @@
 //! Editing transactions shared by the desktop and MCP. Only desktop views have frame serials.
 use base64::{engine::general_purpose::STANDARD, Engine};
-use graphtype::{messages as msg, DisplayList, Edit, Editor, Kind, Scene};
+use graphtype::{messages as msg, DisplayList, Edit, Editor, Kind, Scene, Shape};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -15,12 +15,47 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(msg::decode)
 }
 
-fn geometry_diagnostics(scene: &Scene) -> Value {
+fn geometry_diagnostics(scene: &Scene, list: &DisplayList) -> Value {
     json!(scene
         .geometry_diagnostics()
         .into_iter()
+        .chain(list.plot_diagnostics.iter().copied())
         .map(|(id, line, code)| json!({"objectId": id, "line": line, "code": code}))
         .collect::<Vec<_>>())
+}
+
+// Derived math values are transported for the inspector/MCP, never stored in
+// native document metadata. Keep the numeric fields separate from style edits.
+fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Option<Value> {
+    let items = &scene.document().objects;
+    match &d.kind {
+        Kind::Scalar { .. } => {
+            let value = match scene.shape(&d.name) {
+                Some(Shape::Scalar(value)) => Some(value),
+                _ => None,
+            };
+            Some(json!({"value": value}))
+        }
+        Kind::Coordinates {
+            origin,
+            x_range,
+            y_range,
+            scale,
+        } => {
+            let point = match scene.shape(origin) {
+                Some(Shape::Point(point)) => Some(point),
+                _ => None,
+            };
+            Some(json!({"coord":{"originId":items[origin].id,"origin":point,
+                                 "xRange":x_range,"yRange":y_range,"scale":scale,
+                                 "defined":scene.shape(&d.name).is_some()}}))
+        }
+        Kind::Function { inputs, domain, .. } => Some(
+            json!({"plot":{"coordinateId":items[&inputs[0]].id,"domain":domain,
+                                 "defined":scene.shape(&d.name).is_some()}}),
+        ),
+        _ => None,
+    }
 }
 
 fn objects(scene: &Scene, desktop: bool) -> Value {
@@ -36,6 +71,11 @@ fn objects(scene: &Scene, desktop: bool) -> Value {
             .iter()
             .map(|name| items[name].id)
             .collect();
+        if let Some(fields) = numeric_fields(scene, d) {
+            for (key, value) in fields.as_object().expect("numeric row fields") {
+                row[key] = value.clone();
+            }
+        }
         let quantity = scene.quantity(d);
         if let Some(q) = quantity {
             row["quantity"] = json!(q);
@@ -124,6 +164,7 @@ fn changes(scene: &Scene, before: &Scene) -> Value {
                 .any(|(a, b)| {
                     a.name != b.name
                         || a.line != b.line
+                        || a.kind.appearance().0 != b.kind.appearance().0
                         || a.kind.default_font_size() != b.kind.default_font_size()
                         || a.kind.references() != b.kind.references()
                 }))
@@ -131,9 +172,21 @@ fn changes(scene: &Scene, before: &Scene) -> Value {
         delta["objects"] = objects(scene, true);
         return delta;
     }
-    for d in scene.declarations() {
+    for (d, prior_decl) in scene.declarations().iter().zip(before.declarations()) {
         let item = &doc.objects[&d.name];
         let prior = &old.objects[&d.name];
+        if source_changed {
+            // Only changed numerical rows are sent on a geometric edit, not
+            // all 2048 declarations. The normal full schema branch above
+            // covers name, reference and object-kind replacements.
+            if let Some(fields) = numeric_fields(scene, d) {
+                let changed_fields =
+                    numeric_fields(before, prior_decl).is_none_or(|prior| prior != fields);
+                if changed_fields {
+                    delta["numericUpdates"][item.id.to_string()] = fields;
+                }
+            }
+        }
         // Compare against the last commit, even if a preview already drew this frame.
         // A measurement can change while its anchor stays fixed.
         let target = match &d.kind {
@@ -259,7 +312,7 @@ impl Session {
                 .collect();
             Ok(
                 json!({"source":scene.document().source,"objects":objects(scene,false),"points":points,
-                      "warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(scene),"publicationError":list.publication_error,
+                      "warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(scene, &list),"publicationError":list.publication_error,
                       "center":list.frame.center,"scale":list.frame.scale,"publication":scene.document().publication}),
             )
         };
@@ -306,7 +359,7 @@ impl Session {
                     return Err(error);
                 }
             };
-            let mut reply = json!({"warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(self.editor.current()),"publicationError":list.publication_error});
+            let mut reply = json!({"warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(self.editor.current(), &list),"publicationError":list.publication_error});
             self.status(&mut reply);
             return Ok(reply);
         }
@@ -386,6 +439,19 @@ impl Session {
                                     (bounds[2] - bounds[0]) / list.frame.scale * mm * (96. / 25.4)
                                 })
                         });
+                    // Output enlargement changes the approximation error in
+                    // physical page space. Refine plot strokes without moving
+                    // chart labels or modifying editable inputs. The normal
+                    // export path still validates the original output width.
+                    let quality = width
+                        .map(|width| width / (bounds[2] - bounds[0]))
+                        .filter(|factor| factor.is_finite() && *factor > 1.)
+                        .unwrap_or(1.);
+                    let list = if quality > 1. {
+                        list.publication_quality(editor.current(), quality)?
+                    } else {
+                        list
+                    };
                     if matches!(name, "pdf" | "emf") {
                         let bytes = if name == "pdf" {
                             list.pdf_region(bounds, width)?
@@ -502,7 +568,7 @@ impl Session {
         }
         if !preview {
             result["warnings"] = json!(next.warnings);
-            result["geometryDiagnostics"] = geometry_diagnostics(editor.current());
+            result["geometryDiagnostics"] = geometry_diagnostics(editor.current(), &next);
             result["publicationError"] = json!(next.publication_error);
         }
         self.status(&mut result);

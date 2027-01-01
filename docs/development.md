@@ -121,6 +121,14 @@ On macOS/Linux use the same command arguments with the native executable names, 
 Current input protection: 2048 declarations, 16384 reference slots, 8 MiB UTF-8 source, 256 entries per legend, and 32 MiB native file reading and writing, 72 MiB recovery envelope. These are separate budgets; instances and computed samples must eventually have independent limits, not use thousands of declarations. Capacity allows editing and saving larger drawings, not a guarantee of smooth real-time layout at full density. See the [validation results and next experiments](07-validation.md#交互性能与对象容量专项设计).
 
 
+### Numerical expressions and Cartesian plots
+
+The independent Rust `numeric` module compiles a bounded real expression AST once, with shared immutable storage and exact lexical reference spans. The existing construction dependency DAG evaluates named scalars in topological order. A coordinate system has an editable world origin, finite increasing x/y ranges and two positive world-per-coordinate-unit scales. Plots bind explicitly to one coordinate system and a finite x domain. The source editor, desktop Math dialog and MCP apply identical transactions, including preview, undo, rename, paste, append and native reopen. Only expressions, parameters and coordinate definitions are saved; values and samples are derived.
+
+The independent `plot` module uses interval enclosures and adaptive five-point probes. It never joins a detected/uncertain discontinuity or draws an invalid value as finite; it clips in mathematical coordinates before mapping to page primitives. A finite numerical enclosure is not a general mathematical proof of continuity, and uncertain regions are omitted with diagnostics. Tolerance is 0.22 canonical page units (with a base cell width target of 4 page units). Budgets: 16 KiB, 1024 nodes and nesting depth 64 per expression; 64 coordinate systems and 131072 expression nodes per drawing; 32768 samples and 1 million estimated AST operations per curve, 200000 samples and 4 million estimated AST operations per frame. Cache keys include expression semantics, scalar values, coordinate mapping and frame; warm builds reserve identical work limits for consistent results. Native source/object/JSON limits still apply independently.
+
+For enlarged region exports the output-to-canonical width ratio refines plot strokes, capped at 32× quality and the same bounded work; canonical label and axis placement is unchanged. The existing print view and local Qt zoom consume retained canonical vectors, not a live zoom-triggered resampler. Undefined visible plots, substantial omitted regions or exhausted budgets are explicit publication diagnostics; ordinary mathematical domain gaps are not failures. Use [the numerical example](../examples/functions.gtype) for four independent plotting windows.
+
 ## Core checks
 
 These commands require Rust and Git. They run separately from CTest.

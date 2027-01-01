@@ -10,6 +10,8 @@ pub(crate) const MAX_DECLARATIONS: usize = 2048;
 const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_REFERENCES: usize = 16_384;
 const MAX_LEGEND_ROWS: usize = 256;
+const MAX_COORDINATE_SYSTEMS: usize = 64;
+const MAX_NUMERIC_NODES: usize = 131_072;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Declaration {
@@ -22,6 +24,21 @@ pub struct Declaration {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     Point(f64, f64),
+    Scalar {
+        expression: crate::numeric::Expr,
+        inputs: Vec<String>,
+    },
+    Coordinates {
+        origin: String,
+        x_range: [f64; 2],
+        y_range: [f64; 2],
+        scale: [f64; 2],
+    },
+    Function {
+        expression: crate::numeric::Expr,
+        inputs: Vec<String>,
+        domain: [f64; 2],
+    },
     Segment([String; 2]),
     Axis {
         ends: [String; 2],
@@ -67,7 +84,10 @@ impl Kind {
         match self {
             Self::Point(..) => &[],
             Self::Axis { ends, .. } => ends,
-            Self::Legend { inputs, .. } => inputs,
+            Self::Legend { inputs, .. }
+            | Self::Scalar { inputs, .. }
+            | Self::Function { inputs, .. } => inputs,
+            Self::Coordinates { origin, .. } => std::slice::from_ref(origin),
             Self::Segment(p)
             | Self::Arrow(p)
             | Self::Midpoint(p)
@@ -123,6 +143,21 @@ impl Kind {
         );
         match (self, index) {
             (Self::Legend { .. }, 1..) => {} // Swatches reference appearance, not geometry.
+            (Self::Coordinates { .. }, _) => {
+                if !matches!(target, Self::Point(..)) {
+                    return Err(msg::not_free(name));
+                }
+            }
+            (Self::Function { .. }, 0) => {
+                if !matches!(target, Self::Coordinates { .. }) {
+                    return Err(msg::not_coordinate_system(name));
+                }
+            }
+            (Self::Scalar { .. }, _) | (Self::Function { .. }, 1..) => {
+                if !matches!(target, Self::Scalar { .. }) {
+                    return Err(msg::not_scalar(name));
+                }
+            }
             (Self::Measure(_), _) => {
                 if target.quantity().is_none() {
                     return Err(msg::not_measurable(name));
@@ -274,6 +309,125 @@ fn legend(source: &str, arguments: &mut Vec<Range<usize>>) -> Result<Kind, Strin
     Ok(Kind::Legend { inputs, rows })
 }
 
+/// Split only the new numeric declarations at outer-level commas. Expression
+/// parentheses are part of the operand, not the end of the declaration.
+fn numeric_arguments(source: &str, range: Range<usize>) -> Result<Vec<Range<usize>>, String> {
+    let mut parts = Vec::new();
+    let mut start = range.start;
+    let mut depth = 0usize;
+    let span = |a: usize, b: usize| {
+        let text = &source[a..b];
+        let left = b - text.trim_start().len();
+        left..left + text.trim().len()
+    };
+    for (at, ch) in source[range.clone()].char_indices() {
+        let at = range.start + at;
+        match ch {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            ',' | ')' if depth == 0 => {
+                parts.push(span(start, at));
+                if parts.len() > 7 {
+                    return Err(msg::numeric_arguments().into());
+                }
+                if ch == ')' {
+                    if !source[at + 1..range.end].trim().is_empty() {
+                        return Err(msg::trailing_text().into());
+                    }
+                    return Ok(parts);
+                }
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    Err(msg::missing(')'))
+}
+
+/// Store just the lexical reference token spans, not expressions or literals.
+/// This lets existing rename/copy/paste/import rewrite every actual symbol once
+/// without touching function names, constants, comments or the plot-local x.
+fn numeric_construction(
+    source: &str,
+    name: Range<usize>,
+    range: Range<usize>,
+    function: &str,
+) -> Result<(Kind, Vec<Range<usize>>), String> {
+    let parts = numeric_arguments(source, range)?;
+    let required = match function {
+        "scalar" => 1,
+        "coords" => 7,
+        "plot" => 4,
+        _ => unreachable!(),
+    };
+    if parts.len() != required || parts.iter().any(|p| p.is_empty()) {
+        return Err(msg::numeric_arguments().into());
+    }
+    let token = |i: usize| &source[parts[i].clone()];
+    let number = |i| token(i).parse::<f64>().ok().filter(|x| x.is_finite());
+    let range = |i| {
+        let r = [number(i)?, number(i + 1)?];
+        (r[0] < r[1] && (r[1] - r[0]).is_finite()).then_some(r)
+    };
+    if function == "coords" {
+        let origin = token(0);
+        identifier(origin)?;
+        let invalid = || msg::coordinate_system_range().to_owned();
+        let x_range = range(1).ok_or_else(invalid)?;
+        let y_range = range(3).ok_or_else(invalid)?;
+        let scale = [
+            number(5).ok_or_else(invalid)?,
+            number(6).ok_or_else(invalid)?,
+        ];
+        if crate::plot::CoordinateSystem::new((0., 0.), x_range, y_range, scale).is_none() {
+            return Err(invalid());
+        }
+        return Ok((
+            Kind::Coordinates {
+                origin: origin.into(),
+                x_range,
+                y_range,
+                scale,
+            },
+            vec![parts[0].clone()],
+        ));
+    }
+    let plot = function == "plot";
+    if !plot && matches!(&source[name], "x" | "pi" | "e") {
+        return Err(msg::reserved_scalar_name().into());
+    }
+    let expr_span = parts[usize::from(plot)].clone();
+    let expression = crate::numeric::Expr::parse(&source[expr_span.clone()])?;
+    let mut inputs = Vec::new();
+    let mut spans = Vec::new();
+    if plot {
+        identifier(token(0))?;
+        inputs.push(token(0).to_owned());
+        spans.push(parts[0].clone());
+    }
+    for (variable, span) in expression.variables() {
+        if variable == "x" {
+            if plot {
+                continue;
+            }
+            return Err(msg::local_plot_x().into());
+        }
+        identifier(variable)?;
+        inputs.push(variable.clone());
+        spans.push(expr_span.start + span.start..expr_span.start + span.end);
+    }
+    let kind = if plot {
+        Kind::Function {
+            expression,
+            inputs,
+            domain: range(2).ok_or_else(|| msg::plot_domain().to_owned())?,
+        }
+    } else {
+        Kind::Scalar { expression, inputs }
+    };
+    Ok((kind, spans))
+}
+
 fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, String> {
     let mut start = code.start;
     let mut take = |delimiter: char| {
@@ -288,6 +442,19 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
     let name = take('=')?;
     identifier(&source[name.clone()])?;
     let function = &source[take('(')?];
+    if matches!(function, "scalar" | "coords" | "plot") {
+        let (kind, arguments) =
+            numeric_construction(source, name.clone(), start..code.end, function)?;
+        return Ok(Line {
+            declaration: Declaration {
+                name: source[name.clone()].into(),
+                kind,
+                line: number,
+            },
+            name,
+            arguments,
+        });
+    }
     // Keep references first for renaming. A legend separates its captions below.
     let required = match function {
         "ticks" | "parallelmark" | "measure" => 1,
@@ -488,6 +655,8 @@ fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
     let mut names = HashMap::new();
     let mut offset = 0;
     let mut references = 0;
+    let mut coordinate_systems = 0;
+    let mut numeric_nodes = 0;
     for (index, raw) in source.split_inclusive('\n').enumerate() {
         let start = offset;
         offset += raw.len();
@@ -504,6 +673,27 @@ fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
         references += line.declaration.kind.references().len();
         if references > MAX_REFERENCES {
             return Err(msg::line(number, msg::reference_budget(MAX_REFERENCES)));
+        }
+        match &line.declaration.kind {
+            Kind::Coordinates { .. } => {
+                coordinate_systems += 1;
+                if coordinate_systems > MAX_COORDINATE_SYSTEMS {
+                    return Err(msg::line(
+                        number,
+                        msg::coordinate_system_budget(MAX_COORDINATE_SYSTEMS),
+                    ));
+                }
+            }
+            Kind::Scalar { expression, .. } | Kind::Function { expression, .. } => {
+                numeric_nodes += expression.node_count();
+                if numeric_nodes > MAX_NUMERIC_NODES {
+                    return Err(msg::line(
+                        number,
+                        msg::numeric_node_budget(MAX_NUMERIC_NODES),
+                    ));
+                }
+            }
+            _ => {}
         }
         let name = &source[line.name.clone()];
         if names.insert(name, lines.len()).is_some() {
@@ -619,7 +809,11 @@ pub fn remove_lines(source: &str, removed: &HashSet<usize>) -> String {
 
 pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {
     let (lines, _) = read(source)?;
-    let target = find(&lines, from)?.declaration.line;
+    let target_decl = &find(&lines, from)?.declaration;
+    let target = target_decl.line;
+    if matches!(target_decl.kind, Kind::Scalar { .. }) && matches!(to, "x" | "pi" | "e") {
+        return Err(msg::line(target, msg::reserved_scalar_name()));
+    }
     identifier(to).map_err(|message| msg::line(target, message))?;
     if from != to && lines.iter().any(|line| line.declaration.name == to) {
         return Err(msg::line(target, msg::duplicate_name(to)));

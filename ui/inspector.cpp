@@ -46,6 +46,8 @@ QString groupKind(const QString &kind) {
         return "labels";
     if (kind == "axis" || kind == "legend")
         return "charts";
+    if (kind == "scalar" || kind == "coords" || kind == "plot")
+        return "math";
     return "other";
 }
 
@@ -519,6 +521,29 @@ bool Inspector::selectedCanMeasure() const {
         row->appearance["quantity"].isString();
 }
 
+bool Inspector::selectedHasRenderable() const {
+    return std::ranges::any_of(selectedIds(), [this](qint64 id) {
+        return byId.value(id).kind != "scalar";
+    });
+}
+
+QStringList Inspector::pointNames() const {
+    QStringList names;
+    for (auto it = byId.cbegin(); it != byId.cend(); ++it)
+        if (it->isPoint())
+            names.append(nameOf(it.key()));
+    names.sort();
+    return names;
+}
+
+QMap<QString, QJsonObject> Inspector::coordinateSystems() const {
+    QMap<QString, QJsonObject> result;
+    for (auto it = byId.cbegin(); it != byId.cend(); ++it)
+        if (it->kind == "coords")
+            result.insert(nameOf(it.key()), it->numerical["coord"].toObject());
+    return result;
+}
+
 QString Inspector::nameOf(qint64 id) const {
     auto *item = byId.value(id).item;
     return item ? item->text(0) : QString();
@@ -849,6 +874,12 @@ void Inspector::updateScene(const QJsonObject &reply, bool newDocument) {
         if (row != byId.end())
             row->measure = it.value();
     }
+    const auto numerical = reply["numericUpdates"].toObject();
+    for (auto it = numerical.constBegin(); it != numerical.constEnd(); ++it) {
+        auto row = byId.find(it.key().toLongLong());
+        if (row != byId.end())
+            row->numerical = it.value().toObject();
+    }
     if (reply.contains("itemUpdates")) {
         const auto updates = reply["itemUpdates"].toObject();
         for (const auto value : updates) {
@@ -862,7 +893,7 @@ void Inspector::updateScene(const QJsonObject &reply, bool newDocument) {
     }
     if (!draft && reply.contains("textEdit"))
         source->setDeclarationLine(byId.value(selectedId()).line);
-    if ((!measurements.isEmpty() || !displays.isEmpty()) && selectedIds().size() == 1) {
+    if ((!measurements.isEmpty() || !displays.isEmpty() || !numerical.isEmpty()) && selectedIds().size() == 1) {
         if (auto row = byId.constFind(selectedId()); row != byId.cend())
             showMeasure(*row);
     }
@@ -901,7 +932,8 @@ QHash<QString, QString> Inspector::kindLabels() {
         {"foot", tr("Foot of perpendicular")}, {"parallel", tr("Parallel line")},
         {"perpendicular", tr("Perpendicular line")}, {"bisector", tr("Angle bisector")}, {"linebisector", tr("Line angle bisector")},
         {"tangent", tr("Tangent")}, {"angle", tr("Angle")}, {"rightangle", tr("Right angle")},
-        {"ticks", tr("Tick marks")}, {"parallelmark", tr("Parallel marks")}
+        {"ticks", tr("Tick marks")}, {"parallelmark", tr("Parallel marks")},
+        {"scalar", tr("Scalar")}, {"coords", tr("Coordinate system")}, {"plot", tr("Function plot")}
     };
 }
 
@@ -909,7 +941,7 @@ QHash<QString, QString> Inspector::groupTitles() {
     return {
         {"points", tr("Points")}, {"lines", tr("Lines and edges")}, {"circles", tr("Circles")},
         {"shapes", tr("Shapes")}, {"marks", tr("Marks")}, {"labels", tr("Labels")},
-        {"charts", tr("Charts")}, {"other", tr("Other")}
+        {"charts", tr("Charts")}, {"math", tr("Math objects")}, {"other", tr("Other")}
     };
 }
 
@@ -1019,7 +1051,8 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
             refs.append(reference);
             directDependents[reference].append(id);
         }
-        auto object = byId.insert(id, Object{item, kind, refs, row["measure"], row["display"].toString(), line, {}});
+        auto object = byId.insert(id, Object{item, kind, refs, row["measure"], row["display"].toString(), line, {},
+            QJsonObject{{"value", row["value"]}, {"coord", row["coord"]}, {"plot", row["plot"]}}});
         updateAppearance(*object, row);
         byLine.insert(line, id);
     }
@@ -1076,17 +1109,18 @@ void Inspector::showSelection() {
     const bool anyLocked = std::ranges::any_of(ids, [this](qint64 selected) {
         return byId.constFind(selected)->locked;
     });
+    const bool renderable = selectedHasRenderable();
     const auto current = row->color();
     const bool commonColor = std::ranges::all_of(ids, [this, current](qint64 selected) {
         return byId.constFind(selected)->color() == current;
     });
     for (auto *button : colors) {
         const auto color = button->property("shade").value<QColor>();
-        button->setEnabled(!anyLocked);
+        button->setEnabled(!anyLocked && renderable);
         button->setIcon(Icons::swatch(color, commonColor && color == current));
     }
-    custom->setEnabled(!anyLocked);
-    editStyleButton->setEnabled(!anyLocked);
+    custom->setEnabled(!anyLocked && renderable);
+    editStyleButton->setEnabled(!anyLocked && renderable);
     inputsLabel->setVisible(!multi && !row->inputs.isEmpty());
     const bool legend = !multi && row->kind == "legend";
     series->setVisible(legend);
@@ -1123,6 +1157,34 @@ void Inspector::showSelection() {
 }
 
 std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
+    auto number = [](const QJsonValue &value) { return QString::number(value.toDouble(), 'g', 9); };
+    auto pair = [&](const QJsonValue &value, const QString &pattern) {
+        const auto list = value.toArray();
+        return list.size() == 2 && list[0].isDouble() && list[1].isDouble()
+            ? pattern.arg(number(list[0]), number(list[1])) : tr("Undefined");
+    };
+    if (object.kind == "scalar") {
+        const auto value = object.numerical["value"];
+        return {tr("Value"), value.isDouble() ? number(value) : tr("Undefined")};
+    }
+    if (object.kind == "coords") {
+        const auto coord = object.numerical["coord"].toObject();
+        auto detail = tr("Origin: %1").arg(pair(coord["origin"], "(%1, %2)")) + "\n" +
+                      tr("x: %1, y: %2").arg(pair(coord["xRange"], "[%1, %2]"),
+                                             pair(coord["yRange"], "[%1, %2]")) + "\n" +
+                      tr("World units: %1").arg(pair(coord["scale"], "(%1, %2)"));
+        if (!coord["defined"].toBool(true))
+            detail += "\n" + tr("Undefined inputs");
+        return {tr("Coordinate bounds"), detail};
+    }
+    if (object.kind == "plot") {
+        const auto plot = object.numerical["plot"].toObject();
+        auto detail = pair(plot["domain"], "[%1, %2]");
+        if (!plot["defined"].toBool(true))
+            detail += "\n" + tr("Undefined inputs");
+        return {tr("Domain"), detail};
+    }
+
     if (object.kind == "measure") {
         const QHash<QString, QString> titles{
             {"length", tr("Length")}, {"radius", tr("Radius")}, {"angle", tr("Angle")},
@@ -1132,14 +1194,14 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
                 object.display.isEmpty() ? tr("Undefined") : object.display};
     }
     const auto value = object.measure;
-    auto number = [](QJsonValue v) { return QString::number(v.toDouble(), 'g', 6); };
+    auto measureNumber = [](QJsonValue v) { return QString::number(v.toDouble(), 'g', 6); };
     if (value.isArray()) {
         const auto point = value.toArray();
         return {object.isLabel() ? tr("Anchor position") : tr("Position"),
-                QString("(%1, %2)").arg(number(point.at(0)), number(point.at(1)))};
+                QString("(%1, %2)").arg(measureNumber(point.at(0)), measureNumber(point.at(1)))};
     }
     const auto &kind = object.kind;
-    const auto result = value.isDouble() ? number(value) : tr("Undefined");
+    const auto result = value.isDouble() ? measureNumber(value) : tr("Undefined");
     const bool angle = kind == "angle" || kind == "rightangle";
     if (angle || kind == "line" || kind == "parallel" || kind == "perpendicular"
               || kind == "bisector" || kind == "linebisector" || kind == "tangent")

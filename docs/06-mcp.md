@@ -86,6 +86,19 @@
 
 `publicationScale` 编辑的 `publication` 字段为对象（可选 `mmPerWorldUnit` 与 `modelUnit`）或 `null`。例如 `{"op":"publicationScale","publication":{"mmPerWorldUnit":12.7,"modelUnit":"cm"}}` 声明每世界单位对应 12.7 毫米；模型单位标签不改变坐标或测量数值。显式出版区域未覆盖实际宽度时采用文档比例尺。MCP 现有 `render.preview` 仍使用原始固定纸面预览。
 
+### 实数表达式与函数绘图
+
+`scene.apply` 的 `apply` / `append` 接收同一套新声明，例如：
+
+```text
+O=(0,0)
+cs=coords(O,-6,6,-4,4,1,1)
+a=scalar(2)
+f=plot(cs,a*sin(x),-6,6)
+```
+
+`scene.inspect` 的对象行包含标量 `value`（无定义为 null）、坐标系 `coord`（`originId`、`origin`、`xRange`、`yRange`、`scale`、`defined`）及函数图 `plot`（`coordinateId`、`domain`、`defined`）。`defined` 指计算的命名输入可用，不等价于函数在整个区间都有定义；采样结果和出版检查另行报告。数值或绘图警告在 `geometryDiagnostics` 中带稳定原因码、对象 ID 和行号，原本地化 `warnings` 仍存在。MCP 预览不改变已确认修订或保存内容，`render.preview` 仍只导出已确认图稿。
+
 ## 后续目标 · 模型和人编辑同一个对象
 
 用户希望模型一次画完整幅图，自己再精调线型与位置。Model Context Protocol（MCP）提供工具发现与调用方式，参见[工具规范](https://modelcontextprotocol.io/specification/latest/server/tools)。具体的对象操作、文档版本、预览与撤销由绘图产品定义。这里给出任务粒度，工具名称和传输方式以后再定。

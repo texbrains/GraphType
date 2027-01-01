@@ -375,7 +375,7 @@ QPointF Canvas::toWidget(QPointF px) const {
 
 bool Canvas::canLabel(qint64 id) const {
     return std::any_of(paintOrder.begin(), paintOrder.end(), [id](const Fragment *part) {
-        return part->id == id && part->layer == 3;
+        return part->id == id && part->layer == 3 && part->kind != "axis" && part->kind != "coords";
     });
 }
 

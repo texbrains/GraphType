@@ -160,7 +160,7 @@ private:
         }
         bool read(const QJsonObject &item);
         void drawStyled(QPainter &painter, const QRectF &clip) const;
-        bool draggable() const { return !locked && ((layer == 3 && kind != "axis") || point["free"].toBool()); }
+        bool draggable() const { return !locked && ((layer == 3 && kind != "axis" && kind != "coords") || point["free"].toBool()); }
         void paint(QPainter &painter, const QRectF &paper, const QRectF &clip, Highlight highlight, bool hovered);
     };
 

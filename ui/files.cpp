@@ -225,7 +225,7 @@ void Studio::closeEvent(QCloseEvent *event) {
 }
 
 void Studio::openExample(const QString &id) {
-    if (id == "feuerbach" || id == "complete_quadrilateral")
+    if (id == "feuerbach" || id == "complete_quadrilateral" || id == "functions")
         return openFile(":/examples/" + id + ".gtype");
     QFile file(":/examples/" + id + ".txt");
     if (!file.open(QIODevice::ReadOnly)) {

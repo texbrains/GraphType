@@ -1,6 +1,7 @@
 //! Retained page primitives shared by the desktop and SVG writer.
 mod chart;
 mod marks;
+mod plots;
 use crate::labels::{Content, Label};
 use crate::paint::Paint;
 use crate::placement::{
@@ -18,7 +19,7 @@ pub struct Picture {
     pub frame: Frame,
 }
 
-#[derive(Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Handle {
     pub name: String,
     pub free: bool,
@@ -45,7 +46,7 @@ impl Handle {
     }
 }
 
-#[derive(Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct HiddenPoint {
     pub id: u32,
     pub locked: bool,
@@ -275,6 +276,7 @@ impl Graphic {
     }
 }
 
+#[derive(Clone)]
 pub struct DisplayList {
     pub nodes: BTreeMap<u64, Graphic>,
     /// Only for manipulating inputs of a selected object. Never painted into the page.
@@ -282,6 +284,9 @@ pub struct DisplayList {
     pub frame: Frame,
     pub warnings: Vec<String>,
     pub publication_error: Option<String>,
+    pub plot_diagnostics: Vec<(u32, usize, &'static str)>,
+    plot_cache: BTreeMap<u32, plots::CachedPlot>,
+    quality: f64,
     unbounded: bool,
 }
 
@@ -386,6 +391,33 @@ fn label_angle(scene: &Scene, decl: &crate::Declaration, outward: &BTreeMap<&str
     }
 }
 
+// Only unresolved intervals with material projected width are publication
+// blockers. A subpixel gap at an isolated piecewise boundary remains a warning.
+fn plot_issue(
+    name: &str,
+    cache: &plots::CachedPlot,
+    visible: bool,
+) -> Option<(&'static str, String, bool)> {
+    let samples = &cache.samples;
+    if samples.exhausted {
+        Some(("plot_budget", msg::plot_budget(name), true))
+    } else if !cache.has_domain() {
+        Some(("plot_outside_domain", msg::plot_outside_domain(name), false))
+    } else if !samples.defined {
+        Some(("plot_undefined", msg::plot_undefined(name), true))
+    } else if samples.uncertain {
+        Some((
+            "plot_unresolved",
+            msg::plot_unresolved(name),
+            !visible || samples.uncertain_width > 1.,
+        ))
+    } else if !visible {
+        Some(("plot_empty", msg::plot_empty(name), false))
+    } else {
+        None
+    }
+}
+
 impl DisplayList {
     pub fn build(scene: &Scene, previous: Option<&Self>) -> Result<Self, String> {
         Self::build_mode(scene, previous, false)
@@ -400,7 +432,8 @@ impl DisplayList {
         let geometry = crate::profile::span("rust_geometry_ink");
         let frame = scene.frame();
         frame.validate()?;
-        let previous = previous.filter(|old| old.frame == frame && old.unbounded == unbounded);
+        let previous = previous
+            .filter(|old| old.frame == frame && old.unbounded == unbounded && old.quality == 1.);
         let prior = |key: &u64| previous.and_then(|list| list.nodes.get(key));
         let mut nodes = BTreeMap::new();
         let mut hidden_points = Vec::new();
@@ -409,6 +442,10 @@ impl DisplayList {
         let outward = outward_angles(scene);
         let mut labels = Vec::new();
         let mut charts = Vec::new();
+        let mut functions = Vec::new();
+        let mut plot_cache = BTreeMap::new();
+        let mut plot_diagnostics = Vec::new();
+        let mut plot_warnings = Vec::new();
         let mut undefined = Vec::new();
         let mut dirty = Vec::new();
         for (order, decl) in scene.decls.iter().enumerate() {
@@ -423,6 +460,21 @@ impl DisplayList {
                         ));
                     }
                 }
+                if !item.hidden {
+                    let failure = match decl.kind {
+                        Kind::Function { .. } => {
+                            Some(("plot_undefined", msg::plot_undefined(name)))
+                        }
+                        Kind::Coordinates { .. } => {
+                            Some(("coordinates_undefined", msg::coordinates_undefined(name)))
+                        }
+                        _ => None,
+                    };
+                    if let Some((code, warning)) = failure {
+                        plot_diagnostics.push((item.id, decl.line, code));
+                        undefined.push(msg::line(decl.line, warning));
+                    }
+                }
                 continue;
             };
             if item.hidden {
@@ -435,7 +487,17 @@ impl DisplayList {
                 }
                 continue;
             }
-            if matches!(decl.kind, Kind::Axis { .. } | Kind::Legend { .. }) {
+            if matches!(shape, Shape::Scalar(_)) {
+                continue; // Scalars remain editable in Source/Inspector but have no ink.
+            }
+            if matches!(shape, Shape::Function) {
+                functions.push(order);
+                continue;
+            }
+            if matches!(
+                decl.kind,
+                Kind::Axis { .. } | Kind::Legend { .. } | Kind::Coordinates { .. }
+            ) {
                 charts.push((order, shape));
                 continue;
             }
@@ -525,6 +587,44 @@ impl DisplayList {
                 nodes.insert(key, part);
             }
         }
+
+        let function_sampling = crate::profile::span("rust_function_sampling");
+        let mut budget = crate::plot::SampleBudget::new();
+        let mut obstacle_limit = 4096usize;
+        for order in functions {
+            let decl = &scene.decls[order];
+            let item = &scene.doc.objects[&decl.name];
+            let key = u64::from(item.id) * 2;
+            let (cache, mark) = plots::draw(
+                scene,
+                order,
+                (frame, 1.),
+                previous,
+                &mut budget,
+                &mut obstacles,
+                &mut obstacle_limit,
+            )?;
+            if let Some((code, warning, block)) = plot_issue(&decl.name, &cache, mark.is_some()) {
+                plot_diagnostics.push((item.id, decl.line, code));
+                let text = msg::line(decl.line, warning);
+                if block {
+                    undefined.push(text);
+                } else {
+                    plot_warnings.push(text);
+                }
+            }
+            if let Some(mark) = mark {
+                if prior(&key).is_none_or(|old| !mark.unchanged(old)) {
+                    dirty.push(mark.bounds);
+                    if let Some(old) = prior(&key) {
+                        dirty.push(old.bounds);
+                    }
+                }
+                nodes.insert(key, mark);
+            }
+            plot_cache.insert(item.id, cache);
+        }
+        drop(function_sampling);
 
         drop(chart_span);
         let labels_total = crate::profile::span("rust_labels_total");
@@ -642,14 +742,83 @@ impl DisplayList {
             (!undefined.is_empty()).then(|| msg::publication_error(undefined.join(" ")));
         let mut warnings = scene.geometry.warnings();
         warnings.extend(undefined);
+        warnings.extend(plot_warnings);
         Ok(Self {
             frame,
             nodes,
             hidden_points,
             warnings,
             publication_error,
+            plot_diagnostics,
+            plot_cache,
+            quality: 1.,
             unbounded,
         })
+    }
+
+    /// Refine plotted strokes for enlarged vector publication without
+    /// changing canonical placement, document geometry or the interactive view.
+    /// Finite positive quality is capped at 32; budgets still bound evaluation.
+    pub fn publication_quality(&self, scene: &Scene, quality: f64) -> Result<Self, String> {
+        if !quality.is_finite() || quality <= 0. {
+            return Err(msg::export_region().into());
+        }
+        let quality = quality.clamp(1., 32.);
+        if quality == self.quality || self.plot_cache.is_empty() || self.publication_error.is_some()
+        {
+            return Ok(self.clone());
+        }
+        if quality == 1. {
+            return Self::build_mode(scene, None, self.unbounded);
+        }
+        let mut output = self.clone();
+        output.quality = quality;
+        let mut budget = crate::plot::SampleBudget::new();
+        let mut obstacles = Obstacles::new();
+        let mut obstacle_limit = 0;
+        let mut blocked = Vec::new();
+        output.plot_cache.clear();
+        output
+            .plot_diagnostics
+            .retain(|(_, _, code)| !code.starts_with("plot_"));
+        for (order, decl) in scene.decls.iter().enumerate() {
+            if !matches!(scene.shape(&decl.name), Some(Shape::Function)) {
+                continue;
+            }
+            let item = &scene.doc.objects[&decl.name];
+            if item.hidden {
+                continue;
+            }
+            let key = u64::from(item.id) * 2;
+            let (cache, mark) = plots::draw(
+                scene,
+                order,
+                (self.frame, quality),
+                None,
+                &mut budget,
+                &mut obstacles,
+                &mut obstacle_limit,
+            )?;
+            if let Some((code, warning, block)) = plot_issue(&decl.name, &cache, mark.is_some()) {
+                output.plot_diagnostics.push((item.id, decl.line, code));
+                let text = msg::line(decl.line, warning);
+                if block {
+                    blocked.push(text.clone());
+                }
+                if !output.warnings.contains(&text) {
+                    output.warnings.push(text);
+                }
+            }
+            output.nodes.remove(&key);
+            if let Some(mark) = mark {
+                output.nodes.insert(key, mark);
+            }
+            output.plot_cache.insert(item.id, cache);
+        }
+        if !blocked.is_empty() {
+            output.publication_error = Some(msg::publication_error(blocked.join(" ")));
+        }
+        Ok(output)
     }
 
     /// Finite visible ink, including annotations, with a modest margin.

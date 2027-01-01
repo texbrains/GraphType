@@ -444,7 +444,7 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
         QSet<qint64> collected;
         for (const auto *node : paintOrder) {
             if (!selectionIds.contains(node->id)) continue;
-            if (node->layer != 3 || node->locked || node->kind == "axis") {
+            if (node->layer != 3 || node->locked || node->kind == "axis" || node->kind == "coords") {
                 pureLabels = false;
                 break;
             }

@@ -365,6 +365,22 @@
         <translation>平行标记</translation>
     </message>
     <message>
+        <source>Scalar</source>
+        <translation>标量</translation>
+    </message>
+    <message>
+        <source>Coordinate system</source>
+        <translation>坐标系</translation>
+    </message>
+    <message>
+        <source>Function plot</source>
+        <translation>函数图像</translation>
+    </message>
+    <message>
+        <source>Math objects</source>
+        <translation>数学对象</translation>
+    </message>
+    <message>
         <source>Anchor</source>
         <translation>锚点</translation>
     </message>
@@ -395,6 +411,34 @@
     <message>
         <source>Locate source  ·  Line %1</source>
         <translation>定位源码  ·  第 %1 行</translation>
+    </message>
+    <message>
+        <source>Value</source>
+        <translation>数值</translation>
+    </message>
+    <message>
+        <source>Origin: %1</source>
+        <translation>原点：%1</translation>
+    </message>
+    <message>
+        <source>x: %1, y: %2</source>
+        <translation>x：%1，y：%2</translation>
+    </message>
+    <message>
+        <source>World units: %1</source>
+        <translation>世界单位：%1</translation>
+    </message>
+    <message>
+        <source>Undefined inputs</source>
+        <translation>输入未定义</translation>
+    </message>
+    <message>
+        <source>Coordinate bounds</source>
+        <translation>坐标范围</translation>
+    </message>
+    <message>
+        <source>Domain</source>
+        <translation>定义域</translation>
     </message>
     <message>
         <source>Position</source>
@@ -1160,6 +1204,14 @@
         <translation>诊断包已保存，分享前请先检查。</translation>
     </message>
     <message>
+        <source>Math…</source>
+        <translation>数学…</translation>
+    </message>
+    <message>
+        <source>Create a scalar, coordinate system or function plot.</source>
+        <translation>创建标量、坐标系或函数图像。</translation>
+    </message>
+    <message>
         <source>Construct</source>
         <translation>构造</translation>
     </message>
@@ -1448,6 +1500,14 @@
     <message>
         <source>Complete quadrilateral</source>
         <translation>完全四边形圆系</translation>
+    </message>
+    <message>
+        <source>Functions and coordinate systems</source>
+        <translation>函数与坐标系</translation>
+    </message>
+    <message>
+        <source>Explore four function plots with independent coordinate systems.</source>
+        <translation>探索使用独立坐标系的四种函数图像。</translation>
     </message>
     <message>
         <source>Drag a line endpoint to explore the 24 diameter circles and eight eight-point circles.</source>
@@ -2032,6 +2092,170 @@
     <message>
         <source>Could not open the drawing in a new window.</source>
         <translation>无法在新窗口中打开图稿。</translation>
+    </message>
+    <message>
+        <source>Decimal or scientific notation, for example 1e-9.</source>
+        <translation>支持十进制或科学计数法，例如 1e-9。</translation>
+    </message>
+    <message>
+        <source>Use a name of 1–64 letters, digits or underscores, starting with a letter or underscore.</source>
+        <translation>名称须包含 1–64 个字母、数字或下划线，且以字母或下划线开头。</translation>
+    </message>
+    <message>
+        <source>The name %1 is already in use.</source>
+        <translation>名称 %1 已被使用。</translation>
+    </message>
+    <message>
+        <source>Enter an expression.</source>
+        <translation>请输入表达式。</translation>
+    </message>
+    <message>
+        <source>Enter the expression on one line.</source>
+        <translation>请在一行内输入表达式。</translation>
+    </message>
+    <message>
+        <source>Coordinate system name</source>
+        <translation>坐标系名称</translation>
+    </message>
+    <message>
+        <source>Create a new origin point</source>
+        <translation>创建新的原点</translation>
+    </message>
+    <message>
+        <source>Origin point</source>
+        <translation>原点</translation>
+    </message>
+    <message>
+        <source>Origin x</source>
+        <translation>原点 x</translation>
+    </message>
+    <message>
+        <source>Origin y</source>
+        <translation>原点 y</translation>
+    </message>
+    <message>
+        <source>New point name</source>
+        <translation>新点名称</translation>
+    </message>
+    <message>
+        <source>Origin (x, y)</source>
+        <translation>原点（x, y）</translation>
+    </message>
+    <message>
+        <source>Minimum x</source>
+        <translation>x 最小值</translation>
+    </message>
+    <message>
+        <source>Maximum x</source>
+        <translation>x 最大值</translation>
+    </message>
+    <message>
+        <source>Minimum y</source>
+        <translation>y 最小值</translation>
+    </message>
+    <message>
+        <source>Maximum y</source>
+        <translation>y 最大值</translation>
+    </message>
+    <message>
+        <source>x range (min, max)</source>
+        <translation>x 范围（最小值，最大值）</translation>
+    </message>
+    <message>
+        <source>y range (min, max)</source>
+        <translation>y 范围（最小值，最大值）</translation>
+    </message>
+    <message>
+        <source>World units per x unit</source>
+        <translation>每个 x 单位对应世界单位</translation>
+    </message>
+    <message>
+        <source>World units per y unit</source>
+        <translation>每个 y 单位对应世界单位</translation>
+    </message>
+    <message>
+        <source>World units per x, y</source>
+        <translation>x、y 每单位对应世界单位</translation>
+    </message>
+    <message>
+        <source>Enter finite numbers in decimal or scientific notation.</source>
+        <translation>请输入十进制或科学计数法的有限数值。</translation>
+    </message>
+    <message>
+        <source>Coordinate ranges must increase.</source>
+        <translation>坐标范围必须递增。</translation>
+    </message>
+    <message>
+        <source>Coordinate scales must be positive.</source>
+        <translation>坐标比例必须为正数。</translation>
+    </message>
+    <message>
+        <source>Origin coordinates must be between -10000 and 10000.</source>
+        <translation>原点坐标必须在 -10000 和 10000 之间。</translation>
+    </message>
+    <message>
+        <source>Math objects</source>
+        <translation>数学对象</translation>
+    </message>
+    <message>
+        <source>Create editable numerical objects. Expressions use the drawing source language.</source>
+        <translation>创建可编辑的数值对象。表达式使用图稿源码语言。</translation>
+    </message>
+    <message>
+        <source>Scalar name</source>
+        <translation>标量名称</translation>
+    </message>
+    <message>
+        <source>Expression</source>
+        <translation>表达式</translation>
+    </message>
+    <message>
+        <source>Scalar</source>
+        <translation>标量</translation>
+    </message>
+    <message>
+        <source>Coordinates</source>
+        <translation>坐标系</translation>
+    </message>
+    <message>
+        <source>Plot name</source>
+        <translation>函数图像名称</translation>
+    </message>
+    <message>
+        <source>Create a coordinate system</source>
+        <translation>创建坐标系</translation>
+    </message>
+    <message>
+        <source>Coordinate system</source>
+        <translation>坐标系</translation>
+    </message>
+    <message>
+        <source>New coordinate system</source>
+        <translation>新坐标系</translation>
+    </message>
+    <message>
+        <source>Function of x</source>
+        <translation>x 的函数</translation>
+    </message>
+    <message>
+        <source>Domain minimum</source>
+        <translation>定义域最小值</translation>
+    </message>
+    <message>
+        <source>Domain maximum</source>
+        <translation>定义域最大值</translation>
+    </message>
+    <message>
+        <source>Domain (min, max)</source>
+        <translation>定义域（最小值，最大值）</translation>
+    </message>
+    <message>
+        <source>Function plot</source>
+        <translation>函数图像</translation>
+    </message>
+    <message>
+        <source>The function domain must increase.</source>
+        <translation>函数定义域必须递增。</translation>
     </message>
 </context>
 <context>

@@ -29,10 +29,12 @@ impl Frame {
         let mut points = scene
             .decls
             .iter()
-            .filter_map(|d| match scene.shape(&d.name) {
-                Some(Shape::Point(p)) => Some(p),
-                _ => None,
-            });
+            .flat_map(|d| match scene.shape(&d.name) {
+                Some(Shape::Point(p)) => [Some(p), None],
+                Some(Shape::Coordinates(cs)) => cs.corners().map(Some),
+                _ => [None, None],
+            })
+            .flatten();
         let Some((x, y)) = points.next() else {
             return Self {
                 center: (0., 0.),
@@ -68,6 +70,9 @@ impl Frame {
                 top = top.max(y + r);
             }
         }
+        // Preserve the existing fit arithmetic and validation contract. In
+        // particular, a subnormal world extent requiring an infinite scale
+        // must fail validation, not be silently clamped to a different scale.
         let center = ((left + right) / 2., (bottom + top) / 2.);
         let scale = (756.0 / (right - left)).min(496.0 / (top - bottom));
         Self { center, scale }

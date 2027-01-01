@@ -98,6 +98,9 @@ pub(crate) fn check_color(color: &str) -> Result<(), String> {
 impl Kind {
     pub fn appearance(&self) -> (&'static str, &'static str) {
         match self {
+            Self::Scalar { .. } => ("scalar", "#59657d"),
+            Self::Coordinates { .. } => ("coords", "#59657d"),
+            Self::Function { .. } => ("plot", "#3565ed"),
             Self::Line(_) => ("line", "#59657d"),
             Self::Intersect(..) | Self::Common(_) => ("intersect", "#8756c5"),
             Self::Foot(_) => ("foot", "#8756c5"),

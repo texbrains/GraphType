@@ -163,8 +163,8 @@ message!(
 );
 message!(
     publication_error(details),
-    "{details} Fix the construction or hide the affected labels before exporting or printing.",
-    "{details}请修复构造或隐藏相关标注，再导出或打印。"
+    "{details} Fix the construction or hide the affected objects before exporting or printing.",
+    "{details}请修复构造或隐藏相关对象，再导出或打印。"
 );
 message!(
     invalid_anchor(name),
@@ -430,7 +430,7 @@ message!(
      Formulas take a point, segment or arrow and a JSON string of LaTeX. \
      For mixed text use title=text(A,\"Time $t$ / ms\\nSeries 1\",240,center,-90,24,1.2). Width (auto or numeric), alignment (left/center/right), clockwise degrees, size and line spacing are optional trailing arguments. \
      Use style with one or more properties, or resetstyle to restore defaults. Width and dash apply to strokes, fill to circles and triangles, arrow to arrows, fontSize to point names and annotations. Opacity ranges from 0 to 1. \
-     Use axis(A,B,0,10,\"Time $t$ / s\") for automatic ticks and legend(P,s,\"Sample\",f,\"Fit\") for named swatches at a point. \
+     Use axis(A,B,0,10,\"Time $t$ / s\") for automatic ticks and legend(P,s,\"Sample\",f,\"Fit\") for named swatches at a point. Use a=scalar(2), cs=coords(O,-6,6,-4,4,1,1), f=plot(cs,a*sin(x),-6,6) for real expressions, independent Cartesian coordinates and explicit function plots. Expressions use + - * / ^, pi/e, elementary functions and lazy if; x is local to each plot. Coordinate ranges and plot domains are finite increasing numeric literals; scale is positive world units per coordinate unit. Numerical values and samples are derived from source. \
      Use m=measure(s) for length (segment or arrow), radius (circle), angle (angle or rightangle), area (triangle) or coordinates (point). Set precision (0–9 decimal places) and unit in style. Angles convert between deg and rad. Other units label world values without conversion. Undefined visible measurements block export. \
      The label edit sets a point name, formula, text, measurement or legend offset to [dx,dy] in page units (right, down) or null for automatic placement. \
      Set visible with visibility for an object or pointlabel for a point name. Use lock with locked=true to prevent direct edits. \
@@ -446,7 +446,7 @@ message!(
      公式接受点、线段或箭头以及用 JSON 字符串书写的 LaTeX。\
      混排用 title=text(A,\"时间 $t$ / ms\\n系列 1\",240,center,-90,24,1.2)。宽度（auto 或数字）、对齐（left/center/right）、顺时针角度、字号和行距可从末尾开始省略。\
      用 style 调整一项或多项样式，用 resetstyle 恢复默认值。线条支持 width 和 dash，圆和三角形支持 fill，箭头支持 arrow，点名与标注支持 fontSize。opacity 取值 0 到 1。\
-     用 axis(A,B,0,10,\"时间 $t$ / s\") 自动排刻度，用 legend(P,s,\"实测\",f,\"拟合\") 在点旁排列图例。\
+     用 axis(A,B,0,10,\"时间 $t$ / s\") 自动排刻度，用 legend(P,s,\"实测\",f,\"拟合\") 在点旁排列图例。用 a=scalar(2)、cs=coords(O,-6,6,-4,4,1,1)、f=plot(cs,a*sin(x),-6,6) 声明实数表达式、独立直角坐标系与显函数图。支持 + - * / ^、pi/e、初等函数及惰性 if；x 为各函数图的局部变量。坐标范围及定义区间为有限递增数值字面量，正尺度为每个坐标单位对应的世界单位。数值与采样是源代码的派生结果。\
      用 m=measure(s) 标注线段或箭头的长度、圆的半径、角标记的角度、三角形的面积或点的坐标。用 style 设置小数位 precision（0 到 9）和单位 unit。角度在 deg 与 rad 间换算，其他单位只标明世界坐标的含义。未隐藏的测量标注失效时会阻止导出。\
      用 label 设置点名、公式、文本块、测量标注或图例的 offset 为纸面偏移 [dx,dy]（向右、向下），设为 null 恢复自动布局。\
      用 visibility 或 pointlabel 的 visible 控制对象或点名显隐，用 lock 的 locked 锁定或解锁对象。\
@@ -531,4 +531,156 @@ message!(
     source_character(code),
     "Raw source character {code} cannot be edited losslessly. Use LF or CRLF line endings and JSON escapes for special characters in quoted text.",
     "无法无损编辑源码中的原始字符 {code}。请使用 LF 或 CRLF 换行，在引号中的文字使用 JSON 转义表示特殊字符。"
+);
+
+message!(
+    not_coordinate_system(name),
+    "“{name}” is not a coordinate system. Choose a coords declaration.",
+    "“{name}”不是坐标系。请选择 coords 声明。"
+);
+message!(
+    not_scalar(name),
+    "“{name}” is not a scalar. Expressions can reference scalar declarations only.",
+    "“{name}”不是标量。表达式只能引用 scalar 声明。"
+);
+message!(
+    numeric_arguments,
+    "Use scalar(expression), coords(O,xmin,xmax,ymin,ymax,sx,sy), or plot(cs,expression,xmin,xmax).",
+    "请使用 scalar(表达式)、coords(O,xmin,xmax,ymin,ymax,sx,sy) 或 plot(cs,表达式,xmin,xmax)。"
+);
+message!(
+    coordinate_system_range,
+    "Coordinate systems require finite increasing ranges and positive scales with finite, distinct mapped bounds.",
+    "坐标系要求有限且递增的范围、正比例系数，以及有限且不重合的映射边界。"
+);
+message!(
+    plot_domain,
+    "A function domain requires two finite increasing bounds.",
+    "函数定义域要求两个有限且递增的端点。"
+);
+message!(
+    reserved_scalar_name,
+    "Scalar names x, pi and e are reserved for expressions.",
+    "标量名称 x、pi 和 e 为表达式保留。"
+);
+message!(
+    local_plot_x,
+    "The variable x is local to a plot expression and cannot be used in a scalar.",
+    "变量 x 仅在 plot 表达式中有效，不能用于标量。"
+);
+
+message!(
+    expr_at(position, reason),
+    "Expression at character {position}: {reason}",
+    "表达式第 {position} 个字符：{reason}"
+);
+message!(
+    expr_token(token),
+    "Unexpected token '{token}'.",
+    "意外的符号“{token}”。"
+);
+message!(expr_number, "Expected a finite number.", "需要有限数值。");
+message!(
+    expr_expected(token),
+    "Expected '{token}'.",
+    "需要“{token}”。"
+);
+message!(
+    expr_operand,
+    "Expected a number, variable, function or parenthesized expression.",
+    "需要数值、变量、函数或括号表达式。"
+);
+message!(
+    expr_function(name),
+    "Unknown function '{name}'.",
+    "未知函数“{name}”。"
+);
+message!(
+    expr_arity(name, count),
+    "Function '{name}' requires {count} arguments.",
+    "函数“{name}”需要 {count} 个参数。"
+);
+message!(
+    expr_comparison,
+    "Chained comparisons are not supported. Use separate comparisons in nested if expressions.",
+    "不支持链式比较，请在嵌套 if 表达式中分别比较。"
+);
+message!(
+    expr_budget,
+    "Expression exceeds the length, complexity or evaluation budget.",
+    "表达式超出长度、复杂度或求值预算。"
+);
+message!(
+    expr_undefined(name),
+    "Undefined variable '{name}'.",
+    "未定义变量“{name}”。"
+);
+message!(
+    expr_domain,
+    "Expression is outside its real domain.",
+    "表达式超出实数定义域。"
+);
+message!(expr_division_zero, "Division by zero.", "除数不能为零。");
+message!(
+    expr_nonfinite,
+    "Expression produced a non-finite result.",
+    "表达式产生了非有限结果。"
+);
+
+message!(
+    expr_undefined_generic,
+    "Expression has an undefined variable.",
+    "表达式中存在未定义变量。"
+);
+message!(
+    expr_evaluation_failed,
+    "Expression evaluation failed.",
+    "表达式求值失败。"
+);
+message!(
+    expr_trailing,
+    "Unexpected text after the expression.",
+    "表达式后存在多余内容。"
+);
+
+message!(
+    plot_undefined(name),
+    "Plot '{name}' has undefined inputs or no finite samples.",
+    "函数图像「{name}」的输入未定义或没有有限采样值。"
+);
+message!(
+    coordinates_undefined(name),
+    "Coordinate system '{name}' is undefined.",
+    "坐标系「{name}」未定义。"
+);
+message!(
+    plot_budget(name),
+    "Plot '{name}' exceeded the bounded sampling budget; its drawing is incomplete.",
+    "函数图像「{name}」超出采样预算，图像不完整。"
+);
+message!(
+    plot_unresolved(name),
+    "Plot '{name}' contains unresolved intervals; those intervals were omitted instead of joined.",
+    "函数图像「{name}」含无法可靠采样的区间，已省略而不强行连接。"
+);
+message!(
+    plot_outside_domain(name),
+    "Plot '{name}' has no domain inside the coordinate x range.",
+    "函数图像「{name}」的定义域与坐标横向范围不相交。"
+);
+message!(
+    plot_empty(name),
+    "Plot '{name}' has no visible samples inside the coordinate rectangle.",
+    "函数图像「{name}」在坐标矩形内没有可见采样。"
+);
+
+message!(
+    coordinate_system_budget(limit),
+    "A drawing supports at most {limit} coordinate systems.",
+    "每份图稿最多支持 {limit} 个坐标系。"
+);
+message!(
+    numeric_node_budget(limit),
+    "Total expression complexity exceeds the drawing budget of {limit} nodes.",
+    "表达式总复杂度超过图稿的 {limit} 个节点上限。"
 );

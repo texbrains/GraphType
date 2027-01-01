@@ -7,6 +7,9 @@ use std::sync::Arc;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Shape {
     Point(Point),
+    Scalar(f64),
+    Coordinates(crate::plot::CoordinateSystem),
+    Function,
     Segment([Point; 2]),
     Arrow([Point; 2]),
     Line([Point; 2]),
@@ -67,6 +70,9 @@ impl Shape {
         let valid = |(x, y): Point| x.is_finite() && y.is_finite();
         match self {
             Self::Point(p) | Self::Formula(p) => valid(p),
+            Self::Scalar(v) => v.is_finite(),
+            Self::Coordinates(c) => valid(c.origin) && c.corners().into_iter().all(valid),
+            Self::Function => true,
             Self::Circle(c) => valid(c.center) && c.radius.is_finite() && c.radius > 0.,
             Self::Line([p, q]) | Self::Segment([p, q]) | Self::Arrow([p, q]) => {
                 (q.0 - p.0).hypot(q.1 - p.1).is_finite() && p != q
@@ -90,6 +96,8 @@ enum Warning {
     NoTangent,
     Degenerate,
     NotRight,
+    CoordinateRange,
+    Numeric(&'static str),
 }
 
 impl Warning {
@@ -101,6 +109,8 @@ impl Warning {
             Self::NoTangent => "no_tangent",
             Self::Degenerate => "degenerate",
             Self::NotRight => "not_right",
+            Self::CoordinateRange => "coordinate_range",
+            Self::Numeric(code) => code,
         }
     }
 
@@ -112,6 +122,8 @@ impl Warning {
             Self::NoTangent => msg::no_tangent(),
             Self::Degenerate => msg::degenerate(),
             Self::NotRight => msg::not_right(),
+            Self::CoordinateRange => msg::coordinate_system_range(),
+            Self::Numeric(code) => crate::numeric::EvalError::generic_message(code),
         }
     }
 }
@@ -270,9 +282,50 @@ impl Construction {
         };
         let pair = |[a, b]: &[String; 2]| Some([point(a)?, point(b)?]);
         let triple = |[a, b, c]: &[String; 3]| Some([point(a)?, point(b)?, point(c)?]);
+        let scalar = |name: &str| match self.shape(name)? {
+            Shape::Scalar(v) => Some(v),
+            _ => None,
+        };
         let mut warning = None;
         let shape = match kind {
             Kind::Point(x, y) => Some(Shape::Point((*x, *y))),
+            Kind::Scalar { expression, inputs } => {
+                // Missing dependencies hide descendants without duplicate warnings.
+                if !inputs.iter().all(|name| scalar(name).is_some()) {
+                    return None;
+                }
+                match expression.eval(None, scalar) {
+                    Ok(value) => Some(Shape::Scalar(value)),
+                    Err(error) => {
+                        warning = Some(Warning::Numeric(error.code()));
+                        None
+                    }
+                }
+            }
+            Kind::Coordinates {
+                origin,
+                x_range,
+                y_range,
+                scale,
+            } => {
+                let coordinates =
+                    crate::plot::CoordinateSystem::new(point(origin)?, *x_range, *y_range, *scale);
+                if coordinates.is_none() {
+                    warning = Some(Warning::CoordinateRange);
+                }
+                coordinates.map(Shape::Coordinates)
+            }
+            Kind::Function { inputs, .. } => {
+                let Shape::Coordinates(_) = self.shape(&inputs[0])? else {
+                    return None;
+                };
+                if !inputs[1..].iter().all(|name| scalar(name).is_some()) {
+                    return None;
+                }
+                // The adaptive sampler evaluates the expression within the
+                // requested window; the scene holds only one named function.
+                Some(Shape::Function)
+            }
             Kind::Midpoint(names) => Some(Shape::Point(midpoint(pair(names)?))),
             Kind::Legend { inputs, .. } => Some(Shape::Formula(point(&inputs[0])?)),
             Kind::Formula { anchor, .. } | Kind::Text { anchor, .. } | Kind::Measure(anchor) => {

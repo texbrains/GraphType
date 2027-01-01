@@ -77,6 +77,8 @@ ctest --test-dir build -C Release --output-on-failure
 
 自由画布不受参考图纸边界限制。可搜索并折叠对象分组、折叠源码章节与属性，按 `F` 适配图形视图，或切换图纸预览。支持临时网格与几何吸附、智能辅助线、六种对齐和等中心／等边缘间隙分布。导出可选自动、当前视图、原始图纸或自定义范围，指定实际尺寸或固定文档比例尺，并在软件内一站式选择打印机、实时预览与打印。[工作区指南](../workspace.md)
 
+通过「数学…」面板或源码可创建标量表达式 `a=scalar(2)`、独立坐标系 `cs=coords(O,-6,6,-4,4,1,1)` 与显函数图 `f=plot(cs,a*sin(x),-6,6)`。自适应采样结合区间检查处理无定义区间与间断；原生图稿保留可编辑表达式而不是采样点。参见[函数示例](../../examples/functions.gtype)及[数值语言](../08-language.md#可执行的数值表达式与显函数)。
+
 Windows 下可在「文件 → 注册 .gtype 文件关联…」注册当前程序及其同款软件图标（也可运行 `GraphTypeStudio.exe --register-file-association`）。双击关联的图稿直接打开；如果已有默认应用，由系统「打开方式」选择。拖入 `.gtype` 文件可打开到空白画布，或选择新窗口、替换当前图稿、追加到当前图稿；文件菜单也提供「追加图稿…」。追加保留双方的可编辑构造与样式，自动重命名冲突对象，并支持一次撤销。
 
 从「文件 → 示例库」打开可编辑的图稿，按 `Ctrl+Shift+P` 搜索命令。在「文件 → 快捷键」中查看[常用键位](../assets/shortcuts-zh.png)。
@@ -92,6 +94,16 @@ Windows 下可在「文件 → 注册 .gtype 文件关联…」注册当前程�
 </p>
 
 [complete_quadrilateral.gtype](../../examples/complete_quadrilateral.gtype) · [几何构造与验收](../complete-quadrilateral.md) · [其他示例](../../examples)
+
+### 函数与独立坐标系
+
+四个坐标系分别绘制正弦、偏移极点的有理函数、正切与平方根。曲线由实数表达式生成，通过区间分析和自适应采样避免越过间断点连接。每个函数图只占用一个可编辑对象。
+
+<p align="center">
+<a href="../assets/functions.svg"><img src="../assets/functions.svg" width="760" alt="四个独立坐标系的函数图"></a>
+</p>
+
+[functions.gtype](../../examples/functions.gtype) · [数值语言](../08-language.md#可执行的数值表达式与显函数)
 
 <a id="mcp"></a>
 

@@ -83,6 +83,7 @@ private:
     QWidget *createTools();
     QWidget *createSnapControl();
     void addObject(const QString &prefix, const QString &expression);
+    void showMathDialog();
 
     void confirmClose(Step step, Completion done);
     void newDrawing(const QString &contents = {});
@@ -129,7 +130,7 @@ private:
     struct Commands {
         QAction *newFile, *open, *appendDrawing, *fileAssociation, *save, *saveAs, *exportDrawing, *print, *recover, *publicationScale;
         QAction *undo, *redo, *sidebar, *fit, *shortcuts, *restart, *openLogs, *exportLogs;
-        QAction *palette, *examples, *zoomIn, *zoomOut, *resetView, *resetLabel, *fitView, *paperPreview;
+        QAction *palette, *examples, *math, *zoomIn, *zoomOut, *resetView, *resetLabel, *fitView, *paperPreview;
         QAction *rename, *color, *style, *addMeasurement, *locate, *apply, *restore;
         QAction *visibility, *pointLabel, *lock, *dependents, *deleteObject;
         QAction *copy, *paste, *selectAll;

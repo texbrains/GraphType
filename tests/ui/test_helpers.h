@@ -102,6 +102,7 @@ void checkSourceFolding();
 void checkSourcePolicy();
 void checkDocumentTransactions();
 void checkDiagnosticBundle();
+void checkNumericalDialogs();
 void checkWindowPlacement();
 void checkPublicationRegion();
 void checkFreeCanvas();

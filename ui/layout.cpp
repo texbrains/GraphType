@@ -196,6 +196,7 @@ QWidget *Studio::createTools() {
             });
         }
     }
+    addTool(commands.math);
     tools->addStretch(0);
     return rail;
 }

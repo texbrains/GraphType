@@ -431,6 +431,7 @@ int main(int argc, char **argv) {
     checkSourcePolicy();
     checkDocumentTransactions();
     checkDiagnosticBundle();
+    checkNumericalDialogs();
     checkWindowPlacement();
     checkPublicationRegion();
     checkFreeCanvas();

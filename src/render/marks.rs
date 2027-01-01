@@ -159,6 +159,9 @@ pub(super) fn project_mark(
     };
     let (layer, bounds, body) = match shape {
         Shape::Formula(_) => unreachable!("a formula has only a label"),
+        Shape::Scalar(_) | Shape::Coordinates(_) | Shape::Function => {
+            unreachable!("handled by numerical display")
+        }
         Shape::Angle(..) | Shape::Ticks(..) => {
             let strokes = match shape {
                 Shape::Angle(abc, right) => vec![angle(abc.map(project), right)],

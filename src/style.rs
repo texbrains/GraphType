@@ -126,6 +126,8 @@ impl Kind {
             Self::Triangle(_) => 3.2,
             Self::Arrow(_) => 3.,
             Self::Segment(_) => 2.5,
+            Self::Coordinates { .. } => 1.2,
+            Self::Function { .. } => 2.2,
             _ => 2.,
         }
     }
@@ -134,6 +136,7 @@ impl Kind {
         match self {
             Self::Text { block, .. } => Some(block.size),
             Self::Axis { .. } | Self::Legend { .. } | Self::Measure(_) => Some(20.),
+            Self::Coordinates { .. } => Some(16.),
             Self::Formula { .. } => Some(32.),
             _ if self.is_point() => Some(32.),
             _ => None,
@@ -143,6 +146,9 @@ impl Kind {
 
 impl Style {
     pub(crate) fn validate(&self, kind: &Kind, measured: Option<Quantity>) -> Result<(), String> {
+        if matches!(kind, Kind::Scalar { .. }) && self != &Self::default() {
+            return Err(msg::unsupported_style(kind.appearance().0));
+        }
         let label = kind.default_font_size().is_some();
         let closed = matches!(
             kind,

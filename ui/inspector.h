@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QIcon>
 #include <QJsonObject>
+#include <QMap>
 #include <QPointer>
 #include <QSet>
 #include <QStringList>
@@ -38,6 +39,9 @@ public:
     void retranslate();
     bool selectedIsPoint() const;
     bool selectedCanMeasure() const;
+    bool selectedHasRenderable() const;
+    QStringList pointNames() const;
+    QMap<QString, QJsonObject> coordinateSystems() const;
     QString nameOf(qint64 id) const;
     QString objectTip(qint64 id) const;
     void locateSource();
@@ -80,6 +84,7 @@ private:
         QString display;
         int line;
         QJsonObject appearance;
+        QJsonObject numerical;
         bool hidden = false;
         bool labelHidden = false;
         bool locked = false;

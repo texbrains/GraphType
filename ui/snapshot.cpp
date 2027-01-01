@@ -100,7 +100,14 @@ bool Session::applyFrame(const QJsonObject &reply, bool preview, Change change) 
             static constexpr std::pair<const char *, const char *> known[] = {
                 {"unstable", "geometry.unstable"}, {"coincident", "geometry.coincident"},
                 {"no_intersection", "geometry.no_intersection"}, {"no_tangent", "geometry.no_tangent"},
-                {"degenerate", "geometry.degenerate"}, {"not_right", "geometry.not_right"}};
+                {"degenerate", "geometry.degenerate"}, {"not_right", "geometry.not_right"},
+                {"coordinate_range", "numeric.coordinate_range"},
+                {"undefined_variable", "numeric.undefined_variable"}, {"domain", "numeric.domain"},
+                {"division_by_zero", "numeric.division_by_zero"}, {"non_finite", "numeric.non_finite"},
+                {"budget", "numeric.budget"}, {"plot_budget", "numeric.plot_budget"},
+                {"plot_unresolved", "numeric.plot_unresolved"}, {"plot_undefined", "numeric.plot_undefined"},
+                {"plot_empty", "numeric.plot_empty"}, {"plot_outside_domain", "numeric.plot_outside_domain"},
+                {"coordinates_undefined", "numeric.coordinates_undefined"}};
             for (const auto &[name, event] : known)
                 if (reason == QLatin1StringView(name))
                     code = event;
