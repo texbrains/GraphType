@@ -10,17 +10,25 @@ public:
     explicit SourceEditor(QWidget *parent = nullptr);
     void setDeclarationLine(int line);
     void locateDeclaration(int line);
+    QString sourceText() const;
+    static QString editorText(QString text);
+    static bool losslessInput(QStringView text);
+    static QString unsafeInputMessage();
+    void syncFromEngine(const QString &text, bool reset);
     void foldAll();
     void unfoldAll();
 
 signals:
     void lineActivated(int line);
+    void unsafeInput();
 
 private:
     class Gutter;
     void mouseReleaseEvent(QMouseEvent *event) override;
     void keyPressEvent(QKeyEvent *event) override;
+    void inputMethodEvent(QInputMethodEvent *event) override;
     void insertFromMimeData(const QMimeData *mime) override;
+    QMimeData *createMimeDataFromSelection() const override;
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
     void layoutGutter();

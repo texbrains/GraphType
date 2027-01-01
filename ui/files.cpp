@@ -1,8 +1,11 @@
 #include "studio.h"
+#include "diagnostics.h"
 #include "canvas/canvas.h"
 #include "print_preview.h"
+#include "publication_destination.h"
 #include "file_association.h"
 #include "inspector.h"
+#include "editor/source_editor.h"
 
 #include <QCheckBox>
 #include <QCloseEvent>
@@ -34,7 +37,6 @@
 
 namespace {
 const QString drawingFilter = QStringLiteral("GraphType (*.gtype)");
-constexpr qint64 maxDrawingBytes = 32 * 1024 * 1024;
 
 bool nativeFile(const QString &filename) {
     return filename.endsWith(".gtype", Qt::CaseInsensitive);
@@ -187,7 +189,7 @@ void Studio::confirmClose(Step step, Completion done) {
     if (!step.current())
         return;
     if (dialog.clickedButton() == store)
-        storeDrawing(savePath(false), step, std::move(done));
+        storeDrawing(savePath(false), step, std::move(done), true);
     else
         done(dialog.clickedButton() == discard);
 }
@@ -460,17 +462,12 @@ void Studio::dropFiles(const QStringList &filenames) {
     });
 }
 
-QString Studio::readObject(const QString &filename, QJsonObject &result) {
-    QFile file(filename);
-    if (!file.open(QIODevice::ReadOnly))
-        return file.errorString();
-    if (file.size() > maxDrawingBytes)
-        return tr("The drawing exceeds the 32 MiB file size limit.");
-    const QByteArray bytes = file.read(maxDrawingBytes + 1);
-    if (file.error() != QFileDevice::NoError)
-        return file.errorString();
-    if (bytes.size() > maxDrawingBytes)
-        return tr("The drawing exceeds the 32 MiB file size limit.");
+QString Studio::readObject(const QString &filename, QJsonObject &result,
+                           qint64 limit, DocumentIo::Stamp *stamp) {
+    QByteArray bytes;
+    const auto read = DocumentIo::readBytes(filename, limit, bytes, stamp);
+    if (!read)
+        return read.error;
     if (!bytes.isValidUtf8() || bytes.startsWith("\xef\xbb\xbf"))
         return tr("The drawing must use UTF-8 without a byte order mark.");
     QJsonParseError error;
@@ -485,29 +482,25 @@ QString Studio::readObject(const QString &filename, QJsonObject &result) {
 
 void Studio::loadDrawing(const QString &filename, Step step) {
     QJsonObject inputs;
-    const auto error = readObject(filename, inputs);
+    DocumentIo::Stamp stamp;
+    const auto error = readObject(filename, inputs, DocumentIo::maxNativeBytes, &stamp);
     if (!error.isEmpty()) {
+        Diagnostics::event("native.open_failed", "warning");
         showNotice(error, true);
         step.finish(false);
         return;
     }
-    step.request({{"op", "open"}, {"document", inputs}}, [this, filename, step](const QJsonObject &reply) {
+    step.request({{"op", "open"}, {"document", inputs}}, [this, filename, stamp, step](const QJsonObject &reply) {
         const bool opened = reply["ok"].toBool();
+        Diagnostics::event(opened ? "native.open_succeeded" : "native.open_failed",
+                           opened ? "info" : "warning");
         if (opened && !filename.startsWith(":/")) {
             path = QFileInfo(filename).absoluteFilePath();
+            diskStamp = stamp;
             updateControls();
         }
         step.finish(opened);
     });
-}
-
-bool Studio::write(const QString &filename, const QByteArray &bytes) {
-    QSaveFile file(filename);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-        showNotice(tr("Could not save the file. %1").arg(file.errorString()), true);
-        return false;
-    }
-    return true;
 }
 
 QString Studio::savePath(bool copy) {
@@ -517,6 +510,7 @@ QString Studio::savePath(bool copy) {
                                     : tr("Untitled") + QStringLiteral(".gtype");
     QFileDialog dialog(this, tr("Save drawing"), {}, drawingFilter);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setOption(QFileDialog::DontConfirmOverwrite);
     dialog.setDefaultSuffix("gtype");
     dialog.selectFile(name);
     connect(&session, &Session::interrupted, &dialog, &QDialog::reject);
@@ -530,7 +524,7 @@ bool Studio::validDestination(const QString &filename) {
         showNotice(tr("Choose a file name ending in .gtype."), true);
         return false;
     }
-    if (recoveredFrom && !recoveredFrom->isEmpty() && QFileInfo(filename) == QFileInfo(*recoveredFrom)) {
+    if (recoveredFrom && !recoveredFrom->isEmpty() && DocumentIo::sameTarget(filename, *recoveredFrom)) {
         showNotice(tr("Choose a different file to keep the original drawing intact."), true);
         return false;
     }
@@ -539,7 +533,7 @@ bool Studio::validDestination(const QString &filename) {
 
 void Studio::save(bool copy) {
     session.enqueue([this, copy](Step step) {
-        storeDrawing(savePath(copy), step, [step](bool ok) { step.finish(ok); });
+        storeDrawing(savePath(copy), step, [step](bool ok) { step.finish(ok); }, true);
     });
 }
 
@@ -549,9 +543,60 @@ void Studio::saveFile(const QString &filename, Completion done) {
     }, std::move(done));
 }
 
+std::shared_ptr<DocumentIo::NativeWrite> Studio::prepareNativeWrite(const QString &filename, bool interactive) {
+    if (!validDestination(filename))
+        return {};
+    auto transaction = std::make_shared<DocumentIo::NativeWrite>(filename);
+    if (const auto result = transaction->prepare(); !result) {
+        Diagnostics::event(result.failure == DocumentIo::Failure::Locked ? "native.save_locked"
+                                                                         : "native.save_failed", "warning");
+        showNotice(result.error, true);
+        return {};
+    }
+    if (!path.isEmpty() && DocumentIo::sameTarget(filename, path)) {
+        if (!diskStamp || !DocumentIo::sameStamp(transaction->before(), *diskStamp)) {
+            Diagnostics::event("native.save_conflict", "warning");
+            showNotice(tr("The drawing file changed on disk. Save as a different file or reopen the latest drawing."), true);
+            return {};
+        }
+    } else if (transaction->before().exists) {
+        if (!interactive) {
+            Diagnostics::event("native.save_conflict", "warning");
+            showNotice(tr("A file already exists at this destination. Choose a different file."), true);
+            return {};
+        }
+        QMessageBox confirm(QMessageBox::Warning, "GraphType",
+                            tr("A file already exists at this destination. Replace it?"),
+                            QMessageBox::NoButton, this);
+        confirm.setOption(QMessageBox::Option::DontUseNativeDialog);
+        auto *replace = confirm.addButton(tr("Replace"), QMessageBox::DestructiveRole);
+        confirm.setDefaultButton(confirm.addButton(tr("Cancel"), QMessageBox::RejectRole));
+        connect(&session, &Session::interrupted, &confirm, &QDialog::reject);
+        confirm.exec();
+        if (confirm.clickedButton() != replace)
+            return {};
+    }
+    return transaction;
+}
+
+bool Studio::commitNativeWrite(DocumentIo::NativeWrite &transaction, const QByteArray &bytes,
+                               DocumentIo::Stamp *written) {
+    const auto result = transaction.commit(bytes, written);
+    if (!result) {
+        Diagnostics::event(result.failure == DocumentIo::Failure::Changed ? "native.save_conflict"
+                                                                          : "native.save_failed", "warning");
+        showNotice(result.failure == DocumentIo::Failure::Write
+            ? tr("Could not save the file. %1").arg(result.error) : result.error, true);
+        return false;
+    }
+    Diagnostics::event("native.save_succeeded");
+    return true;
+}
+
 void Studio::saveSnapshot() {
     QFileDialog dialog(this, tr("Save confirmed copy…"));
     dialog.setOption(QFileDialog::DontUseNativeDialog);
+    dialog.setOption(QFileDialog::DontConfirmOverwrite);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setNameFilter(drawingFilter);
     dialog.setDefaultSuffix("gtype");
@@ -561,34 +606,41 @@ void Studio::saveSnapshot() {
     const auto filename = dialog.selectedFiles().first();
     if (!validDestination(filename))
         return;
-    if (!path.isEmpty() && QFileInfo(filename) == QFileInfo(path)) {
+    if (!path.isEmpty() && DocumentIo::sameTarget(filename, path)) {
         showNotice(tr("Choose a different file to avoid overwriting the drawing."), true);
         return;
     }
-    if (write(filename, QJsonDocument(document).toJson()))
+    const auto transaction = prepareNativeWrite(filename, true);
+    if (transaction && commitNativeWrite(*transaction, QJsonDocument(document).toJson(QJsonDocument::Compact)))
         showNotice(tr("Saved the last confirmed drawing. Unapplied source changes are not included."));
 }
 
-void Studio::storeDrawing(const QString &filename, Step step, Completion done) {
+void Studio::storeDrawing(const QString &filename, Step step, Completion done, bool interactive) {
     if (!step.current())
         return;
-    if (!validDestination(filename)) {
+    const auto transaction = prepareNativeWrite(filename, interactive);
+    if (!transaction || !step.current()) {
         done(false);
         return;
     }
-    auto store = [this, filename, done](bool ok) {
-        if (!ok || !write(filename, QJsonDocument(document).toJson())) {
+    auto store = [this, filename, transaction, step, done](bool ok) {
+        DocumentIo::Stamp written;
+        if (!ok || !step.current() || !commitNativeWrite(*transaction,
+                QJsonDocument(document).toJson(QJsonDocument::Compact), &written)) {
+            transaction->release();
             done(false);
             return;
         }
         path = QFileInfo(filename).absoluteFilePath();
+        diskStamp = written;
         recoveredFrom.reset();
         saved = document;
+        transaction->release();
         updateControls();
         done(true);
     };
     if (pending())
-        step.request({{"op", "apply"}, {"source", source->toPlainText()}}, [store](const QJsonObject &reply) {
+        step.request({{"op", "apply"}, {"source", source->sourceText()}}, [store](const QJsonObject &reply) {
             store(reply["ok"].toBool());
         });
     else
@@ -616,7 +668,8 @@ void Studio::printDrawing() {
         printer.setDocName(path.isEmpty() ? "GraphType" : QFileInfo(path).completeBaseName());
         const auto publication = session.document()["publication"].toObject();
         PrintPreview preview(this, *canvas, printer, region, 0.,
-                             publication["mmPerWorldUnit"].toDouble());
+                             publication["mmPerWorldUnit"].toDouble(),
+                             {path, recoveredFrom.value_or(QString())});
         connect(&session, &Session::interrupted, &preview, &QDialog::reject);
         const bool printed = preview.exec() == QDialog::Accepted && step.current();
         step.finish(printed);
@@ -720,14 +773,19 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
             step.finish(false);
             return;
         }
-        if (!path.isEmpty() && QFileInfo(filename) == QFileInfo(path)) {
-            showNotice(tr("Choose a different file to avoid overwriting the drawing."), true);
-            step.finish(false);
-            return;
-        }
         const QString suffix = "." + extension(format);
-        if (!filename.endsWith(suffix, Qt::CaseInsensitive)) {
-            showNotice(tr("Choose a file name ending in %1.").arg(suffix), true);
+        const QStringList protectedPaths{path, recoveredFrom.value_or(QString())};
+        auto validate = [this, filename, suffix, protectedPaths](const std::optional<QString> &target = {}) {
+            const auto result = target
+                ? PublicationDestination::checkTarget(filename, suffix, protectedPaths, *target)
+                : PublicationDestination::check(filename, suffix, protectedPaths);
+            if (result == PublicationDestination::Result::Allowed)
+                return true;
+            Diagnostics::event("export.path_rejected", "warning");
+            showNotice(PublicationDestination::message(result, suffix), true);
+            return false;
+        };
+        if (!validate()) {
             step.finish(false);
             return;
         }
@@ -749,8 +807,9 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
         QJsonObject command = options;
         command.insert("op", "export");
         command.insert("format", format);
-        step.request(command, [this, filename, format, step](const QJsonObject &output) {
+        step.request(command, [this, filename, format, validate, step](const QJsonObject &output) {
             if (!output["ok"].toBool()) {
+                Diagnostics::event("export.failed", "error");
                 step.finish(false);
                 return;
             }
@@ -759,13 +818,37 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
                 ? QByteArray::fromBase64(output["base64"].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors)
                 : output[format == "tikz" ? "tikz" : "svg"].toString().toUtf8();
             if (bytes.isEmpty()) {
+                Diagnostics::event("export.failed", "error");
                 showNotice(tr("The drawing engine returned an empty file."), true);
                 step.finish(false);
                 return;
             }
-            const bool ok = write(filename, bytes);
+            // Revalidate after the asynchronous engine reply, and again just
+            // before the atomic replacement. Never enable direct-write fallback.
+            const auto target = DocumentIo::canonicalTarget(filename);
+            if (!validate(target)) {
+                step.finish(false);
+                return;
+            }
+            QSaveFile file(target);
+            file.setDirectWriteFallback(false);
+            if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+                Diagnostics::event("export.failed", "error");
+                showNotice(tr("Could not save the file. %1").arg(file.errorString()), true);
+                step.finish(false);
+                return;
+            }
+            if (!validate(target)) {
+                file.cancelWriting();
+                step.finish(false);
+                return;
+            }
+            const bool ok = file.commit();
+            Diagnostics::event(ok ? "export.succeeded" : "export.failed", ok ? "info" : "error");
             if (ok)
                 showNotice(tr("Exported %1").arg(filename));
+            else
+                showNotice(tr("Could not save the file. %1").arg(file.errorString()), true);
             step.finish(ok);
         });
     }, std::move(done));

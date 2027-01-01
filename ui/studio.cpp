@@ -12,7 +12,7 @@
 #include <QSignalBlocker>
 
 bool Studio::pending() const {
-    return source->toPlainText() != document["source"].toString();
+    return source->sourceText() != SourceEditor::editorText(document["source"].toString());
 }
 
 void Studio::updateSchedule() {
@@ -34,7 +34,7 @@ void Studio::updateSchedule() {
 
 void Studio::apply() {
     if (pending())
-        session.submit({{"op", "apply"}, {"source", source->toPlainText()}});
+        session.submit({{"op", "apply"}, {"source", source->sourceText()}});
 }
 
 void Studio::updateDocument(const QJsonObject &reply, Session::Change change) {
@@ -47,23 +47,16 @@ void Studio::updateDocument(const QJsonObject &reply, Session::Change change) {
     publicationError = reply["publicationError"].toString();
     const bool reset = reply["reset"].toBool();
     const bool updateText = !restored && (reply.contains("textEdit") || (reset && (newDocument || pending())));
-    if (updateText && pending()) {
+    if (updateText) {
         const QSignalBlocker block(source);
-        if (reset) {
-            source->setPlainText(document["source"].toString());
-        } else {
-            auto cursor = source->textCursor();
-            const auto patch = reply["textEdit"].toArray();
-            cursor.setPosition(patch[0].toInt());
-            cursor.setPosition(patch[0].toInt() + patch[1].toInt(), QTextCursor::KeepAnchor);
-            cursor.insertText(patch[2].toString());
-        }
+        source->syncFromEngine(document["source"].toString(), reset);
     }
     if (updateText)
         source->document()->clearUndoRedoStacks();
     panel->updateScene(reply, newDocument);
     if (starting || newDocument) {
         path.clear();
+        diskStamp.reset();
         recoveredFrom.reset();
         saved = document;
         canvas->setFocus();
@@ -97,7 +90,8 @@ void Studio::updateControls() {
     setWindowModified(recoveredFrom.has_value() || draft || document != saved);
     if (autosave && !document.isEmpty()) {
         if (isWindowModified())
-            autosave->update(document, source->toPlainText(), recoveredFrom.value_or(path));
+            autosave->update(document, draft ? source->sourceText() : document["source"].toString(),
+                             recoveredFrom.value_or(path));
         else {
             recoveryStatus->hide();
             autosave->clear();

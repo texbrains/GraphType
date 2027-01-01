@@ -2,6 +2,7 @@
 
 #include "session.h"
 #include "recovery.h"
+#include "document_io.h"
 #include <QAction>
 #include <QJsonArray>
 #include <QRectF>
@@ -13,7 +14,7 @@ class Inspector;
 class QLabel;
 class QMenu;
 class QPushButton;
-class QPlainTextEdit;
+class SourceEditor;
 class QAbstractButton;
 class QDragEnterEvent;
 class QDragMoveEvent;
@@ -52,7 +53,8 @@ private:
     void saveSnapshot();
     void showRecovery(bool startup);
     void recover(RecoveryCopy copy, const QJsonObject &contents);
-    static QString readObject(const QString &filename, QJsonObject &result);
+    static QString readObject(const QString &filename, QJsonObject &result,
+                              qint64 limit = DocumentIo::maxNativeBytes, DocumentIo::Stamp *stamp = nullptr);
     bool validDestination(const QString &filename);
     bool pending() const;
     void apply();
@@ -85,14 +87,16 @@ private:
     void confirmClose(Step step, Completion done);
     void newDrawing(const QString &contents = {});
     void loadDrawing(const QString &filename, Step step);
-    bool write(const QString &path, const QByteArray &bytes);
     void open();
     void appendDrawing(const QString &filename, Step step);
     void chooseAppendDrawing();
     void registerFileAssociation();
     void save(bool copy);
     QString savePath(bool copy);
-    void storeDrawing(const QString &filename, Step step, Completion done);
+    void storeDrawing(const QString &filename, Step step, Completion done, bool interactive = false);
+    std::shared_ptr<DocumentIo::NativeWrite> prepareNativeWrite(const QString &filename, bool interactive);
+    bool commitNativeWrite(DocumentIo::NativeWrite &transaction, const QByteArray &bytes,
+                           DocumentIo::Stamp *written = nullptr);
     void exportDrawing();
     void editPublicationScale();
     void storeExportFile(const QString &filename, const QString &format,
@@ -115,15 +119,16 @@ private:
     bool canRedo = false;
     QJsonObject saved;
     QString path;
+    std::optional<DocumentIo::Stamp> diskStamp;
     Canvas *canvas;
     Inspector *panel;
-    QPlainTextEdit *source;
+    SourceEditor *source;
     QLabel *title;
     QLabel *notice;
     QLabel *summary;
     struct Commands {
         QAction *newFile, *open, *appendDrawing, *fileAssociation, *save, *saveAs, *exportDrawing, *print, *recover, *publicationScale;
-        QAction *undo, *redo, *sidebar, *fit, *shortcuts, *restart;
+        QAction *undo, *redo, *sidebar, *fit, *shortcuts, *restart, *openLogs, *exportLogs;
         QAction *palette, *examples, *zoomIn, *zoomOut, *resetView, *resetLabel, *fitView, *paperPreview;
         QAction *rename, *color, *style, *addMeasurement, *locate, *apply, *restore;
         QAction *visibility, *pointLabel, *lock, *dependents, *deleteObject;

@@ -786,6 +786,7 @@ impl Editor {
         let mut last_id = self.last_id;
         for edit in edits {
             draft.update(edit, &mut last_id)?;
+            syntax::check_source_budget(draft.doc.source.len())?;
         }
         drop(edit_span);
         let result = inspect(&draft, &self.current)?;

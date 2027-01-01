@@ -99,6 +99,9 @@ inline void mouse(QWidget *target, QEvent::Type type, QPointF position) {
 void checkInteractions(Studio &studio, const QJsonObject &scene);
 void checkWorkspace(Studio &studio);
 void checkSourceFolding();
+void checkSourcePolicy();
+void checkDocumentTransactions();
+void checkDiagnosticBundle();
 void checkWindowPlacement();
 void checkPublicationRegion();
 void checkFreeCanvas();

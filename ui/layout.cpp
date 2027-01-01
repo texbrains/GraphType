@@ -75,6 +75,8 @@ QWidget *Studio::createHeader() {
     menu->addActions({commands.save, commands.saveAs, commands.publicationScale, commands.exportDrawing, commands.print});
     menu->addSeparator();
     menu->addActions({commands.palette, commands.shortcuts, commands.restart});
+    menu->addSeparator();
+    menu->addActions({commands.openLogs, commands.exportLogs});
     file->setMenu(menu);
     left->addWidget(file);
     for (auto *command : {commands.undo, commands.redo})
@@ -311,6 +313,9 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     connect(panel, &Inspector::contextRequested, this, &Studio::showContextMenu);
     connect(panel, &Inspector::selectionSetChanged, this, &Studio::updateCommands);
     connect(source, &QPlainTextEdit::textChanged, this, &Studio::updateControls);
+    connect(source, &SourceEditor::unsafeInput, this, [this] {
+        showNotice(SourceEditor::unsafeInputMessage(), true);
+    });
 
     session.setPresenter([this](const QJsonObject &frame) { return canvas->display(frame); });
     connect(&session, &Session::scheduleChanged, this, &Studio::updateSchedule);

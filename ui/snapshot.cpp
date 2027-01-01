@@ -82,6 +82,9 @@ bool Session::applyFrame(const QJsonObject &reply, bool preview, Change change) 
     serial = nextSerial;
     if (!preview) {
         confirmed = std::move(next);
+        logRevision = reply["revision"].toInteger(logRevision);
+        if (!reply["warnings"].toArray().isEmpty())
+            Diagnostics::event("geometry.warning", "warning", logSession, generation, ticket, logRevision);
         emit committed(reply, change);
     }
     return true;

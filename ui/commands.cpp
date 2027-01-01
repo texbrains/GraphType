@@ -3,6 +3,13 @@
 #include "icons/icons.h"
 #include "inspector.h"
 #include "file_association.h"
+#include "diagnostics.h"
+#include "publication_destination.h"
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileDialog>
+#include <QSaveFile>
+#include <QUrl>
 
 #include <QActionGroup>
 #include <QApplication>
@@ -97,6 +104,48 @@ void Studio::createCommands() {
                 return;
         }
         session.restart();
+    });
+    c.openLogs = add("openLogs", QT_TR_NOOP("Open diagnostic logs"), {}, [this] {
+        const auto root = Diagnostics::directory();
+        if (root.isEmpty() || !QDir().mkpath(root) || !QDesktopServices::openUrl(QUrl::fromLocalFile(root)))
+            showNotice(tr("Could not open the diagnostic log directory."), true);
+    });
+    c.exportLogs = add("exportLogs", QT_TR_NOOP("Export diagnostic bundle"), {}, [this] {
+        QFileDialog dialog(this, tr("Export diagnostic bundle"), "GraphType-diagnostics.jsonl",
+                           tr("Diagnostic logs (*.jsonl)"));
+        dialog.setOption(QFileDialog::DontUseNativeDialog);
+        dialog.setAcceptMode(QFileDialog::AcceptSave);
+        dialog.setDefaultSuffix("jsonl");
+        if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+            return;
+        const auto filename = dialog.selectedFiles().first();
+        QStringList protectedPaths{path, recoveredFrom.value_or(QString())};
+        // Never replace a live or rotated operational log with a support bundle.
+        const QDir logs(Diagnostics::directory());
+        for (int i = 0; i < 5; ++i)
+            protectedPaths.append(logs.filePath(QString("events-%1.jsonl").arg(i)));
+        const auto target = DocumentIo::canonicalTarget(filename);
+        auto allowed = [&] {
+            return PublicationDestination::checkTarget(filename, ".jsonl", protectedPaths, target) ==
+                   PublicationDestination::Result::Allowed;
+        };
+        if (!allowed()) {
+            showNotice(tr("Choose a safe .jsonl destination for the diagnostic bundle."), true);
+            return;
+        }
+        QByteArray bytes;
+        if (!Diagnostics::bundle(bytes)) {
+            showNotice(tr("Diagnostic logs are unavailable or busy. Try again later."), true);
+            return;
+        }
+        QSaveFile file(target);
+        file.setDirectWriteFallback(false);
+        if (!allowed() || !file.open(QIODevice::WriteOnly) ||
+            file.write(bytes) != bytes.size() || !allowed() || !file.commit()) {
+            showNotice(tr("Could not save the diagnostic bundle."), true);
+            return;
+        }
+        showNotice(tr("Diagnostic bundle saved. Review it before sharing."));
     });
     c.undo = add("undo", QT_TR_NOOP("Undo"), QKeySequence::Undo, [this] { session.submit({{"op", "undo"}}); });
     c.redo = add("redo", QT_TR_NOOP("Redo"), QKeySequence::Redo, [this] { session.submit({{"op", "redo"}}); });
@@ -367,6 +416,8 @@ void Studio::updateCommands() {
     c.open->setEnabled(ready);
     c.recover->setEnabled(ready && autosave != nullptr);
     c.restart->setEnabled(ready);
+    c.openLogs->setEnabled(ready || session.state() == Session::State::Offline);
+    c.exportLogs->setEnabled(ready || session.state() == Session::State::Offline);
     c.shortcuts->setEnabled(ready);
     c.palette->setEnabled(ready);
     c.examples->setEnabled(drawing);

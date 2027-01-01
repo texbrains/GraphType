@@ -1,5 +1,7 @@
 #include "print_preview.h"
 #include "canvas/canvas.h"
+#include "publication_destination.h"
+#include "diagnostics.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -25,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace {
 constexpr double millimetersPerCssPixel = 25.4 / 96.;
@@ -41,9 +44,11 @@ QDoubleSpinBox *number(const QString &id, double min, double max, int decimals =
 }
 
 PrintPreview::PrintPreview(QWidget *parent, const Canvas &canvas, QPrinter &printer,
-                           QRectF requestedRegion, double requestedWidth, double documentMm)
+                           QRectF requestedRegion, double requestedWidth, double documentMm,
+                           QStringList protectedPaths)
     : QDialog(parent), canvas(canvas), printer(printer), automaticRegion(requestedRegion),
-      viewportRegion(canvas.visibleBounds()), region(requestedRegion), mmPerWorldUnit(documentMm) {
+      viewportRegion(canvas.visibleBounds()), region(requestedRegion), mmPerWorldUnit(documentMm),
+      protectedNativePaths(std::move(protectedPaths)) {
     setObjectName("printPreviewDialog");
     setWindowTitle(tr("Print preview"));
     resize(1120, 800);
@@ -404,10 +409,12 @@ void PrintPreview::print() {
             layoutValid = false;
             refresh();
             status->setText(tr("The selected printer is unavailable. Choose another destination."));
+            Diagnostics::event("print.failed", "error");
             return;
         }
         printer.setCopyCount(copies->isEnabled() ? copies->value() : 1);
         if (canvas.printPage(printer, region, drawingWidth())) {
+            Diagnostics::event("print.succeeded");
             accept();
             return;
         }
@@ -424,18 +431,36 @@ void PrintPreview::print() {
                 return;
             path = dialog.selectedFiles().first();
         }
+        auto validate = [this, path](const QString &target) {
+            const auto result = PublicationDestination::checkTarget(path, ".pdf", protectedNativePaths, target);
+            if (result == PublicationDestination::Result::Allowed)
+                return true;
+            // Leave the preview open and let the user choose a new filename.
+            printer.setOutputFileName({});
+            printer.setOutputFormat(QPrinter::PdfFormat);
+            Diagnostics::event("print.path_rejected", "warning");
+            status->setText(PublicationDestination::message(result, ".pdf"));
+            return false;
+        };
+        const auto target = DocumentIo::canonicalTarget(path);
+        if (!validate(target))
+            return;
+
         // Render to a temporary PDF first. Cancelling or a failed print cannot
         // truncate the selected destination. Preserve the preview page layout.
-        QTemporaryFile temporary(QFileInfo(path).absolutePath() + "/.graphtype-print-XXXXXX.pdf");
+        QTemporaryFile temporary(QFileInfo(target).absolutePath() + "/.graphtype-print-XXXXXX.pdf");
         if (temporary.open()) {
             const auto tempPath = temporary.fileName();
             temporary.close();
             printer.setOutputFileName(tempPath);
             printer.setCopyCount(1);
             const bool rendered = canvas.printPage(printer, region, drawingWidth());
-            printer.setOutputFileName(path);
+            // The rendering interval must not create a hole in path protection.
+            if (!validate(target))
+                return;
             QFile generated(tempPath);
-            QSaveFile output(path);
+            QSaveFile output(target);
+            output.setDirectWriteFallback(false);
             if (rendered && generated.open(QIODevice::ReadOnly) && output.open(QIODevice::WriteOnly)) {
                 bool ok = true;
                 while (!generated.atEnd()) {
@@ -445,15 +470,23 @@ void PrintPreview::print() {
                         break;
                     }
                 }
+                if (ok && !validate(target)) {
+                    output.cancelWriting();
+                    return;
+                }
                 if (ok && output.commit()) {
+                    printer.setOutputFileName(path);
+                    Diagnostics::event("print.succeeded");
                     accept();
                     return;
                 }
             }
-            // A user-selected path must be confirmed again if retrying.
-            printer.setOutputFileName({});
-            printer.setOutputFormat(QPrinter::PdfFormat);
         }
+        // A user-selected path must be confirmed again if retrying, including
+        // a failure to allocate the temporary file.
+        printer.setOutputFileName({});
+        printer.setOutputFormat(QPrinter::PdfFormat);
     }
+    Diagnostics::event("print.failed", "error");
     status->setText(tr("Could not print the drawing. Check the printer and try again."));
 }

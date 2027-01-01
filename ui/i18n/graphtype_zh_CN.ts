@@ -4,6 +4,14 @@
 <context>
     <name>Autosave</name>
     <message>
+        <source>The recovery copy contains unsupported text. The last recovery copy, if any, was kept.</source>
+        <translation>恢复副本含不受支持的文本。已有的上一次恢复副本已保留。</translation>
+    </message>
+    <message>
+        <source>The recovery copy exceeds 72 MiB. The last recovery copy, if any, was kept.</source>
+        <translation>恢复副本超过 72 MiB。已有的上一次恢复副本已保留。</translation>
+    </message>
+    <message>
         <source>Cannot create the recovery folder. %1</source>
         <translation>无法创建恢复文件夹。%1</translation>
     </message>
@@ -725,6 +733,25 @@
     </message>
 </context>
 <context>
+    <name>PublicationDestination</name>
+    <message>
+        <source>Choose a file name ending in %1.</source>
+        <translation>请使用以 %1 结尾的文件名。</translation>
+    </message>
+    <message>
+        <source>Choose a different file. Publishing cannot overwrite a GraphType drawing.</source>
+        <translation>请选择其他文件。出版操作不能覆盖 GraphType 图稿。</translation>
+    </message>
+    <message>
+        <source>Choose a different file to avoid overwriting the drawing.</source>
+        <translation>请选择其他文件，以免覆盖图稿。</translation>
+    </message>
+    <message>
+        <source>This output path cannot be verified safely. Choose a different file.</source>
+        <translation>无法安全验证此输出路径，请选择其他文件。</translation>
+    </message>
+</context>
+<context>
     <name>Session</name>
     <message>
         <source>Could not restore the drawing.</source>
@@ -756,6 +783,10 @@
     <message>
         <source>Collapse lines %1–%2</source>
         <translation>折叠第 %1–%2 行</translation>
+    </message>
+    <message>
+        <source>Source contains a control, special line or frame character. Use ordinary line breaks or JSON escapes in quoted text.</source>
+        <translation>源码包含控制字符、特殊换行符或内部框架字符。请使用普通换行，或在引号中的文字使用 JSON 转义。</translation>
     </message>
 </context>
 <context>
@@ -891,10 +922,6 @@
     <message>
         <source>Embed fonts</source>
         <translation>嵌入字体</translation>
-    </message>
-    <message>
-        <source>Choose a file name ending in %1.</source>
-        <translation>请使用以 %1 结尾的文件名。</translation>
     </message>
     <message>
         <source>Include the used glyphs in the SVG?</source>
@@ -1087,6 +1114,38 @@
     <message>
         <source>Restart</source>
         <translation>重启</translation>
+    </message>
+    <message>
+        <source>Open diagnostic logs</source>
+        <translation>打开诊断日志</translation>
+    </message>
+    <message>
+        <source>Could not open the diagnostic log directory.</source>
+        <translation>无法打开诊断日志目录。</translation>
+    </message>
+    <message>
+        <source>Export diagnostic bundle</source>
+        <translation>导出诊断包</translation>
+    </message>
+    <message>
+        <source>Diagnostic logs (*.jsonl)</source>
+        <translation>诊断日志 (*.jsonl)</translation>
+    </message>
+    <message>
+        <source>Choose a safe .jsonl destination for the diagnostic bundle.</source>
+        <translation>请选择安全的 .jsonl 文件作为诊断包的保存位置。</translation>
+    </message>
+    <message>
+        <source>Diagnostic logs are unavailable or busy. Try again later.</source>
+        <translation>诊断日志不可用或正被占用，请稍后重试。</translation>
+    </message>
+    <message>
+        <source>Could not save the diagnostic bundle.</source>
+        <translation>无法保存诊断包。</translation>
+    </message>
+    <message>
+        <source>Diagnostic bundle saved. Review it before sharing.</source>
+        <translation>诊断包已保存，分享前请先检查。</translation>
     </message>
     <message>
         <source>Construct</source>
@@ -1591,8 +1650,20 @@
         <translation>追加到当前图稿</translation>
     </message>
     <message>
+        <source>The recovery copy exceeds the 72 MiB file size limit.</source>
+        <translation>恢复副本超过 72 MiB 文件大小限制。</translation>
+    </message>
+    <message>
         <source>The drawing exceeds the 32 MiB file size limit.</source>
         <translation>图稿超过 32 MiB 文件大小限制。</translation>
+    </message>
+    <message>
+        <source>The drawing file path is unavailable.</source>
+        <translation>图稿文件路径不可用。</translation>
+    </message>
+    <message>
+        <source>Could not lock the drawing file. Another window may be saving it.</source>
+        <translation>无法锁定图稿文件，另一个窗口可能正在保存。</translation>
     </message>
     <message>
         <source>The drawing must use UTF-8 without a byte order mark.</source>
@@ -1733,6 +1804,10 @@
     <message>
         <source>Recover to a new drawing. The original file will stay unchanged.</source>
         <translation>恢复为新图稿，原始文件保持不变。</translation>
+    </message>
+    <message>
+        <source>The preview shows only the beginning. The full source and draft will be recovered.</source>
+        <translation>预览仅显示开头，恢复时将保留完整源码和草稿。</translation>
     </message>
     <message>
         <source>Unapplied draft</source>
@@ -1897,6 +1972,22 @@
     <message>
         <source>Output height (mm)</source>
         <translation>成品高度（毫米）</translation>
+    </message>
+    <message>
+        <source>The drawing file changed on disk. Save as a different file or reopen the latest drawing.</source>
+        <translation>磁盘中的图稿已更改。请另存为其他文件，或重新打开最新图稿。</translation>
+    </message>
+    <message>
+        <source>A file already exists at this destination. Choose a different file.</source>
+        <translation>目标位置已有文件，请选择其他文件。</translation>
+    </message>
+    <message>
+        <source>A file already exists at this destination. Replace it?</source>
+        <translation>目标位置已有文件。是否替换？</translation>
+    </message>
+    <message>
+        <source>Replace</source>
+        <translation>替换</translation>
     </message>
     <message>
         <source>Describe the model unit independently of the publication scale. Coordinates and measurement values are not converted.</source>

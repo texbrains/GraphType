@@ -524,3 +524,9 @@ message!(
     "Not enough space for equal non-overlapping gaps. Move the outer objects farther apart or distribute centers instead.",
     "没有足够空间形成等距且不重叠的间隔。请拉开两端对象距离，或改用等中心间距分布。"
 );
+
+message!(
+    source_character(code),
+    "Raw source character {code} cannot be edited losslessly. Use LF or CRLF line endings and JSON escapes for special characters in quoted text.",
+    "无法无损编辑源码中的原始字符 {code}。请使用 LF 或 CRLF 换行，在引号中的文字使用 JSON 转义表示特殊字符。"
+);

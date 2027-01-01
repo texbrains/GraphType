@@ -1,6 +1,7 @@
 #include "studio.h"
 
 #include "file_association.h"
+#include "diagnostics.h"
 #include "theme.h"
 #include "translations.h"
 #include "window_placement.h"
@@ -45,6 +46,11 @@ int main(int argc, char **argv) {
             qWarning("GraphType file association registration failed: %s", qPrintable(result.detail));
         return result.ok ? 0 : 1;
     }
+    Diagnostics::start(Diagnostics::directory());
+    struct LogLifetime {
+        ~LogLifetime() { Diagnostics::event("app.exit"); Diagnostics::stop(); }
+    } logs;
+    Diagnostics::event("app.start");
     QSettings settings;
     Studio studio;
     QObject::connect(&studio, &Studio::openInNewWindowRequested, &studio, [&studio](const QString &filename) {

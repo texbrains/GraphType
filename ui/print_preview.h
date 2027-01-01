@@ -5,6 +5,7 @@
 #include <QPageSize>
 #include <QRectF>
 #include <QPrinter>
+#include <QStringList>
 
 #include <array>
 
@@ -23,7 +24,8 @@ class PrintPreview final : public QDialog {
     Q_OBJECT
 public:
     PrintPreview(QWidget *parent, const Canvas &canvas, QPrinter &printer,
-                 QRectF region, double width, double documentMm = 0.);
+                 QRectF region, double width, double documentMm = 0.,
+                 QStringList protectedNativePaths = {});
 
     double drawingWidth() const;
     bool canPrint() const;
@@ -46,6 +48,7 @@ private:
     const QRectF viewportRegion;
     QRectF region;
     const double mmPerWorldUnit;
+    const QStringList protectedNativePaths;
     QPrintPreviewWidget *preview = nullptr;
     QComboBox *destination = nullptr;
     QSpinBox *copies = nullptr;

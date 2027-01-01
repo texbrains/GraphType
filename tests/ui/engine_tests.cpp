@@ -24,6 +24,9 @@ int child() {
             QThread::sleep(5);
         } else if (op == "malformed") {
             std::cout << "{\"ok\":1}\n" << std::flush;
+        } else if (op == "stderrFlood") {
+            std::cerr << std::string(1024 * 1024, 'e') << std::flush;
+            std::cout << "{\"ok\":true}\n" << std::flush;
         } else if (op == "chunks") {
             // Total transfer time exceeds the timeout, but every chunk makes progress.
             std::cout << "{\"ok\":true,\"text\":\"" << std::flush;
@@ -124,7 +127,9 @@ void checkFailures() {
     const auto response = probe.request(generation, 2, {{"op", "chunks"}});
     if (response["text"].toString() != QString(6 * 32768, 'x'))
         qFatal("Progress on a large response did not preserve the full JSON line");
-    probe.request(generation, 3, {{"op", "idleExit"}});
+    if (!probe.request(generation, 3, {{"op", "stderrFlood"}})["ok"].toBool())
+        qFatal("A noisy engine must not block the protocol");
+    probe.request(generation, 4, {{"op", "idleExit"}});
     probe.expectLoss(generation++);
 
     // Retire an in-flight generation before the event loop delivers its reply.

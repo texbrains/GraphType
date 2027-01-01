@@ -24,6 +24,8 @@ add_custom_target(GraphTypeEngine
 add_library(GraphTypeSession STATIC
     ui/engine.cpp ui/engine.h ui/session.cpp ui/session.h ui/snapshot.cpp
     ui/profile.cpp ui/profile.h
+    ui/diagnostics.cpp ui/diagnostics.h
+    ui/document_io.cpp ui/document_io.h ui/source_policy.h
     ui/recovery.cpp ui/recovery.h)
 target_compile_features(GraphTypeSession PUBLIC cxx_std_23)
 target_include_directories(GraphTypeSession PUBLIC ui)
@@ -36,7 +38,7 @@ add_library(GraphTypeUi STATIC
     ui/editor/source_editor.cpp ui/editor/source_editor.h
     ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp
     ui/canvas/snapping.cpp ui/canvas/snapping.h ui/canvas/snap_interaction.cpp
-    ui/snap_controls.cpp ui/print_preview.cpp ui/print_preview.h
+    ui/snap_controls.cpp ui/print_preview.cpp ui/print_preview.h ui/publication_destination.h
     ui/studio.cpp ui/studio.h ui/deletion.cpp ui/recover_drawings.cpp ui/clipboard.cpp
     ui/file_association.cpp ui/file_association.h
 )
@@ -91,11 +93,14 @@ if(BUILD_TESTING)
     add_executable(GraphTypeAutosaveTests tests/ui/autosave_tests.cpp)
     target_link_libraries(GraphTypeAutosaveTests PRIVATE GraphTypeSession)
     add_test(NAME autosave COMMAND GraphTypeAutosaveTests)
+    add_executable(GraphTypeDiagnosticsTests tests/ui/diagnostics_tests.cpp)
+    target_link_libraries(GraphTypeDiagnosticsTests PRIVATE GraphTypeSession)
+    add_test(NAME diagnostics COMMAND GraphTypeDiagnosticsTests)
     add_executable(GraphTypeSmoke
         tests/ui/smoke.cpp tests/ui/interaction_tests.cpp tests/ui/object_tests.cpp
         tests/ui/construction_tests.cpp tests/ui/style_tests.cpp tests/ui/measurement_tests.cpp
         tests/ui/recovery_tests.cpp tests/ui/autosave_dialog_tests.cpp tests/ui/test_helpers.h
-        tests/ui/window_placement_tests.cpp tests/ui/source_folding_tests.cpp
+        tests/ui/window_placement_tests.cpp tests/ui/source_folding_tests.cpp tests/ui/source_policy_tests.cpp tests/ui/document_transaction_tests.cpp tests/ui/diagnostic_bundle_tests.cpp
         tests/ui/publication_region_tests.cpp tests/ui/free_canvas_tests.cpp
         tests/ui/language_switch_tests.cpp tests/ui/multi_inspector_tests.cpp tests/ui/p0_batch_tests.cpp tests/ui/arrangement_tests.cpp tests/ui/snapping_tests.cpp tests/ui/print_preview_tests.cpp tests/ui/file_drop_tests.cpp tests/ui/file_association_tests.cpp)
     target_link_libraries(GraphTypeSmoke PRIVATE GraphTypeUi Qt6::Test)
@@ -107,7 +112,7 @@ if(BUILD_TESTING)
     if(WIN32)
         target_sources(GraphTypeSmoke PRIVATE tests/ui/emf_playback_tests.cpp)
         target_link_libraries(GraphTypeSmoke PRIVATE gdiplus gdi32)
-        set_tests_properties(engine session autosave desktop desktop_zh PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(engine session autosave diagnostics desktop desktop_zh PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_QPA_FONTDIR=set:$ENV{WINDIR}/Fonts")
     endif()
 endif()

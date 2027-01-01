@@ -1,5 +1,6 @@
 #include "test_helpers.h"
 #include "print_preview.h"
+#include "publication_destination.h"
 
 #include <QAction>
 #include <QComboBox>
@@ -12,6 +13,8 @@
 #include <QPrinterInfo>
 #include <QSpinBox>
 #include <QLabel>
+#include <QMessageBox>
+#include <QJsonDocument>
 #include <QLocale>
 #include <QPrintPreviewWidget>
 #include <QPushButton>
@@ -19,6 +22,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <cmath>
+#include <filesystem>
 
 void checkPrintPreview() {
     Studio studio;
@@ -272,6 +276,183 @@ void checkPrintPreview() {
     cancelSave.stop();
     timeout.stop();
     check(sawCancelledSave && returnedToPreview, "Cancelled filename did not return to print preview");
+
+    // A real Studio print action must not overwrite its native file, even
+    // when the system's ordinary overwrite confirmation was accepted.
+    const auto nativeFile = folder.filePath("protected.gtype");
+    std::optional<bool> stored;
+    studio.saveFile(nativeFile, [&](bool ok) { stored = ok; });
+    waitFor([&] { return stored.has_value(); }, "Cannot prepare protected native drawing");
+    check(*stored, "Cannot save protected native drawing");
+    auto read = [](const QString &name) {
+        QFile file(name);
+        check(file.open(QIODevice::ReadOnly), "Cannot inspect publication protection fixture");
+        return file.readAll();
+    };
+    const auto original = read(nativeFile);
+    check(QJsonDocument::fromJson(original).isObject(), "Invalid native regression fixture");
+    const auto retryPath = folder.filePath("safe-retry.pdf");
+    bool protectionPreview = false, choseNative = false, overwriteAccepted = false;
+    bool rejectedNative = false, choseRetry = false;
+    const auto protectedMessage = PublicationDestination::message(
+        PublicationDestination::Result::ProtectedDrawing, ".pdf");
+    QTimer protection;
+    protection.setInterval(20);
+    QObject::connect(&protection, &QTimer::timeout, &studio, [&] {
+        auto *modal = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!modal)
+            return;
+        if (auto *prompt = qobject_cast<QMessageBox *>(modal)) {
+            if (overwriteAccepted)
+                return;
+            check(choseNative && prompt->text().contains("protected.gtype"),
+                  "Unexpected native-file overwrite prompt");
+            auto *yes = prompt->button(QMessageBox::Yes);
+            check(yes, "Missing native-file overwrite confirmation");
+            overwriteAccepted = true;
+            QTimer::singleShot(0, yes, &QAbstractButton::click);
+            return;
+        }
+        if (auto *save = qobject_cast<QFileDialog *>(modal)) {
+            if ((!rejectedNative && choseNative) || (rejectedNative && choseRetry))
+                return;
+            check(save->objectName() == "printedPdfFile", "Unexpected protection chooser");
+            const auto target = rejectedNative ? retryPath : nativeFile;
+            const QFileInfo chosen(target);
+            save->setDirectory(chosen.absolutePath());
+            auto *filename = save->findChild<QLineEdit *>("fileNameEdit");
+            auto *buttons = save->findChild<QDialogButtonBox *>();
+            auto *submit = buttons ? buttons->button(QDialogButtonBox::Save) : nullptr;
+            check(filename && submit, "Missing publication path editor");
+            filename->setText(chosen.fileName());
+            check(save->selectedFiles() == QStringList{chosen.absoluteFilePath()},
+                  "Protection test did not select the actual native filename");
+            check(submit->isEnabled(), "File chooser did not allow the explicit filename");
+            if (rejectedNative)
+                choseRetry = true;
+            else
+                choseNative = true;
+            QTimer::singleShot(0, submit, &QPushButton::click);
+            return;
+        }
+        check(modal->objectName() == "printPreviewDialog", "Unexpected protection dialog");
+        auto *action = modal->findChild<QPushButton *>("previewPrint");
+        check(action, "Missing print action in protection preview");
+        if (!protectionPreview) {
+            protectionPreview = true;
+            auto *dest = modal->findChild<QComboBox *>("printDestination");
+            dest->setCurrentIndex(dest->count() - 1); // built-in Save PDF only
+            check(dest->currentData().toString().isEmpty(), "Protection test must not use a native printer");
+            QTimer::singleShot(0, action, &QPushButton::click);
+        } else if (overwriteAccepted && !rejectedNative
+                   && modal->findChild<QLabel *>("printStatus")->text() == protectedMessage) {
+            check(read(nativeFile) == original, "Native document was overwritten by PDF");
+            check(action->isEnabled(), "Rejecting native path disabled retry");
+            rejectedNative = true;
+            QTimer::singleShot(0, action, &QPushButton::click);
+        }
+    });
+    protection.start();
+    timeout.start(15000);
+    printAction->trigger();
+    waitIdle(studio);
+    protection.stop();
+    timeout.stop();
+    check(protectionPreview && choseNative && overwriteAccepted && rejectedNative && choseRetry,
+          "Actual print native-path rejection and retry did not complete");
+    check(read(nativeFile) == original && read(retryPath).startsWith("%PDF-"),
+          "Print retry failed or native document bytes changed");
+    check(editor->toPlainText() == source && !studio.isWindowModified(),
+          "Protection print changed the saved drawing");
+
+    // Extension case, nonnative aliases and unrelated native drawings must
+    // also be protected, including a programmatically supplied print path.
+    const auto unrelated = folder.filePath("unrelated.GTYPE");
+    const auto disguised = folder.filePath("renamed.pdf");
+    check(QFile::copy(nativeFile, unrelated) && QFile::copy(nativeFile, disguised),
+          "Cannot create unrelated native fixtures");
+    using PublicationDestination::Result;
+    const QStringList protectedPaths{nativeFile};
+    const auto safeA = folder.filePath("safe-a.pdf");
+    const auto safeB = folder.filePath("safe-b.pdf");
+    check(PublicationDestination::checkTarget(safeA, ".pdf", protectedPaths,
+                                                DocumentIo::canonicalTarget(safeA)) == Result::Allowed
+              && PublicationDestination::checkTarget(safeA, ".pdf", protectedPaths,
+                                                      DocumentIo::canonicalTarget(safeB)) == Result::UnsafeDestination,
+          "Canonical output snapshot did not detect a changed destination");
+    check(PublicationDestination::check(unrelated, ".pdf", protectedPaths) == Result::NativeDrawing
+          && PublicationDestination::check(disguised, ".pdf", protectedPaths) == Result::NativeDrawing,
+          "Native file is not protected by extension/content");
+
+    const auto hard = folder.filePath("hardlink.pdf");
+    const auto sym = folder.filePath("symlink.svg");
+    auto fsPath = [](const QString &path) { return std::filesystem::path(path.toStdU16String()); };
+    std::error_code error;
+    std::filesystem::create_hard_link(fsPath(nativeFile), fsPath(hard), error);
+    if (!error)
+        check(PublicationDestination::check(hard, ".pdf", protectedPaths) == Result::ProtectedDrawing,
+              "Hardlink alias of the current document was not protected");
+    else
+        qInfo() << "Hardlink protection fixture unavailable:" << error.value();
+    error.clear();
+    std::filesystem::create_symlink(fsPath(nativeFile), fsPath(sym), error);
+    if (!error)
+        check(PublicationDestination::check(sym, ".svg", protectedPaths) == Result::ProtectedDrawing,
+              "Symbolic link alias of the current document was not protected");
+    else
+        qInfo() << "Symlink protection fixture unavailable:" << error.value();
+    if (!error) {
+        const auto link = folder.filePath("retargetable.pdf");
+        check(QFile::copy(retryPath, safeA) && QFile::copy(retryPath, safeB), "Cannot prepare safe output aliases");
+        std::filesystem::create_symlink(fsPath(safeA), fsPath(link), error);
+        check(!error, "Cannot create safe output alias");
+        const auto captured = DocumentIo::canonicalTarget(link);
+        check(PublicationDestination::checkTarget(link, ".pdf", protectedPaths, captured) == Result::Allowed,
+              "Unchanged safe publication alias rejected");
+        std::filesystem::remove(fsPath(link), error);
+        check(!error, "Cannot remove scratch output alias");
+        std::filesystem::create_symlink(fsPath(safeB), fsPath(link), error);
+        check(!error && PublicationDestination::checkTarget(link, ".pdf", protectedPaths, captured) == Result::UnsafeDestination,
+              "Retargeted publication alias was accepted against an old canonical snapshot");
+    }
+#ifdef Q_OS_WIN
+    const auto upper = QFileInfo(nativeFile).absolutePath() + "/PROTECTED.GTYPE";
+    check(PublicationDestination::check(upper, ".pdf", protectedPaths) == Result::ProtectedDrawing,
+          "Windows case alias of the current document was not protected");
+#endif
+
+    for (const auto &name : {unrelated, disguised}) {
+        QPrinter deniedPrinter(QPrinter::HighResolution);
+        deniedPrinter.setOutputFormat(QPrinter::PdfFormat);
+        deniedPrinter.setOutputFileName(name);
+        deniedPrinter.setOutputFormat(QPrinter::PdfFormat);
+        check(deniedPrinter.outputFileName() == name, "Preset native print path not set");
+        PrintPreview denied(&studio, *canvas, deniedPrinter, region, 0., 0., protectedPaths);
+        denied.show();
+        QApplication::processEvents();
+        denied.findChild<QPushButton *>("previewPrint")->click();
+        check(denied.isVisible() && deniedPrinter.outputFileName().isEmpty()
+              && denied.findChild<QLabel *>("printStatus")->text()
+                 == PublicationDestination::message(Result::NativeDrawing, ".pdf")
+              && read(name) == original,
+              "Preset native print destination was written or preview did not survive rejection");
+        denied.reject();
+    }
+
+    // Every export writer must share the same protection policy, and an
+    // unrelated native drawing renamed to a valid output extension is unsafe.
+    const QStringList formats{"svg", "svg-text", "svg-embedded", "tikz", "pdf", "emf"};
+    for (const auto &format : formats) {
+        const QString suffix = format == "tikz" ? ".tex" : format.startsWith("svg") ? ".svg" : "." + format;
+        const auto alias = folder.filePath("disguised-" + format + suffix);
+        check(QFile::copy(nativeFile, alias), "Cannot prepare export alias");
+        for (const auto &destination : {nativeFile, unrelated, alias}) {
+            std::optional<bool> exported;
+            studio.exportFile(destination, format, [&](bool ok) { exported = ok; });
+            waitFor([&] { return exported.has_value(); }, "Protected export did not finish");
+            check(!*exported && read(destination) == original, "Export overwrote a native drawing");
+        }
+    }
 
     // Optional visual evidence: generate the actual in-app preview from the
     // native Feuerbach example at its reference-paper crop, with no physical printer call.

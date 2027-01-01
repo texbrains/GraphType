@@ -1,5 +1,7 @@
 #include "studio.h"
+#include "diagnostics.h"
 #include "canvas/canvas.h"
+#include "editor/source_editor.h"
 
 #include <QApplication>
 #include <QComboBox>
@@ -95,7 +97,10 @@ void Studio::showRecovery(bool startup) {
     // rejecting) a recovery file must not modify the open document or history.
     Session preview;
     preview.setPresenter([canvas](const QJsonObject &frame) { return canvas->display(frame); });
-    auto error = [info](const QString &reason) { info->setText(reason); };
+    auto error = [info](const QString &reason) {
+        Diagnostics::event("recovery.preview_failed", "warning");
+        info->setText(reason);
+    };
     connect(&preview, &Session::problem, &dialog, error);
     connect(&preview, &Session::interrupted, &dialog, error);
     for (const auto &copy : copies) {
@@ -112,7 +117,7 @@ void Studio::showRecovery(bool startup) {
         tabs->setTabEnabled(0, false);
         text->clear();
         const auto &file = copies.at(index)->filename;
-        const auto problem = readObject(file, contents);
+        const auto problem = readObject(file, contents, DocumentIo::maxRecoveryBytes);
         if (!problem.isEmpty())
             return error(tr("Cannot read this copy. %1").arg(problem));
         const auto inputs = contents.value("document").toObject();
@@ -121,9 +126,17 @@ void Studio::showRecovery(bool startup) {
         if (!inputs.value("source").isString() || !origin.isString()
             || (!draft.isUndefined() && !draft.isString()))
             return error(tr("This recovery copy is incomplete."));
+        if (!QStringView(origin.toString()).isValidUtf16()
+            || !SourceEditor::losslessInput(inputs.value("source").toString())
+            || (draft.isString() && !SourceEditor::losslessInput(draft.toString())))
+            return error(SourceEditor::unsafeInputMessage());
         const auto name = origin.toString().isEmpty() ? tr("Untitled") : origin.toString();
         info->setText(name + "\n" + tr("Recover to a new drawing. The original file will stay unchanged."));
-        text->setPlainText(draft.toString(inputs.value("source").toString()));
+        const auto previewText = draft.toString(inputs.value("source").toString());
+        constexpr qsizetype previewCharacters = 64 * 1024;
+        if (previewText.size() > previewCharacters)
+            info->setText(info->text() + "\n" + tr("The preview shows only the beginning. The full source and draft will be recovered."));
+        text->setPlainText(previewText.left(previewCharacters));
         tabs->setTabText(1, draft.isString() ? tr("Unapplied draft") : tr("Source"));
         list->setEnabled(false);
         discard->setEnabled(false);
@@ -165,18 +178,21 @@ void Studio::recover(RecoveryCopy copy, const QJsonObject &contents) {
                 return step.finish(false);
             step.request({{"op", "open"}, {"document", contents["document"]}},
                          [this, step, copy, contents](const QJsonObject &reply) {
-                if (!reply["ok"].toBool())
+                if (!reply["ok"].toBool()) {
+                    Diagnostics::event("recovery.failed", "warning");
                     return step.finish(false);
+                }
                 autosave->adopt(copy, contents);
                 recoveredFrom = contents["origin"].toString();
                 if (contents.contains("draft")) {
                     auto cursor = source->textCursor();
                     cursor.select(QTextCursor::Document);
-                    cursor.insertText(contents["draft"].toString());
+                    cursor.insertText(SourceEditor::editorText(contents["draft"].toString()));
                     source->setTextCursor(cursor);
                     source->setFocus();
                 }
                 updateControls();
+                Diagnostics::event("recovery.succeeded");
                 step.finish(true);
             });
         });

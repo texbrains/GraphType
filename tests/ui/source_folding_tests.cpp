@@ -1,6 +1,7 @@
 #include "test_helpers.h"
 #include "editor/source_editor.h"
 
+#include <QClipboard>
 #include <QSignalBlocker>
 #include <QScrollBar>
 #include <QTextBlock>
@@ -113,5 +114,38 @@ void checkSourceFolding() {
     check(visible(256) && source.textCursor().blockNumber() == 255
               && source.viewport()->rect().contains(source.cursorRect().center()),
           "Locate must reveal a folded declaration in a dense construction");
+    // The raw source API preserves NBSP and supplementary scalars even though
+    // QPlainTextEdit::toPlainText would normalize NBSP.
+    const QString crlf = QString::fromUtf8("# A\xc2\xa0" "B \xf0\x9f\x98\x80\r\nA=(0,0)\r\n");
+    source.syncFromEngine(crlf, true);
+    const auto logical = SourceEditor::editorText(crlf);
+    check(source.sourceText() == logical && source.toPlainText() != logical,
+          "Source extraction lost NBSP or logical CRLF");
+    auto changedText = crlf;
+    changedText.replace("0,0", "12,4").replace(QString::fromUtf8("\xf0\x9f\x98\x80"),
+                                                    QString::fromUtf8("\xf0\x9f\x98\x81"));
+    source.syncFromEngine(changedText, false);
+    check(source.sourceText() == SourceEditor::editorText(changedText),
+          "Editor patch split a UTF-16 surrogate or used raw CRLF positions");
+    source.selectAll();
+    source.copy();
+    check(QApplication::clipboard()->text() == source.sourceText(), "Copy changed literal source characters");
+    auto end = source.textCursor();
+    end.movePosition(QTextCursor::End);
+    source.setTextCursor(end);
+    const auto beforePaste = source.sourceText();
+    int rejected = 0;
+    QObject::connect(&source, &SourceEditor::unsafeInput, [&] { ++rejected; });
+    for (auto bad : {0x1, 0x2028, 0x2029, 0xfdd0, 0xfdd1, 0xd800, 0xd}) {
+        const QString clipboard = "x" + QString(QChar(bad)) + "y";
+        QApplication::clipboard()->setText(clipboard);
+        source.paste();
+        check(source.sourceText() == beforePaste, "An unsafe paste changed source");
+    }
+    check(rejected == 7, "Unsafe paste did not report every rejected character");
+    QApplication::clipboard()->setText(QString::fromUtf8("# x\xc2\xa0" "y\r\n# next"));
+    source.paste();
+    check(source.sourceText() == beforePaste + QString::fromUtf8("# x\xc2\xa0" "y\n# next"),
+          "Normal CRLF clipboard text or NBSP was not preserved logically");
     source.close();
 }

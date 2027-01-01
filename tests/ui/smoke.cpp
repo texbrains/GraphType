@@ -428,6 +428,9 @@ int main(int argc, char **argv) {
     check(fileAction(studio, &Studio::openFile, file) && editor->toPlainText() == saved, "Invalid draft overwrote the file");
     checkCanvasUpdates();
     checkSourceFolding();
+    checkSourcePolicy();
+    checkDocumentTransactions();
+    checkDiagnosticBundle();
     checkWindowPlacement();
     checkPublicationRegion();
     checkFreeCanvas();

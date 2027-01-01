@@ -2,6 +2,7 @@
 
 #include "engine.h"
 #include "profile.h"
+#include "diagnostics.h"
 #include <deque>
 #include <functional>
 
@@ -29,6 +30,7 @@ public:
     enum class Change { Edit, Replace, Restore };
 
     explicit Session(std::unique_ptr<Engine> backend = makeEngine());
+    ~Session() override;
     void setPresenter(std::function<bool(const QJsonObject &)> showFrame);
     void enqueue(Operation start, Completion done = {});
     void submit(QJsonObject command, Completion done = {});
@@ -68,6 +70,8 @@ private:
     quint64 generation = 1;
     quint64 ticket = 0;
     const quint64 traceSession = Profile::newSession();
+    const quint64 logSession = Diagnostics::newSession();
+    qint64 logRevision = -1;
     Profile::Key profileRequest;
     Reply response;
     QJsonObject confirmed;

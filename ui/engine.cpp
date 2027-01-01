@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "profile.h"
+#include "diagnostics.h"
 
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -27,6 +28,7 @@ public:
                 stopped({});
         });
         connect(&process, &QProcess::started, this, &Channel::write);
+        connect(&process, &QProcess::readyReadStandardError, this, &Channel::drainError);
         connect(&process, &QProcess::readyReadStandardOutput, this, &Channel::read);
         connect(&process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart)
@@ -112,11 +114,22 @@ private:
         emit received(current, response);
     }
 
+    void drainError() {
+        // Keep a bounded tail for the existing on-screen error; never log raw stderr.
+        constexpr qsizetype limit = 16 * 1024;
+        const auto chunk = process.readAllStandardError();
+        stderrTail += chunk.right(limit);
+        if (stderrTail.size() > limit)
+            stderrTail = stderrTail.right(limit);
+    }
+
     void startFailed(const QString &error) {
+        Diagnostics::event("engine.start_failed", "error");
         fail(Engine::tr("Could not start the drawing engine. Check the GraphType folder. %1").arg(error));
     }
 
     void writeFailed() {
+        Diagnostics::event("engine.write_failed", "error");
         fail(Engine::tr("Could not send the command. %1").arg(process.errorString()));
     }
 
@@ -130,7 +143,8 @@ private:
         // Both errorOccurred and finished can report the same exit, even at idle.
         failed = true;
         timeout.stop();
-        const auto detail = QString::fromUtf8(process.readAllStandardError());
+        drainError();
+        const auto detail = QString::fromUtf8(stderrTail);
         process.kill();
         emit disconnected((error.trimmed() + " " + detail).trimmed());
     }
@@ -142,6 +156,7 @@ private:
     Profile::Key profileKey;
     QByteArray command;
     QByteArray incoming;
+    QByteArray stderrTail;
     bool failed = false;
 };
 

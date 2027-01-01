@@ -1,4 +1,5 @@
 #include "recovery.h"
+#include "document_io.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -155,6 +156,55 @@ void checkFailureAndClear(const QString &directory) {
           "An earlier asynchronous write overwrote the new document");
     window.clear();
 }
+void checkSizeBudget(const QString &directory) {
+    Autosave window(directory);
+    int saves = 0, failures = 0;
+    QObject::connect(&window, &Autosave::saved, [&] { ++saves; });
+    QObject::connect(&window, &Autosave::failed, [&](const QString &) { ++failures; });
+    window.update(document, draft, {});
+    window.flush();
+    waitFor([&] { return saves == 1; }, "Initial small recovery did not save");
+    const auto first = copies(directory);
+    check(first.size() == 1, "Unexpected initial recovery copies");
+    const auto path = QDir(directory).filePath(first.front());
+    const auto original = read(path);
+
+    // The budget is serialized JSON bytes, not QString characters. Escaped
+    // quotes expand to twice their source size and exceed the recovery budget.
+    const QString oversized(DocumentIo::maxRecoveryBytes / 2 + 1, '"');
+    window.update(document, oversized, {});
+    window.flush();
+    waitFor([&] { return failures == 1; }, "Oversized recovery did not report an error");
+    check(saves == 1 && copies(directory) == first && read(path) == original,
+          "Oversized recovery replaced the last valid copy or reported success");
+    window.flush();
+    QCoreApplication::processEvents();
+    check(failures == 1, "A deterministic oversized envelope was immediately retried");
+
+    window.update(document, draft + QChar(0x2029), {});
+    check(failures == 2 && saves == 1 && read(path) == original,
+          "Unsupported source character was accepted by the recovery writer");
+    window.flush();
+    check(failures == 2, "Unsupported draft was retried without a new edit");
+
+    // A subsequent edit that reduces the draft below the budget must resume recovery.
+    window.update(document, draft + "1", {});
+    window.flush();
+    waitFor([&] { return saves == 2; }, "Smaller draft did not resume autosave");
+    check(read(path)["draft"] == draft + "1", "Resumed autosave lost the newer draft");
+    const auto valid = read(path);
+    window.update(document, draft + "2", QString(QChar(0xd800)));
+    check(failures == 3 && read(path) == valid, "Invalid UTF16 origin replaced the durable copy");
+    window.update(document, draft + "2", {});
+    window.flush();
+    waitFor([&] { return saves == 3; }, "Valid origin did not resume autosave");
+    auto invalid = document;
+    invalid["source"] = QString("A=(0,0)") + QChar(0x2028);
+    window.update(invalid, draft, {});
+    check(failures == 4 && read(path)["draft"] == draft + "2",
+          "Unsupported confirmed source replaced the durable copy");
+    window.clear();
+}
 }
 
 int main(int argc, char **argv) {
@@ -167,5 +217,6 @@ int main(int argc, char **argv) {
     checkCrash(folder.path());
     checkScheduling(folder.path());
     checkFailureAndClear(folder.path());
+    checkSizeBudget(folder.path());
     qInfo("GraphType autosave and recovery passed");
 }

@@ -446,10 +446,39 @@ fn resolve(lines: &[Line], names: &HashMap<&str, usize>) -> Result<Vec<usize>, S
     Ok(order)
 }
 
-fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
-    if source.len() > MAX_SOURCE_BYTES {
-        return Err(msg::source_budget(MAX_SOURCE_BYTES));
+/// The committed source must remain within the editor's UTF-8 budget.
+pub(crate) fn check_source_budget(bytes: usize) -> Result<(), String> {
+    if bytes > MAX_SOURCE_BYTES {
+        Err(msg::source_budget(MAX_SOURCE_BYTES))
+    } else {
+        Ok(())
     }
+}
+
+/// LF and ordinary CRLF represent the same logical line break in the editor.
+/// Preserve CRLF bytes in native documents, but refuse raw characters that
+/// Qt interprets as an extra line/block or an internal frame delimiter.
+fn check_source_characters(source: &str) -> Result<(), String> {
+    let mut line = 1;
+    for (index, ch) in source.char_indices() {
+        if ch == '\n' {
+            line += 1;
+        } else if matches!(ch, '\u{2028}' | '\u{2029}' | '\u{fdd0}' | '\u{fdd1}')
+            || (ch < '\u{20}' && !matches!(ch, '\t' | '\r'))
+            || (ch == '\r' && source.as_bytes().get(index + 1) != Some(&b'\n'))
+        {
+            return Err(msg::line(
+                line,
+                msg::source_character(format!("U+{:04X}", ch as u32)),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
+    check_source_budget(source.len())?;
+    check_source_characters(source)?;
     let mut lines = Vec::new();
     let mut names = HashMap::new();
     let mut offset = 0;
@@ -520,13 +549,10 @@ fn shift(span: &mut Range<usize>, delta: isize) {
     span.end = span.end.strict_add_signed(delta);
 }
 
-fn replace_coordinate(source: &mut String, span: &mut Range<usize>, old: f64, new: f64) -> isize {
-    if old == new {
-        return 0;
-    }
-    let text = new.to_string();
+fn replace_coordinate(source: &mut String, span: &mut Range<usize>, text: Option<&str>) -> isize {
+    let Some(text) = text else { return 0 };
     let delta = text.len() as isize - span.len() as isize;
-    source.replace_range(span.clone(), &text);
+    source.replace_range(span.clone(), text);
     span.end = span.start + text.len();
     delta
 }
@@ -549,9 +575,17 @@ pub fn move_point(
         coordinate(value).map_err(|message| msg::line(decl.line, message))?;
     }
 
+    let x_text = (*old_x != x).then(|| x.to_string());
+    let y_text = (*old_y != y).then(|| y.to_string());
+    let length = source.len() - first.len() - second.len()
+        + x_text.as_ref().map_or(first.len(), String::len)
+        + y_text.as_ref().map_or(second.len(), String::len);
+    // The fast coordinate path does not recompile the source. Check its
+    // final byte length before changing the text, spans or declaration.
+    check_source_budget(length)?;
     // Patch right to left so both ranges refer to the original source.
-    let dy = replace_coordinate(source, second, *old_y, y);
-    let dx = replace_coordinate(source, first, *old_x, x);
+    let dy = replace_coordinate(source, second, y_text.as_deref());
+    let dx = replace_coordinate(source, first, x_text.as_deref());
     shift(second, dx);
     let delta = dx + dy;
     if delta != 0 {

@@ -4,6 +4,7 @@
 #include <utility>
 
 Session::Session(std::unique_ptr<Engine> backend) : engine(std::move(backend)) {
+    Diagnostics::event("session.start", "info", logSession, generation);
     connect(engine.get(), &Engine::reply, this, [this](quint64 epoch, quint64 id, const QJsonObject &reply) {
         if (epoch == generation && id == ticket && response) {
             auto key = profileRequest;
@@ -19,6 +20,10 @@ Session::Session(std::unique_ptr<Engine> backend) : engine(std::move(backend)) {
         if (epoch == generation)
             disconnectEngine(reason);
     });
+}
+
+Session::~Session() {
+    Diagnostics::event("session.end", "info", logSession, generation, ticket, logRevision);
 }
 
 void Session::setPresenter(std::function<bool(const QJsonObject &)> showFrame) {
@@ -155,6 +160,8 @@ void Session::accept(const QJsonObject &command, const QJsonObject &reply, Reply
     const bool ok = reply["ok"].toBool();
     automaticRetry = true;
     if (!ok) {
+        if (!preview)
+            Diagnostics::event("engine.request_rejected", "warning", logSession, generation, ticket, logRevision);
         if (op == "inspect")
             return disconnectEngine(reply["error"].toString());
         if (!preview && command.contains("preview")) {
@@ -192,6 +199,7 @@ void Session::disconnectEngine(const QString &reason) {
     // Invalidate the old process and all outstanding continuations before
     // notifying callers. Never replay a write whose result was lost.
     const bool restart = status == State::Online && automaticRetry;
+    Diagnostics::event("engine.disconnected", "error", logSession, generation, ticket, logRevision);
     status = restart ? State::Restoring : State::Offline;
     automaticRetry = false;
     ++generation;
@@ -218,11 +226,13 @@ void Session::restart() {
     if (status == State::Online)
         ++generation;
     status = State::Restoring;
+    Diagnostics::event("engine.restart_requested", "info", logSession, generation, ticket, logRevision);
     emit scheduleChanged();
     restore();
 }
 
 void Session::restore() {
+    Diagnostics::event("engine.restore_start", "info", logSession, generation, ticket, logRevision);
     const QJsonObject command = confirmed.isEmpty() ? QJsonObject{{"op", "inspect"}}
                                                    : QJsonObject{{"op", "open"}, {"document", confirmed}};
     send(command, [this](const QJsonObject &reply) {
@@ -231,6 +241,7 @@ void Session::restore() {
             return disconnectEngine(error.isEmpty() ? tr("Could not restore the drawing.") : error);
         }
         status = State::Online;
+        Diagnostics::event("engine.restored", "info", logSession, generation, ticket, logRevision);
         emit scheduleChanged();
     });
 }

@@ -48,5 +48,6 @@ private:
     quint64 generation = 0;
     bool writing = false;
     bool pending = false;
+    bool rejectedInput = false;
     QThreadPool worker;
 };
