@@ -341,9 +341,9 @@ fn directed_branches_survive_parallel_chamber_crossing_and_endpoint_reversal() {
     assert_eq!(e.current().document(), &original);
     // Reverse every line direction, preserving the signed-distance branches.
     let before = e.current().clone();
-    let names = ["P0", "Q0", "P1", "Q1", "P2", "Q2", "P3", "Q3"];
-    let edits = names
-        .chunks_exact(2)
+    let pairs = [["P0", "Q0"], ["P1", "Q1"], ["P2", "Q2"], ["P3", "Q3"]];
+    let edits = pairs
+        .iter()
         .flat_map(|pair| {
             let a = point(&before, pair[0]);
             let b = point(&before, pair[1]);
