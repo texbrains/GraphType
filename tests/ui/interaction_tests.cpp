@@ -366,21 +366,51 @@ allSeries = legend(Y, constant, "I", rising, "II", third, "III"))");
           "Exporting TikZ to an SVG file must preserve its contents");
     previous.close();
 
-    QTimer::singleShot(0, &studio, [] {
-        auto *prompt = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-        const bool chinese = QLocale().language() == QLocale::Chinese;
-        check(prompt && prompt->windowTitle() == (chinese ? "嵌入字体" : "Embed fonts"),
-              "Missing font embedding confirmation in the selected language");
-        check(prompt->buttonRole(prompt->defaultButton()) == QMessageBox::RejectRole,
-              "Embedding requires an explicit choice");
-        prompt->defaultButton()->click();
-    });
+    auto driveEmbedding = [&](bool approve) {
+        QTimer::singleShot(0, &studio, [&, approve] {
+            auto *prompt = studio.findChild<QMessageBox *>("embedFontsConfirmation");
+            const bool chinese = QLocale().language() == QLocale::Chinese;
+            check(prompt && prompt->isVisible() && QApplication::activeModalWidget() == prompt,
+                  "Missing modal font embedding confirmation");
+            // On macOS QMessageBox intentionally ignores window titles.
+            // The actual question, explanation and choice must be localized on every platform.
+            check(prompt->text() == (chinese ? "在 SVG 中嵌入用到的字形吗？" : "Include the used glyphs in the SVG?"),
+                  "Incorrect font embedding confirmation language");
+            check(prompt->informativeText() == (chinese
+                ? "SVG 将包含内置字体的子集。如果阅读器不支持嵌入字体，请选择文字转轮廓。"
+                : "The SVG will contain a subset of the bundled font. Use outlines for readers that do not support embedded fonts."),
+                  "Font embedding explanation is missing or untranslated");
+            auto *cancel = prompt->defaultButton();
+            check(cancel && prompt->buttonRole(cancel) == QMessageBox::RejectRole
+                      && cancel->text() == (chinese ? "取消" : "Cancel"),
+                  "Embedding requires an explicit choice");
+            QAbstractButton *embed = nullptr;
+            for (auto *button : prompt->buttons())
+                if (prompt->buttonRole(button) == QMessageBox::AcceptRole)
+                    embed = button;
+            check(embed && embed->text() == (chinese ? "嵌入字体" : "Embed fonts"),
+                  "Missing localized explicit embedding choice");
+            (approve ? embed : cancel)->click();
+        });
+    };
+    driveEmbedding(false);
     std::optional<bool> embedded;
     studio.exportFile(existing, "svg-embedded", [&](bool ok) { embedded = ok; });
     waitIdle(studio);
     QFile afterCancel(existing);
     check(embedded == false && afterCancel.open(QIODevice::ReadOnly) && afterCancel.readAll() == fixed,
           "Canceling font embedding must leave the output file unchanged");
+    afterCancel.close();
+    const auto allowed = folder.filePath("embedded-approved.svg");
+    driveEmbedding(true);
+    embedded.reset();
+    studio.exportFile(allowed, "svg-embedded", [&](bool ok) { embedded = ok; });
+    waitIdle(studio);
+    QFile embeddedFile(allowed);
+    check(embedded == true && embeddedFile.open(QIODevice::ReadOnly), "Explicit embedding approval did not export");
+    const auto embeddedSvg = embeddedFile.readAll();
+    check(embeddedSvg.contains("@font-face") && embeddedSvg.contains("<text"),
+          "Approved embedded SVG did not contain the font subset and editable text");
     action("undo")->trigger();
     waitIdle(studio);
     check(editor->toPlainText() == applied, "One undo did not remove the inserted text");

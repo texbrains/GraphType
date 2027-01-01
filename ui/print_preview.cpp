@@ -415,6 +415,7 @@ void PrintPreview::print() {
         QString path = printer.outputFileName();
         if (path.isEmpty()) {
             QFileDialog dialog(this, tr("Save printed PDF"), printer.docName() + ".pdf", tr("PDF document (*.pdf)"));
+            dialog.setObjectName("printedPdfFile");
             dialog.setOption(QFileDialog::DontUseNativeDialog);
             dialog.setAcceptMode(QFileDialog::AcceptSave);
             dialog.setDefaultSuffix("pdf");

@@ -6,6 +6,7 @@
 #include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QPrinterInfo>
 #include <QSpinBox>
 #include <QLabel>
@@ -143,8 +144,16 @@ void checkPrintPreview() {
         if (!modal)
             return;
         if (auto *save = qobject_cast<QFileDialog *>(modal)) {
+            check(save->objectName() == "printedPdfFile" && save->acceptMode() == QFileDialog::AcceptSave,
+                  "Unexpected PDF destination chooser");
+            // QFileSystemModel populates directories asynchronously. Select a
+            // confirmed folder and basename, then wait for the exact destination.
+            const QFileInfo chosen(target);
+            save->setDirectory(chosen.absolutePath());
+            save->selectFile(chosen.fileName());
+            if (save->selectedFiles() != QStringList{chosen.absoluteFilePath()})
+                return;
             sawSave = true;
-            save->selectFile(target);
             static_cast<QDialog *>(save)->accept();
             return;
         }
@@ -198,9 +207,12 @@ void checkPrintPreview() {
     driver.stop();
     timeout.stop();
     QFile direct(target);
-    check(sawPreview && sawSave && direct.open(QIODevice::ReadOnly) && direct.read(5) == "%PDF-"
-              && editor->toPlainText() == source && studio.isWindowModified() == modified,
-          "Studio print action did not complete directly or changed the drawing");
+    check(sawPreview, "Studio print action did not open the preview");
+    check(sawSave, "Studio print action did not request the exact PDF destination");
+    check(direct.open(QIODevice::ReadOnly), "Studio print action did not write the confirmed PDF filename");
+    check(direct.read(5) == "%PDF-", "Studio print output was not a PDF");
+    check(editor->toPlainText() == source && studio.isWindowModified() == modified,
+          "Studio print action changed the drawing");
 
     // Actual Studio cancellation skips every downstream dialog and writes nothing.
     QTimer cancel;
@@ -229,6 +241,7 @@ void checkPrintPreview() {
         auto *modal = qobject_cast<QDialog *>(QApplication::activeModalWidget());
         if (!modal) return;
         if (qobject_cast<QFileDialog *>(modal)) {
+            check(modal->objectName() == "printedPdfFile", "Unexpected PDF chooser on cancellation");
             sawCancelledSave = true;
             modal->reject();
             return;

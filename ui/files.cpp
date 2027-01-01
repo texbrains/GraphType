@@ -608,6 +608,9 @@ void Studio::printDrawing() {
         }
         const auto region = canvas->contentBounds();
         QPrinter printer(QPrinter::HighResolution);
+        // A fresh Studio print operation must ask for its own destination;
+        // do not inherit a PDF filename supplied by the platform print driver.
+        printer.setOutputFileName({});
         printer.setPageOrientation(region.width() >= region.height()
             ? QPageLayout::Landscape : QPageLayout::Portrait);
         printer.setDocName(path.isEmpty() ? "GraphType" : QFileInfo(path).completeBaseName());
@@ -731,6 +734,8 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
         if (format == "svg-embedded") {
             QMessageBox permission(QMessageBox::Question, tr("Embed fonts"), tr("Include the used glyphs in the SVG?"),
                                    QMessageBox::NoButton, this);
+            permission.setObjectName("embedFontsConfirmation");
+            permission.setOption(QMessageBox::DontUseNativeDialog);
             permission.setInformativeText(tr("The SVG will contain a subset of the bundled font. Use outlines for readers that do not support embedded fonts."));
             auto *embed = permission.addButton(tr("Embed fonts"), QMessageBox::AcceptRole);
             permission.setDefaultButton(permission.addButton(tr("Cancel"), QMessageBox::RejectRole));
