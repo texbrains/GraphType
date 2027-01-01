@@ -735,7 +735,7 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
             QMessageBox permission(QMessageBox::Question, tr("Embed fonts"), tr("Include the used glyphs in the SVG?"),
                                    QMessageBox::NoButton, this);
             permission.setObjectName("embedFontsConfirmation");
-            permission.setOption(QMessageBox::DontUseNativeDialog);
+            permission.setOption(QMessageBox::Option::DontUseNativeDialog);
             permission.setInformativeText(tr("The SVG will contain a subset of the bundled font. Use outlines for readers that do not support embedded fonts."));
             auto *embed = permission.addButton(tr("Embed fonts"), QMessageBox::AcceptRole);
             permission.setDefaultButton(permission.addButton(tr("Cancel"), QMessageBox::RejectRole));
