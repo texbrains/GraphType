@@ -56,6 +56,7 @@ bool patchDocument(QJsonObject &next, const QJsonObject &reply) {
 }
 
 bool Session::applyFrame(const QJsonObject &reply, bool preview, Change change) {
+    Profile::Span elapsed("session_apply_frame");
     const auto nextSerial = reply["serial"].toInteger(-1);
     const auto base = reply["base"].toInteger(-1);
     const bool reset = reply["reset"].toBool();

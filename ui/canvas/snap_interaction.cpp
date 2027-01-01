@@ -105,6 +105,7 @@ void Canvas::clearSnap() {
 }
 
 QPointF Canvas::snapPosition(QPointF raw,Qt::KeyboardModifiers modifiers,bool duringDrag) {
+    Profile::Span elapsed("qt_snap");
     if(!snapConfig.enabled||scale<=0.||modifiers.testFlag(Qt::AltModifier)) {
         clearSnap();
         return raw;

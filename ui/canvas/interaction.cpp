@@ -492,6 +492,8 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
 }
 
 void Canvas::sendMove(QPointF position, bool preview, Qt::KeyboardModifiers modifiers) {
+    const Profile::Scope input(Profile::inputKey());
+    Profile::Span elapsed("qt_input_send_move");
     QPointF pixels=position-origin;
     if(!dragLabel && dragLabels.isEmpty()) {
         const auto desired=dragSnapAnchor+pixels;

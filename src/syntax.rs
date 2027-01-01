@@ -4,6 +4,13 @@ use crate::{messages as msg, Point};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
+// Declaration count, input size and dependency fan-out are separate budgets.
+// Sampling/instancing will need their own resource limits rather than declarations.
+pub(crate) const MAX_DECLARATIONS: usize = 2048;
+const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_REFERENCES: usize = 16_384;
+const MAX_LEGEND_ROWS: usize = 256;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Declaration {
     pub name: String,
@@ -233,6 +240,9 @@ fn legend(source: &str, arguments: &mut Vec<Range<usize>>) -> Result<Kind, Strin
     let mut rest = arguments.pop().expect("legend entries");
     let mut rows = Vec::new();
     loop {
+        if rows.len() == MAX_LEGEND_ROWS {
+            return Err(msg::legend_budget(MAX_LEGEND_ROWS));
+        }
         let comma = delimiter_at(&source[rest.clone()], ',').ok_or_else(msg::legend_pairs)?;
         let name = &source[rest.start..rest.start + comma];
         let first = rest.start + name.len() - name.trim_start().len();
@@ -383,47 +393,67 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
     })
 }
 
-fn resolve(
-    index: usize,
-    lines: &[Line],
-    names: &HashMap<&str, usize>,
-    done: &mut [bool],
-    path: &mut Vec<usize>,
-    order: &mut Vec<usize>,
-) -> Result<(), String> {
-    if done[index] {
-        return Ok(());
-    }
-    let decl = &lines[index].declaration;
-    path.push(index);
-    for (slot, name) in decl.kind.references().iter().enumerate() {
-        let Some(&next) = names.get(name.as_str()) else {
-            return Err(msg::line(decl.line, msg::undefined(name)));
-        };
-        if let Some(first) = path.iter().position(|&i| i == next) {
-            path.push(next);
-            let cycle = path[first..]
-                .iter()
-                .map(|&i| lines[i].declaration.name.as_str())
-                .collect::<Vec<_>>()
-                .join(" -> ");
-            return Err(msg::line(decl.line, msg::cycle(cycle)));
+#[derive(Clone, Copy)]
+enum Visit {
+    New,
+    Active(usize),
+    Done,
+}
+
+/// Iterative depth-first postorder. A long forward-reference chain must not
+/// exhaust the thread stack. The active stack index also makes cycle checks
+/// constant-time, while retaining the original diagnostic path and order.
+fn resolve(lines: &[Line], names: &HashMap<&str, usize>) -> Result<Vec<usize>, String> {
+    let mut states = vec![Visit::New; lines.len()];
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    let mut order = Vec::with_capacity(lines.len());
+    for index in 0..lines.len() {
+        if matches!(states[index], Visit::Done) {
+            continue;
         }
-        decl.kind
-            .check_input(slot, name, &lines[next].declaration.kind)
-            .map_err(|message| msg::line(decl.line, message))?;
-        resolve(next, lines, names, done, path, order)?;
+        states[index] = Visit::Active(0);
+        stack.push((index, 0));
+        while let Some(&(current, slot)) = stack.last() {
+            let decl = &lines[current].declaration;
+            let Some(name) = decl.kind.references().get(slot) else {
+                stack.pop();
+                states[current] = Visit::Done;
+                order.push(current);
+                continue;
+            };
+            stack.last_mut().unwrap().1 += 1;
+            let Some(&next) = names.get(name.as_str()) else {
+                return Err(msg::line(decl.line, msg::undefined(name)));
+            };
+            if let Visit::Active(first) = states[next] {
+                let cycle = stack[first..]
+                    .iter()
+                    .map(|&(i, _)| lines[i].declaration.name.as_str())
+                    .chain(std::iter::once(lines[next].declaration.name.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(" -> ");
+                return Err(msg::line(decl.line, msg::cycle(cycle)));
+            }
+            decl.kind
+                .check_input(slot, name, &lines[next].declaration.kind)
+                .map_err(|message| msg::line(decl.line, message))?;
+            if matches!(states[next], Visit::New) {
+                states[next] = Visit::Active(stack.len());
+                stack.push((next, 0));
+            }
+        }
     }
-    path.pop();
-    done[index] = true;
-    order.push(index);
-    Ok(())
+    Ok(order)
 }
 
 fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(msg::source_budget(MAX_SOURCE_BYTES));
+    }
     let mut lines = Vec::new();
     let mut names = HashMap::new();
     let mut offset = 0;
+    let mut references = 0;
     for (index, raw) in source.split_inclusive('\n').enumerate() {
         let start = offset;
         offset += raw.len();
@@ -432,11 +462,15 @@ fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
             continue;
         }
         let number = index + 1;
-        if lines.len() == 512 {
-            return Err(msg::line(number, msg::declaration_limit()));
+        if lines.len() == MAX_DECLARATIONS {
+            return Err(msg::line(number, msg::declaration_limit(MAX_DECLARATIONS)));
         }
         let line = read_line(source, start..start + code.len(), number)
             .map_err(|message| msg::line(number, message))?;
+        references += line.declaration.kind.references().len();
+        if references > MAX_REFERENCES {
+            return Err(msg::line(number, msg::reference_budget(MAX_REFERENCES)));
+        }
         let name = &source[line.name.clone()];
         if names.insert(name, lines.len()).is_some() {
             return Err(msg::line(number, msg::duplicate_name(name)));
@@ -444,12 +478,7 @@ fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
         lines.push(line);
     }
     // Resolve after collecting all names so constructions can precede their points.
-    let mut done = vec![false; lines.len()];
-    let mut path = Vec::new();
-    let mut order = Vec::with_capacity(lines.len());
-    for index in 0..lines.len() {
-        resolve(index, &lines, &names, &mut done, &mut path, &mut order)?;
-    }
+    let order = resolve(&lines, &names)?;
     Ok((lines, order))
 }
 
@@ -695,12 +724,17 @@ mod tests {
 
     #[test]
     fn longest_point_chain_is_valid() {
-        let mut input: String = (1..512)
+        let mut input: String = (1..MAX_DECLARATIONS)
             .map(|i| format!("M{i}=midpoint(M{},M0)\n", i - 1))
             .rev()
             .collect();
         input.push_str("M0=(0,0)");
-        assert_eq!(parse(&input).unwrap().len(), 512);
+        let program = compile(&input).unwrap();
+        assert_eq!(program.decls.len(), MAX_DECLARATIONS);
+        assert_eq!(
+            program.order,
+            (0..MAX_DECLARATIONS).rev().collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -714,9 +748,35 @@ mod tests {
 
     #[test]
     fn declaration_limit_counts_only_objects() {
-        let source: String = (0..512).map(|i| format!("\nP{i}=(0,0)\n")).collect();
-        assert_eq!(parse(&source).unwrap().len(), 512);
-        assert!(parse(&(source + "P512=(0,0)")).is_err());
+        let source: String = (0..MAX_DECLARATIONS)
+            .map(|i| format!("\nP{i}=(0,0)\n"))
+            .collect();
+        assert_eq!(parse(&source).unwrap().len(), MAX_DECLARATIONS);
+        assert!(parse(&(source + &format!("P{MAX_DECLARATIONS}=(0,0)")))
+            .unwrap_err()
+            .contains(&MAX_DECLARATIONS.to_string()));
+    }
+
+    #[test]
+    fn capacity_budgets_are_independent_of_declaration_count() {
+        let comment = format!("#{}", "x".repeat(MAX_SOURCE_BYTES));
+        assert!(parse(&comment)
+            .unwrap_err()
+            .contains(&MAX_SOURCE_BYTES.to_string()));
+        let rows = vec![r#"s,"x""#; MAX_LEGEND_ROWS].join(",");
+        let valid = format!("A=(0,0)\nB=(1,1)\ns=segment(A,B)\nL=legend(A,{rows})");
+        assert!(parse(&valid).is_ok());
+        let too_many = format!("{},s,\"x\")", valid.trim_end_matches(')'));
+        assert!(parse(&too_many)
+            .unwrap_err()
+            .contains(&MAX_LEGEND_ROWS.to_string()));
+        let mut many = "A=(0,0)\nB=(1,1)\ns=segment(A,B)\n".to_owned();
+        for i in 0..=(MAX_REFERENCES / MAX_LEGEND_ROWS) {
+            many.push_str(&format!("L{i}=legend(A,{rows})\n"));
+        }
+        assert!(parse(&many)
+            .unwrap_err()
+            .contains(&MAX_REFERENCES.to_string()));
     }
 
     #[test]

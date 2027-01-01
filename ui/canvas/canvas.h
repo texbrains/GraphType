@@ -1,6 +1,7 @@
 #pragma once
 
 #include "snapping.h"
+#include "../profile.h"
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QSet>
@@ -188,6 +189,7 @@ private:
     std::optional<Snap::Result> activeSnap;
     QBrush desk;
     qint64 serial = -1;
+    Profile::Key paintTrace;
     std::unordered_map<qint64, Fragment> fragments;
     std::unordered_map<qint64, Fragment> hiddenPoints;
     std::vector<Fragment *> paintOrder;

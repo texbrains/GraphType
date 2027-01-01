@@ -406,16 +406,15 @@ impl Scene {
         if names.is_empty() {
             return Err(msg::inconsistent_objects().into());
         }
-        let selected: HashSet<_> = names.iter().collect();
-        let mut included = HashSet::new();
-        for name in names {
-            included.extend(self.dependents(name)?);
-        }
-        Ok(self
-            .decls
+        let indices = names
             .iter()
-            .filter(|d| included.contains(&d.name) && !selected.contains(&d.name))
-            .map(|d| d.name.clone())
+            .map(|name| self.index(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self
+            .geometry
+            .dependents_of(&indices)
+            .into_iter()
+            .map(|i| self.decls[i].name.clone())
             .collect())
     }
 
@@ -780,11 +779,15 @@ impl Editor {
         preview: bool,
         inspect: impl FnOnce(&Scene, &Scene) -> Result<T, String>,
     ) -> Result<T, String> {
+        let clone = crate::profile::span("rust_scene_clone");
         let mut draft = self.current.clone();
+        drop(clone);
+        let edit_span = crate::profile::span("rust_edit_geometry");
         let mut last_id = self.last_id;
         for edit in edits {
             draft.update(edit, &mut last_id)?;
         }
+        drop(edit_span);
         let result = inspect(&draft, &self.current)?;
         if !preview && self.current.doc != draft.doc {
             self.undo

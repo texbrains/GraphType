@@ -180,6 +180,7 @@ void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, const QRect
     const double ratio = painter.device()->devicePixelRatioF();
     const auto size = (bounds.size() * zoom + QSizeF(4, 4)) * ratio;
     if (size.width() > 4096 || size.height() > 4096 || size.width() * size.height() > 1024 * 1024) {
+        Profile::Span direct("qt_label_direct");
         ink->drawLabel(painter, paper.topLeft() + offset * zoom, zoom);
         return;
     }
@@ -189,6 +190,7 @@ void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, const QRect
     const QPointF pad(2, 2);
     auto &label = ink->label;
     if (ink->labelZoom != zoom || label.devicePixelRatioF() != ratio) {
+        Profile::Span raster("qt_label_raster");
         label = QPixmap(qCeil(size.width()), qCeil(size.height()));
         label.setDevicePixelRatio(ratio);
         label.fill(Qt::transparent);
@@ -233,6 +235,8 @@ bool Canvas::printPage(QPrinter &printer, const QRectF &region, double width) co
 }
 
 void Canvas::paintEvent(QPaintEvent *event) {
+    const Profile::Scope trace(paintTrace);
+    Profile::Span elapsed("qt_paint", paintTrace);
     QPainter painter(this);
     const auto &dirty = event->region();
     painter.setClipRegion(dirty);
@@ -248,8 +252,12 @@ void Canvas::paintEvent(QPaintEvent *event) {
         painter.fillRect(rect(), Qt::white);
     }
 
-    paintGrid(painter);
+    {
+        Profile::Span grid("qt_paint_grid", paintTrace);
+        paintGrid(painter);
+    }
 
+    Profile::Span ink("qt_paint_ink", paintTrace);
     // Unchanged ink can still lie above or below a moved or deleted fragment.
     painter.save();
     if (paperPreview)
@@ -284,6 +292,8 @@ void Canvas::paintEvent(QPaintEvent *event) {
         painter.drawRoundedRect(box, 3, 3);
     }
     painter.restore();
+    ink.finish();
+    Profile::Span overlay("qt_paint_overlay", paintTrace);
     if (paperPreview) {
         painter.setPen(QColor("#dde1e8"));
         painter.drawRect(paper);

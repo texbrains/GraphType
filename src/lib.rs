@@ -8,6 +8,8 @@ pub mod messages;
 mod model;
 mod paint;
 mod placement;
+#[doc(hidden)]
+pub mod profile;
 mod publication;
 mod render;
 mod style;

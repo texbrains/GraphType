@@ -153,8 +153,14 @@ impl Construction {
     /// Follow every downstream reference, including currently degenerate shapes.
     /// Return declaration indices so the result is in source order even with forward references.
     pub fn dependents(&self, index: usize) -> BTreeSet<usize> {
-        let mut found = BTreeSet::new();
-        let mut pending = vec![index];
+        self.dependents_of(&[index])
+    }
+
+    /// Traverse the union of descendants once, including shared branches.
+    /// Exclude the selected roots, preserving declaration order.
+    pub fn dependents_of(&self, indices: &[usize]) -> BTreeSet<usize> {
+        let mut found: BTreeSet<_> = indices.iter().copied().collect();
+        let mut pending: Vec<_> = found.iter().copied().collect();
         while let Some(parent) = pending.pop() {
             for &rank in &self.plan.dependents[parent] {
                 let child = self.plan.order[rank];
@@ -162,6 +168,9 @@ impl Construction {
                     pending.push(child);
                 }
             }
+        }
+        for index in indices {
+            found.remove(index);
         }
         found
     }
@@ -179,6 +188,7 @@ impl Construction {
     }
 
     pub fn evaluate(decls: &[Declaration], order: Vec<usize>, previous: Option<&Scene>) -> Self {
+        let _profile = crate::profile::span("rust_dependency_evaluate");
         let mut result = Self {
             plan: Arc::new(Plan::new(decls, order)),
             results: vec![ResultShape::default(); decls.len()],
@@ -207,6 +217,7 @@ impl Construction {
 
     /// Set every changed free point before recomputing the union of its descendants.
     pub fn move_points(&mut self, indices: &[usize], decls: &[Declaration]) {
+        let _profile = crate::profile::span("rust_dependency_evaluate");
         let mut pending: BTreeSet<usize> = BTreeSet::new();
         for &index in indices {
             self.results[index] = self.construct(&decls[index].kind);

@@ -7,16 +7,18 @@
 #include <algorithm>
 #include <tuple>
 
+using namespace Qt::StringLiterals;
+
 namespace {
 bool coordinates(const QJsonArray &values, qsizetype size) {
     return values.size() == size && std::all_of(values.begin(), values.end(),
                                                [](const QJsonValue &v) { return v.isDouble(); });
 }
 
-bool validPoint(const QJsonObject &point) {
-    return !point["name"].toString().isEmpty() && point["free"].isBool()
-        && point["x"].isDouble() && point["y"].isDouble()
-        && point["px"].isDouble() && point["py"].isDouble();
+bool validPoint(const QJsonObject &point, QStringView name) {
+    return !name.isEmpty() && point["free"_L1].isBool()
+        && point["x"_L1].isDouble() && point["y"_L1].isDouble()
+        && point["px"_L1].isDouble() && point["py"_L1].isDouble();
 }
 }
 
@@ -34,14 +36,14 @@ Canvas::Canvas(QWidget *parent) : QWidget(parent) {
 }
 
 bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
-    const auto stroke = QColor::fromString(body["stroke"].toString());
-    const auto width = body["width"].toDouble();
+    const auto stroke = QColor::fromString(body["stroke"_L1].toString());
+    const auto width = body["width"_L1].toDouble();
     if (!stroke.isValid() || width <= 0)
         return false;
     pen = QPen(stroke, width, Qt::SolidLine, Qt::FlatCap, Qt::RoundJoin);
-    if (body.contains("dash")) {
+    if (const auto dash = body["dash"_L1]; !dash.isUndefined()) {
         QList<qreal> pattern;
-        for (const auto entry : body["dash"].toArray()) {
+        for (const auto entry : dash.toArray()) {
             if (entry.toDouble() <= 0)
                 return false;
             pattern.append(entry.toDouble() / width);
@@ -50,15 +52,18 @@ bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
             return false;
         pen.setDashPattern(pattern);
     }
-    if (body.contains("fill") && body["fill"].toString() != "none") {
-        const auto shade = QColor::fromString(body["fill"].toString());
-        if (!shade.isValid())
-            return false;
-        fill = QBrush(shade);
+    if (const auto value = body["fill"_L1]; !value.isUndefined()) {
+        const auto color = value.toString();
+        if (color != "none") {
+            const auto shade = QColor::fromString(color);
+            if (!shade.isValid())
+                return false;
+            fill = QBrush(shade);
+        }
     }
     if (layer == 1) {
-        if (body.contains("strokes")) {
-            for (const auto line : body["strokes"].toArray()) {
+        if (const auto lines = body["strokes"_L1]; !lines.isUndefined()) {
+            for (const auto line : lines.toArray()) {
                 QPolygonF path;
                 for (const auto point : line.toArray()) {
                     const auto pair = point.toArray();
@@ -72,17 +77,17 @@ bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
             }
             return !strokes.isEmpty();
         }
-        const bool segment = body.contains("line");
-        const bool arrow = body.contains("arrow");
-        const auto coords = body[arrow ? "arrow" : segment ? "line" : "triangle"].toArray();
+        const bool segment = body.contains("line"_L1);
+        const bool arrow = body.contains("arrow"_L1);
+        const auto coords = body[arrow ? "arrow"_L1 : segment ? "line"_L1 : "triangle"_L1].toArray();
         if (!coordinates(coords, arrow ? 8 : segment ? 4 : 6))
             return false;
         for (int i = 0; i < coords.size(); i += 2)
             vertices << QPointF(coords[i].toDouble(), coords[i + 1].toDouble());
         if (arrow) {
-            openHead = body["open"].toBool();
-            if (body.contains("tail")) {
-                const auto sides = body["tail"].toArray();
+            openHead = body["open"_L1].toBool();
+            if (const auto tailValue = body["tail"_L1]; !tailValue.isUndefined()) {
+                const auto sides = tailValue.toArray();
                 if (!coordinates(sides, 4))
                     return false;
                 tail << vertices.first() << QPointF(sides[0].toDouble(), sides[1].toDouble())
@@ -91,7 +96,7 @@ bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
         }
         return true;
     }
-    const auto circle = body["circle"].toArray();
+    const auto circle = body["circle"_L1].toArray();
     if (!coordinates(circle, 3))
         return false;
     vertices << QPointF(circle[0].toDouble(), circle[1].toDouble());
@@ -103,8 +108,8 @@ bool Canvas::Ink::readLabel(const QJsonArray &entries) {
     paths.reserve(entries.size());
     for (const auto entry : entries) {
         const auto object = entry.toObject();
-        const auto commands = object["d"].toArray();
-        const auto color = QColor::fromString(object["fill"].toString());
+        const auto commands = object["d"_L1].toArray();
+        const auto color = QColor::fromString(object["fill"_L1].toString());
         if (!color.isValid() || commands.isEmpty() || commands.first().toInt(-1) != 0)
             return false;
 
@@ -136,88 +141,90 @@ bool Canvas::Ink::readLabel(const QJsonArray &entries) {
 }
 
 bool Canvas::Fragment::read(const QJsonObject &item) {
-    const auto box = item["bounds"].toArray();
-    const auto shift = item["offset"].toArray();
-    id = item["id"].toInteger();
-    layer = item["layer"].toInt(-1);
-    order = item["order"].toInteger(-1);
-    locked = item["locked"].toBool();
-    infinite = item["infinite"].toBool();
-    if (item.contains("opacity")) {
-        opacity = item["opacity"].toDouble(-1);
-        if (opacity < 0 || opacity > 1)
-            return false;
-    }
-    if (item.contains("fillOpacity")) {
-        fillOpacity = item["fillOpacity"].toDouble(-1);
-        if (fillOpacity < 0 || fillOpacity > 1)
-            return false;
-    }
-    if (item.contains("strokeOpacity")) {
-        strokeOpacity = item["strokeOpacity"].toDouble(-1);
-        if (strokeOpacity < 0 || strokeOpacity > 1)
-            return false;
-    }
+    const auto box = item["bounds"_L1].toArray();
+    const auto shift = item["offset"_L1].toArray();
+    id = item["id"_L1].toInteger();
+    layer = item["layer"_L1].toInt(-1);
+    order = item["order"_L1].toInteger(-1);
+    locked = item["locked"_L1].toBool();
+    infinite = item["infinite"_L1].toBool();
+    auto readOpacity = [&](QLatin1StringView field, double &target) {
+        const auto value = item[field];
+        if (value.isUndefined())
+            return true;
+        target = value.toDouble(-1);
+        return target >= 0 && target <= 1;
+    };
+    if (!readOpacity("opacity"_L1, opacity) || !readOpacity("fillOpacity"_L1, fillOpacity)
+        || !readOpacity("strokeOpacity"_L1, strokeOpacity))
+        return false;
 
-    kind = item["kind"].toString();
-    point = item["point"].toObject();
+    kind = item["kind"_L1].toString();
+    point = item["point"_L1].toObject();
     if (layer == 2) {
-        name = point["name"].toString();
+        name = point["name"_L1].toString();
     } else if (layer < 2) {
-        name = item["name"].toString();
-        kind = item["kind"].toString();
+        name = item["name"_L1].toString();
         if (name.isEmpty() || kind.isEmpty())
             return false;
     }
     if (id <= 0 || !coordinates(box, 4) || !coordinates(shift, 2) || layer < 0 || layer > 3 || order < 0
-        || !item["locked"].isBool() || (layer == 2 ? !validPoint(point) : !point.isEmpty()))
+        || !item["locked"_L1].isBool() || (layer == 2 ? !validPoint(point, name) : !point.isEmpty()))
         return false;
     bounds = QRectF(QPointF(box[0].toDouble(), box[1].toDouble()),
                     QPointF(box[2].toDouble(), box[3].toDouble()));
     offset = {shift[0].toDouble(), shift[1].toDouble()};
     if (layer == 3) {
-        const auto label = item["label"].toObject();
-        labelName = label["name"].toString();
-        const auto anchor = label["anchor"].toArray();
+        const auto label = item["label"_L1].toObject();
+        labelName = label["name"_L1].toString();
+        const auto anchor = label["anchor"_L1].toArray();
         if (labelName.isEmpty() || !coordinates(anchor, 2) || !bounds.isValid())
             return false;
         labelAnchor = {anchor[0].toDouble(), anchor[1].toDouble()};
     }
-    if (!item.contains("body"))
+    const auto body = item["body"_L1];
+    if (body.isUndefined())
         return true;
 
     ink = std::make_unique<Ink>();
     if (layer != 3)
-        return ink->readGeometry(item["body"].toObject(), layer)
+        return ink->readGeometry(body.toObject(), layer)
                && (!infinite || (layer == 1 && ink->vertices.size() == 2
                                   && ink->vertices[0] != ink->vertices[1]));
-    return ink->readLabel(item["body"].toObject()["paths"].toArray());
+    return ink->readLabel(body.toObject()["paths"_L1].toArray());
 }
 
 bool Canvas::display(const QJsonObject &scene) {
-    const bool reset = scene["reset"].toBool();
-    const auto nextSerial = scene["serial"].toInteger(-1);
-    const auto focus = scene["center"].toArray();
-    const double nextScale = scene["scale"].toDouble();
-    const auto content = scene["contentBounds"].toArray();
-    if (scene.contains("contentBounds") && !coordinates(content, 4))
+    Profile::Span elapsed("qt_canvas_display");
+    Profile::Span parsing("qt_frame_decode");
+    const bool reset = scene["reset"_L1].toBool();
+    const auto nextSerial = scene["serial"_L1].toInteger(-1);
+    const auto focus = scene["center"_L1].toArray();
+    const double nextScale = scene["scale"_L1].toDouble();
+    const auto contentValue = scene["contentBounds"_L1];
+    const auto content = contentValue.toArray();
+    if (!contentValue.isUndefined() && !coordinates(content, 4))
         return false;
-    if (!scene["reset"].isBool() || nextSerial < 0 || !coordinates(focus, 2) || nextScale <= 0
-        || !scene["upsert"].isArray() || !scene["remove"].isArray())
+    const auto upsertValue = scene["upsert"_L1];
+    const auto removeValue = scene["remove"_L1];
+    if (!scene["reset"_L1].isBool() || nextSerial < 0 || !coordinates(focus, 2) || nextScale <= 0
+        || !upsertValue.isArray() || !removeValue.isArray())
         return false;
-    if (!reset && (serial < 0 || scene["base"].toInteger(-1) != serial || nextSerial != serial + 1))
+    if (!reset && (serial < 0 || scene["base"_L1].toInteger(-1) != serial || nextSerial != serial + 1))
         return false;
 
     // Parse the entire patch before touching the last drawable frame.
-    const bool replaceHidden = reset || scene.contains("hiddenPoints");
+    const auto hiddenValue = scene["hiddenPoints"_L1];
+    const bool replaceHidden = reset || !hiddenValue.isUndefined();
     decltype(hiddenPoints) nextHidden;
     if (replaceHidden) {
-        if (!scene["hiddenPoints"].isArray())
+        if (!hiddenValue.isArray())
             return false;
-        for (const auto entry : scene["hiddenPoints"].toArray()) {
+        for (const auto entry : hiddenValue.toArray()) {
             const auto point = entry.toObject();
-            const auto id = point["id"].toInteger();
-            if (id <= 0 || !point["locked"].isBool() || !validPoint(point))
+            const auto id = point["id"_L1].toInteger();
+            const auto name = point["name"_L1].toString();
+            if (id <= 0 || !point["locked"_L1].isBool() || !validPoint(point, name))
                 return false;
             auto [it, inserted] = nextHidden.try_emplace(id);
             if (!inserted)
@@ -225,19 +232,19 @@ bool Canvas::display(const QJsonObject &scene) {
             auto &handle = it->second;
             handle.id = id;
             handle.layer = 2;
-            handle.locked = point["locked"].toBool();
+            handle.locked = point["locked"_L1].toBool();
             handle.point = point;
-            handle.name = point["name"].toString();
-            handle.bounds.moveCenter({point["px"].toDouble(), point["py"].toDouble()});
+            handle.name = name;
+            handle.bounds.moveCenter({point["px"_L1].toDouble(), point["py"_L1].toDouble()});
         }
     }
-    const auto upserts = scene["upsert"].toArray();
-    const auto removed = scene["remove"].toArray();
+    const auto upserts = upsertValue.toArray();
+    const auto removed = removeValue.toArray();
     decltype(fragments) changes;
     changes.reserve(upserts.size());
     for (const auto entry : upserts) {
         const auto item = entry.toObject();
-        const auto key = item["key"].toInteger(-1);
+        const auto key = item["key"_L1].toInteger(-1);
         auto [it, inserted] = changes.try_emplace(key);
         if (key < 0 || !inserted || !it->second.read(item))
             return false;
@@ -255,6 +262,8 @@ bool Canvas::display(const QJsonObject &scene) {
             return false;
     }
 
+    parsing.finish(upserts.size());
+    Profile::Span merging("qt_frame_merge");
     if (!content.isEmpty()) {
         const QRectF next(QPointF(content[0].toDouble(), content[1].toDouble()),
                           QPointF(content[2].toDouble(), content[3].toDouble()));
@@ -340,8 +349,13 @@ bool Canvas::display(const QJsonObject &scene) {
     if (replaceHidden)
         hiddenPoints.swap(nextHidden);
     dirty += handleBounds();
+    if (Profile::enabled()) {
+        paintTrace = Profile::current();
+        paintTrace.frame = nextSerial;
+    }
     if (!dirty.isEmpty())
         update(dirty);
+    merging.finish(dirty.rectCount());
     return true;
 }
 

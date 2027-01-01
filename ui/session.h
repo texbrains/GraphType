@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine.h"
+#include "profile.h"
 #include <deque>
 #include <functional>
 
@@ -66,6 +67,8 @@ private:
     bool automaticRetry = true;
     quint64 generation = 1;
     quint64 ticket = 0;
+    const quint64 traceSession = Profile::newSession();
+    Profile::Key profileRequest;
     Reply response;
     QJsonObject confirmed;
     qint64 serial = 0;

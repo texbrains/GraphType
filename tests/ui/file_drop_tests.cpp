@@ -7,6 +7,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QLabel>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPushButton>
@@ -224,6 +225,67 @@ void checkFileDrop() {
               && editor->toPlainText() == donorSource, "Multiple files did not open as independent drawings");
     check(bytes(targetFile) == originalTarget && bytes(donorFile) == originalDonor,
           "Native file drop modified input files");
+
+    // Capacity is a property of the native document, not of a particular
+    // view. Exercise actual desktop save, append, draft rejection and history.
+    {
+        const auto largeFile = folder.filePath("capacity-1024.gtype");
+        const auto savedFile = folder.filePath("capacity-2048.gtype");
+        QString largeSource;
+        QJsonObject items;
+        for (int i = 0; i < 1024; ++i) {
+            const auto name = QString("P%1").arg(i);
+            largeSource += QString("%1=(%2,%3)\n").arg(name).arg(i % 32).arg(i / 32);
+            items.insert(name, QJsonObject{{"id", i + 1}, {"color", "#252d41"}, {"labelHidden", true}});
+        }
+        fixture(largeFile, QJsonObject{{"source", largeSource}, {"objects", items}});
+        Studio larger;
+        larger.resize(1200, 800);
+        larger.show();
+        waitIdle(larger);
+        auto *largeEditor = larger.findChild<QPlainTextEdit *>();
+        auto *largeTree = larger.findChild<QTreeWidget *>("objectTree");
+        auto *largeCanvas = larger.findChild<Canvas *>();
+        auto perform = [&](auto method, const QString &file) {
+            std::optional<bool> result;
+            (larger.*method)(file, [&](bool ok) { result = ok; });
+            waitFor([&] { return result.has_value() && larger.idle(); }, "Capacity operation timed out");
+            return *result;
+        };
+        check(perform(&Studio::openFile, largeFile) && objectCount(largeTree) == 1024,
+              "Desktop could not open expanded native document");
+        check(perform(&Studio::appendFile, largeFile) && objectCount(largeTree) == 2048,
+              "Desktop could not append to the expanded capacity");
+        const auto largeMerged = largeEditor->toPlainText();
+        check(largeMerged.contains("P0_2="), "Expanded append did not remap duplicate names");
+        check(!perform(&Studio::appendFile, largeFile) && objectCount(largeTree) == 2048
+                  && largeEditor->toPlainText() == largeMerged,
+              "Over-limit append modified large document");
+        larger.findChild<QAction *>("undo")->trigger();
+        waitIdle(larger);
+        check(objectCount(largeTree) == 1024 && largeEditor->toPlainText() == largeSource,
+              "Expanded append undo did not restore source");
+        larger.findChild<QAction *>("redo")->trigger();
+        waitIdle(larger);
+        check(objectCount(largeTree) == 2048 && largeEditor->toPlainText() == largeMerged,
+              "Expanded append redo failed");
+        largeEditor->appendPlainText("Extra=(0,0)");
+        const auto excessDraft = largeEditor->toPlainText();
+        ctrlEnter(largeEditor);
+        waitIdle(larger);
+        check(largeEditor->toPlainText() == excessDraft && objectCount(largeTree) == 2048
+                  && !largeCanvas->isEnabled()
+                  && larger.findChild<QLabel *>("notice")->text().contains("2048"),
+              "Over-limit draft was not preserved");
+        larger.findChild<QAction *>("restore")->trigger();
+        waitIdle(larger);
+        check(largeEditor->toPlainText() == largeMerged && largeCanvas->isEnabled(),
+              "Could not restore valid expanded drawing");
+        check(perform(&Studio::saveFile, savedFile), "Expanded native save failed");
+        check(perform(&Studio::openFile, savedFile) && objectCount(largeTree) == 2048
+                  && largeEditor->toPlainText() == largeMerged && !larger.isWindowModified(),
+              "Expanded native save/reopen changed the drawing");
+    }
 
     const auto screenshot = qEnvironmentVariable("GRAPHTYPE_FILE_DROP_SCREENSHOT");
     if (!screenshot.isEmpty()) {

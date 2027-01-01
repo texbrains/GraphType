@@ -396,6 +396,8 @@ impl DisplayList {
     }
 
     fn build_mode(scene: &Scene, previous: Option<&Self>, unbounded: bool) -> Result<Self, String> {
+        let _display = crate::profile::span("rust_display_list");
+        let geometry = crate::profile::span("rust_geometry_ink");
         let frame = scene.frame();
         frame.validate()?;
         let previous = previous.filter(|old| old.frame == frame && old.unbounded == unbounded);
@@ -497,6 +499,8 @@ impl DisplayList {
             nodes.insert(key, mark);
         }
 
+        drop(geometry);
+        let chart_span = crate::profile::span("rust_charts");
         // Reserve the axes and manual legends first. A legend occupies one
         // rectangle even though each swatch and text row retains its own key.
         charts.sort_by_key(|&(order, _)| {
@@ -522,6 +526,9 @@ impl DisplayList {
             }
         }
 
+        drop(chart_span);
+        let labels_total = crate::profile::span("rust_labels_total");
+        let reflow_span = crate::profile::span("rust_label_reflow");
         // Reserve manual positions before placing any automatic label. Keep
         // declaration order within each group, independent of the previous frame.
         labels.sort_by_key(|(_, _, p)| p.manual.is_none());
@@ -545,6 +552,7 @@ impl DisplayList {
                     })
                 });
         }
+        drop(reflow_span);
         for (key, order, placement) in labels {
             let decl = &scene.decls[order];
             let item = &scene.doc.objects[&decl.name];
@@ -554,9 +562,11 @@ impl DisplayList {
                 .font_size
                 .or_else(|| decl.kind.default_font_size())
                 .expect("label font");
+            let typeset_span = crate::profile::span("rust_label_typeset");
             let content = Content::of(scene, decl, size);
             let ink = typeset(&decl.name, item, content, previous_label)
                 .map_err(|e| msg::line(decl.line, msg::label_error(&decl.name, e)))?;
+            drop(typeset_span);
             let InkKind::Label {
                 radius,
                 baseline,
@@ -569,12 +579,14 @@ impl DisplayList {
                 .then_some((size.0 / 2., size.1 / 2.));
             let anchor = placement.anchor;
             let search = search_area(anchor, radius);
+            let dirty_span = crate::profile::span("rust_label_dirty_check");
             let cached = previous_label.filter(|old| {
                 !reflow
                     && Arc::ptr_eq(&old.ink, &ink)
                     && old.placement == Some(placement)
                     && (placement.manual.is_some() || !dirty.iter().any(|&b| overlaps(search, b)))
             });
+            drop(dirty_span);
             let label = if let Some(old) = cached {
                 Graphic {
                     locked: item.locked,
@@ -592,7 +604,9 @@ impl DisplayList {
                         anchor.1 + t.midpoint(b) - previous.anchor.1,
                     ))
                 });
+                let placement_span = crate::profile::span("rust_label_placement");
                 let center = placement.position(radius, block, &obstacles, hint);
+                drop(placement_span);
                 let bounds = match block {
                     Some((w, h)) => [center.0 - w, center.1 - h, center.0 + w, center.1 + h],
                     None => around(center, radius),
@@ -623,6 +637,7 @@ impl DisplayList {
             obstacles.insert(obstacle, label.bounds);
             nodes.insert(key, label);
         }
+        drop(labels_total);
         let publication_error =
             (!undefined.is_empty()).then(|| msg::publication_error(undefined.join(" ")));
         let mut warnings = scene.geometry.warnings();

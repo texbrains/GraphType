@@ -1529,3 +1529,72 @@ fn append_document_remaps_the_entire_editable_drawing_without_replacing_target()
     assert!(result["document"].get("publication").is_none());
     blank.finish();
 }
+
+#[test]
+fn expanded_capacity_preserves_native_merge_history_and_atomic_failure() {
+    // Exercise the actual JSON session with a 1024-object donor and 2048-object
+    // merged model. Hide point names for this protocol correctness test;
+    // dense visible labels are exercised separately by the performance benchmark.
+    use graphtype::{Edit, Editor};
+    let source = (0..1024)
+        .map(|i| format!("P{i}=({},{})\n", i % 32, i / 32))
+        .collect::<String>();
+    let mut builder = Editor::default();
+    builder
+        .edit(vec![Edit::Apply { source }], false, |_, _| Ok(()))
+        .unwrap();
+    let mut donor = builder.current().document().clone();
+    for item in donor.objects.values_mut() {
+        item.label_hidden = true;
+    }
+    let donor = serde_json::to_value(donor).unwrap();
+    let mut app = Client::start("--session", None);
+    let opened = app.request(json!({"op":"open","document":donor}));
+    assert_eq!(opened["ok"], true, "{opened}");
+    let before = app.request(json!({"op":"inspect"}));
+    assert_eq!(
+        before["document"]["objects"].as_object().unwrap().len(),
+        1024
+    );
+
+    let joined = app.request(json!({"op":"appendDocument","document":donor}));
+    assert_eq!(joined["ok"], true, "{joined}");
+    let merged = app.request(json!({"op":"inspect"}));
+    assert_eq!(
+        merged["document"]["objects"].as_object().unwrap().len(),
+        2048
+    );
+    assert!(merged["document"]["objects"].get("P0_2").is_some());
+    let original = &merged["document"];
+    let revision = merged["revision"].clone();
+    let copied = app.request(json!({"op":"copy","names":["P0"]}));
+    for bad in [
+        json!({"op":"append","source":"Extra=(0,0)"}),
+        json!({"op":"paste","payload":copied["payload"],"offset":[0,0]}),
+        json!({"op":"appendDocument","document":donor}),
+        json!({"op":"apply","source":format!("{}\nExtra=(0,0)",original["source"].as_str().unwrap())}),
+    ] {
+        let rejected = app.request(bad);
+        assert_eq!(rejected["ok"], false, "{rejected}");
+        assert!(
+            rejected["error"].as_str().unwrap().contains("2048"),
+            "{rejected}"
+        );
+        let now = app.request(json!({"op":"inspect"}));
+        assert_eq!(now["revision"], revision);
+        assert_eq!(&now["document"], original);
+    }
+    assert_eq!(app.request(json!({"op":"undo"}))["ok"], true);
+    assert_eq!(
+        app.request(json!({"op":"inspect"}))["document"],
+        before["document"]
+    );
+    assert_eq!(app.request(json!({"op":"redo"}))["ok"], true);
+    assert_eq!(app.request(json!({"op":"inspect"}))["document"], *original);
+    assert_eq!(
+        app.request(json!({"op":"open","document":original}))["ok"],
+        true
+    );
+    assert_eq!(app.request(json!({"op":"inspect"}))["document"], *original);
+    app.finish();
+}

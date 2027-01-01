@@ -23,6 +23,7 @@ add_custom_target(GraphTypeEngine
 
 add_library(GraphTypeSession STATIC
     ui/engine.cpp ui/engine.h ui/session.cpp ui/session.h ui/snapshot.cpp
+    ui/profile.cpp ui/profile.h
     ui/recovery.cpp ui/recovery.h)
 target_compile_features(GraphTypeSession PUBLIC cxx_std_23)
 target_include_directories(GraphTypeSession PUBLIC ui)

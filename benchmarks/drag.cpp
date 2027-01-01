@@ -1,5 +1,6 @@
 #include "test_helpers.h"
 #include "theme.h"
+#include "profile.h"
 #include "translations.h"
 
 #include <QElapsedTimer>
@@ -10,12 +11,12 @@
 #include <QTemporaryDir>
 
 #include <algorithm>
-#include <array>
+#include <vector>
 #include <cstdio>
 #include <string_view>
 
 namespace {
-constexpr int samples = 100;
+int samples = 100; // Adjustable stress run length; ordinary benchmark remains 100.
 enum class Mode { Latency, Pipeline, Burst };
 
 QPoint target(QPoint start, int i, bool complex) {
@@ -36,6 +37,7 @@ public:
     int lastPainted = 0;
     int distinct = 0;
     int events = 0;
+    Profile::Key appliedKey;
 
     bool eventFilter(QObject *, QEvent *event) override {
         if (event->type() == QEvent::Paint) {
@@ -43,16 +45,19 @@ public:
             if (lastPainted != applied && static_cast<QPaintEvent *>(event)->region().contains(position)) {
                 lastPainted = applied;
                 ++distinct;
+                Profile::mark("benchmark_paint_match", appliedKey);
             }
         }
         return false;
     }
 };
 
-void measure(Studio &studio, Canvas *canvas, QPoint start, Mode mode, bool complex) {
+void measure(Studio &studio, Canvas *canvas, QPoint start, Mode mode, bool complex, int objects) {
+    Profile::mark(mode == Mode::Latency ? "benchmark_latency_begin" :
+                  mode == Mode::Pipeline ? "benchmark_pipeline_begin" : "benchmark_burst_begin", {}, objects);
     PaintCounter paints;
     canvas->installEventFilter(&paints);
-    std::array<QPointF, samples> positions;
+    std::vector<QPointF> positions(samples);
     int sent = 0, matched = 0;
     auto move = [&] { mouse(canvas, QEvent::MouseMove, target(start, sent, complex)); };
     QObject::connect(canvas, &Canvas::moved, &paints, [&](const QString &name, double x, double y, bool preview) {
@@ -65,6 +70,7 @@ void measure(Studio &studio, Canvas *canvas, QPoint start, Mode mode, bool compl
         check(it != end, "Unexpected or out-of-order preview");
         matched = int(it - positions.begin()) + 1;
         paints.position = target(start, matched - 1, complex);
+        paints.appliedKey = Profile::current();
         ++paints.applied;
         // Issue the next request before Qt paints the current response.
         if (mode == Mode::Pipeline && sent < samples)
@@ -79,7 +85,7 @@ void measure(Studio &studio, Canvas *canvas, QPoint start, Mode mode, bool compl
 
     QElapsedTimer timer;
     if (mode == Mode::Latency) {
-        std::array<double, samples> times, handlers;
+        std::vector<double> times(samples), handlers(samples);
         double total = 0;
         for (int i = 0; i < samples; ++i) {
             timer.start();
@@ -92,10 +98,16 @@ void measure(Studio &studio, Canvas *canvas, QPoint start, Mode mode, bool compl
         check(paints.distinct == samples, "Missing individually painted preview");
         std::sort(times.begin(), times.end());
         std::sort(handlers.begin(), handlers.end());
-        std::printf(" (100 frames, ms) median %.2f  p95 %.2f  max %.2f\n",
-                    (times[49] + times[50]) / 2, times[94], times.back());
+        auto median = [](const std::vector<double> &values) {
+            return (values[(values.size() - 1) / 2] + values[values.size() / 2]) / 2;
+        };
+        auto percentile = [](const std::vector<double> &values, size_t percent) {
+            return values[(values.size() * percent + 99) / 100 - 1];
+        };
+        std::printf(" (%d frames, ms) median %.2f  p95 %.2f  max %.2f  p99 %.2f\n",
+                    samples, median(times), percentile(times, 95), times.back(), percentile(times, 99));
         std::printf("  serialized: %.2f ms total, %.1f painted/s, handler median %.4f ms\n",
-                    total, 1000 * samples / total, (handlers[49] + handlers[50]) / 2);
+                    total, 1000 * samples / total, median(handlers));
     } else {
         timer.start();
         move();
@@ -119,21 +131,49 @@ void measure(Studio &studio, Canvas *canvas, QPoint start, Mode mode, bool compl
         }
     }
     canvas->removeEventFilter(&paints);
+    Profile::mark(mode == Mode::Latency ? "benchmark_latency_end" :
+                  mode == Mode::Pipeline ? "benchmark_pipeline_end" : "benchmark_burst_end", {}, objects);
 }
 }
 
 int main(int argc, char **argv) {
     bool mixedOnly = false;
+    int mixedBlocks = 64;
+    QString trajectoryPath, imagePath;
     // Consume benchmark-specific flags before the application's language parser.
     for (int i = 1; i < argc;) {
-        if (std::string_view(argv[i]) == "--mixed-only") {
+        const std::string_view option(argv[i]);
+        int consumed = 0;
+        if (option == "--mixed-only") {
             mixedOnly = true;
-            for (int j = i; j < argc; ++j) argv[j] = argv[j + 1];
-            --argc;
+            consumed = 1;
+        } else if (option == "--blocks") {
+            check(i + 1 < argc, "--blocks needs a nonnegative integer");
+            bool ok = false;
+            mixedBlocks = QString::fromUtf8(argv[i + 1]).toInt(&ok);
+            check(ok && mixedBlocks >= 0 && mixedBlocks <= 371, "Invalid mixed block count");
+            mixedOnly = true;
+            consumed = 2;
+        } else if (option == "--samples") {
+            check(i + 1 < argc, "--samples needs an integer");
+            bool ok = false;
+            samples = QString::fromUtf8(argv[i + 1]).toInt(&ok);
+            check(ok && samples >= 2 && samples <= 10000, "Invalid sample count");
+            consumed = 2;
+        } else if (option == "--trajectory-out" || option == "--image-out") {
+            check(i + 1 < argc, "Output option needs a file path");
+            (option == "--trajectory-out" ? trajectoryPath : imagePath) = QString::fromUtf8(argv[i + 1]);
+            consumed = 2;
+        }
+        if (consumed) {
+            for (int j = i; j <= argc - consumed; ++j) argv[j] = argv[j + consumed];
+            argc -= consumed;
         } else {
             ++i;
         }
     }
+    check((trajectoryPath.isEmpty() && imagePath.isEmpty()) || mixedOnly,
+          "Output options require --mixed-only or --blocks");
     QApplication app(argc, argv);
     configureApplication(app);
     Translations translations(app);
@@ -161,14 +201,14 @@ int main(int argc, char **argv) {
             auto doc = QJsonDocument::fromJson(file.readAll()).object();
             file.close();
             if (mixed) {
-                // Same 64 five-object blocks as scene.py (511 declarations).
+                // Same five-object blocks as scene.py; 64 yield 511 declarations.
                 // Generate the persisted fixture through the engine so all
                 // IDs, styles and framing remain valid.
                 Session generator;
                 check(request(generator, {{"op", "open"}, {"document", doc}})["ok"].toBool(), "Mixed fixture open failed");
                 QStringList lines;
                 QString previous = "P0";
-                for (int i = 0; i < 64; ++i) {
+                for (int i = 0; i < mixedBlocks; ++i) {
                     const auto p = QString("StressP%1").arg(i);
                     const auto c = QString("StressCircle%1").arg(i);
                     lines << QString("%1=midpoint(%2,X%3)").arg(p, previous).arg(i % 16)
@@ -178,9 +218,10 @@ int main(int argc, char **argv) {
                           << QString("StressMeasure%1=measure(%2)").arg(i).arg(c);
                     previous = p;
                 }
-                check(request(generator, {{"op", "append"}, {"source", lines.join('\n')}})["ok"].toBool(), "Mixed fixture append failed");
+                if (mixedBlocks)
+                    check(request(generator, {{"op", "append"}, {"source", lines.join('\n')}})["ok"].toBool(), "Mixed fixture append failed");
                 doc = request(generator, {{"op", "inspect"}})["document"].toObject();
-                check(doc["objects"].toObject().size() == 511, "Wrong mixed fixture object count");
+                check(doc["objects"].toObject().size() == 191 + 5 * mixedBlocks, "Wrong mixed fixture object count");
                 check(mixedFixture.isValid(), "Cannot create temporary mixed drawing");
                 fileName = mixedFixture.filePath("mixed.gtype");
                 QFile output(fileName);
@@ -211,22 +252,46 @@ int main(int argc, char **argv) {
         const auto anchors = points(request(reference, command));
         check(anchors.contains("P0"), "Missing benchmark handle");
         const auto start = location(*canvas, anchors["P0"]);
-        std::printf("%s | open/apply to idle %.2f ms\n",
-                    mixed ? "511-object mixed complete quadrilateral" : complex ? "191-object complete quadrilateral" :
-                    (fanOut ? "255 dependent segments" : "512 labeled points"), loadMs);
+        const int count = mixed ? 191 + mixedBlocks * 5 : complex ? 191 : fanOut ? 511 : 512;
+        const auto description = mixed ? QString("%1-object mixed complete quadrilateral").arg(count)
+            : complex ? QString("191-object complete quadrilateral")
+            : fanOut ? QString("255 dependent segments") : QString("512 labeled points");
+        std::printf("%s | open/apply to idle %.2f ms\n", qPrintable(description), loadMs);
         QString committed;
         for (Mode mode : {Mode::Latency, Mode::Pipeline, Mode::Burst}) {
+            QJsonArray movements;
+            QMetaObject::Connection capture;
+            if (!trajectoryPath.isEmpty() && mode == Mode::Latency) {
+                capture = QObject::connect(canvas, &Canvas::moved, &studio,
+                    [&](const QString &name, double x, double y, bool preview) {
+                        check(name == "P0", "Unexpected trajectory object");
+                        movements.append(QJsonArray{x, y, preview});
+                    });
+            }
             mouse(canvas, QEvent::MouseButtonPress, start);
             QApplication::processEvents();
             for (int i = -5; i < 0; ++i) {
                 mouse(canvas, QEvent::MouseMove, target(start, i, complex));
                 waitIdle(studio);
             }
-            measure(studio, canvas, start, mode, complex);
+            measure(studio, canvas, start, mode, complex, count);
             mouse(canvas, QEvent::MouseButtonRelease, target(start, samples - 1, complex));
             waitIdle(studio);
-            if (mode == Mode::Latency)
+            if (capture) {
+                QObject::disconnect(capture);
+                check(movements.size() == samples + 6, "Incomplete world trajectory");
+                QFile output(trajectoryPath);
+                check(output.open(QIODevice::WriteOnly | QIODevice::Truncate), "Cannot write world trajectory");
+                const auto report = QJsonDocument(QJsonObject{{"blocks", mixedBlocks}, {"warmup", 5},
+                    {"moves", movements}}).toJson(QJsonDocument::Compact);
+                check(output.write(report) == report.size(), "Cannot save world trajectory");
+            }
+            if (mode == Mode::Latency) {
                 committed = editor->toPlainText();
+                // Correctness-only comparison after timing has stopped.
+                if (!imagePath.isEmpty())
+                    check(canvas->grab().save(imagePath), "Cannot save committed canvas comparison");
+            }
             check(committed != source && editor->toPlainText() == committed, "Inconsistent drag commit");
             check(undo && undo->isEnabled(), "Cannot undo benchmark drag");
             undo->click();

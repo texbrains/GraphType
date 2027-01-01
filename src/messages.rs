@@ -292,9 +292,24 @@ message!(
     "名称“{name}”重复"
 );
 message!(
-    declaration_limit,
-    "A drawing can contain up to 512 declarations.",
-    "图稿最多包含 512 条声明"
+    declaration_limit(max),
+    "A drawing can contain up to {max} declarations.",
+    "图稿最多包含 {max} 条声明"
+);
+message!(
+    source_budget(max),
+    "Drawing source exceeds the {max}-byte input budget.",
+    "图稿源码超过 {max} 字节的输入上限"
+);
+message!(
+    reference_budget(max),
+    "A drawing can contain up to {max} reference slots.",
+    "图稿最多包含 {max} 个引用参数"
+);
+message!(
+    legend_budget(max),
+    "A legend can contain up to {max} entries.",
+    "图例最多包含 {max} 个条目"
 );
 
 message!(

@@ -1,5 +1,6 @@
 //! Spatial queries for labels in page coordinates.
 use crate::Point;
+use std::collections::HashSet;
 
 pub(crate) type Bounds = [f64; 4];
 
@@ -193,6 +194,9 @@ struct Indexed {
 pub(crate) struct Obstacles {
     rows: [Vec<Indexed>; ROWS],
     wide: Vec<Obstacle>,
+    // Large finite shapes often coincide in periodic/deep constructions.
+    // Exact bitwise equality is enough; do not merge merely nearby shapes.
+    wide_geometry: HashSet<[u64; 6]>,
     pub(crate) unbounded: bool,
 }
 
@@ -201,6 +205,7 @@ impl Obstacles {
         Self {
             rows: std::array::from_fn(|_| Vec::new()),
             wide: Vec::new(),
+            wide_geometry: HashSet::new(),
             unbounded: false,
         }
     }
@@ -210,7 +215,36 @@ impl Obstacles {
             || bounds[2] - bounds[0] > 120.
             || bounds[3] - bounds[1] > 128.
         {
-            self.wide.push(item);
+            let key = match item {
+                Obstacle::Ring((x, y), radius, stroke) => Some([
+                    0,
+                    x.to_bits(),
+                    y.to_bits(),
+                    radius.to_bits(),
+                    stroke.to_bits(),
+                    0,
+                ]),
+                Obstacle::Edge((x, y), (u, v), stroke) => Some([
+                    1,
+                    x.to_bits(),
+                    y.to_bits(),
+                    u.to_bits(),
+                    v.to_bits(),
+                    stroke.to_bits(),
+                ]),
+                Obstacle::Line((x, y), (u, v), stroke) => Some([
+                    2,
+                    x.to_bits(),
+                    y.to_bits(),
+                    u.to_bits(),
+                    v.to_bits(),
+                    stroke.to_bits(),
+                ]),
+                _ => None,
+            };
+            if key.is_none_or(|key| self.wide_geometry.insert(key)) {
+                self.wide.push(item);
+            }
         } else {
             let range = tiles(bounds);
             let indexed = Indexed {
@@ -237,7 +271,7 @@ impl Obstacles {
                         .then_some(&item.obstacle)
                 })
             })
-            .chain(&self.wide)
+            .chain(self.wide.iter().rev())
     }
 
     pub(crate) fn fits(&self, (x, y): Point, (w, h): Point) -> bool {
@@ -297,13 +331,12 @@ pub(crate) fn label_position_with_hint(
     };
     let guessed = hint.map(|(hx, hy)| {
         (0..48)
-            .min_by(|&a, &b| {
-                let cost = |i| {
-                    let (px, py) = candidate(i);
-                    (hx - px).powi(2) + (hy - py).powi(2)
-                };
-                cost(a).total_cmp(&cost(b))
+            .map(|i| {
+                let (px, py) = candidate(i);
+                (i, (hx - px).powi(2) + (hy - py).powi(2))
             })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
             .expect("candidate directions")
     });
     let mut best = (x, y);
@@ -427,6 +460,46 @@ mod tests {
                     label_position(p, radius, None, 0., &grid),
                     label_position(p, radius, None, 0., &exhaustive)
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_wide_obstacles_do_not_change_canonical_label_positions() {
+        let mut compact = Obstacles::new();
+        let mut exhaustive = Obstacles::new();
+        for _ in 0..32 {
+            for (item, bounds) in [
+                (
+                    Obstacle::Ring((410., 300.), 220., 2.),
+                    [188., 78., 632., 522.],
+                ),
+                (
+                    Obstacle::Ring((440., 300.), 220., 2.),
+                    [218., 78., 662., 522.],
+                ),
+                (
+                    Obstacle::Edge((0., 270.), (900., 330.), 2.),
+                    [-2., 268., 902., 332.],
+                ),
+                (
+                    Obstacle::Line((0., 200.), (1., 0.), 2.),
+                    [0., 198., 900., 202.],
+                ),
+            ] {
+                compact.insert(item, bounds);
+                exhaustive.wide.push(item);
+            }
+        }
+        assert_eq!(compact.wide.len(), 4);
+        for anchor in [(200., 100.), (440., 300.), (860., 320.), (-15., 310.)] {
+            for radius in [8., 24., 72.] {
+                for block in [None, Some((radius * 0.5, radius * 0.6))] {
+                    assert_eq!(
+                        label_position(anchor, radius, block, 0., &compact),
+                        label_position(anchor, radius, block, 0., &exhaustive)
+                    );
+                }
             }
         }
     }

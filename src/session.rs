@@ -78,6 +78,7 @@ fn text_edit(before: &str, after: &str) -> Value {
 }
 
 fn changes(scene: &Scene, before: &Scene) -> Value {
+    let _profile = graphtype::profile::span("rust_document_delta");
     let doc = scene.document();
     let old = before.document();
     let mut delta = json!({});
@@ -153,6 +154,7 @@ fn changes(scene: &Scene, before: &Scene) -> Value {
 }
 
 fn graphics(reply: &mut Value, list: &DisplayList, previous: Option<&DisplayList>) {
+    let _profile = graphtype::profile::span("rust_graphics_delta");
     let mut updates = Vec::new();
     for (key, node) in &list.nodes {
         let old = previous.and_then(|last| last.nodes.get(key));
@@ -208,7 +210,9 @@ fn graphics(reply: &mut Value, list: &DisplayList, previous: Option<&DisplayList
     reply["remove"] = Value::Array(removed.collect());
     reply["center"] = json!(list.frame.center);
     reply["scale"] = list.frame.scale.into();
+    let bounds = graphtype::profile::span("rust_content_bounds");
     reply["contentBounds"] = json!(list.automatic_region());
+    drop(bounds);
 }
 
 #[derive(Default)]

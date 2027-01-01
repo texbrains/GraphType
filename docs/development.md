@@ -96,9 +96,22 @@ All modes include IPC and painting in a hidden Qt window. The benchmark excludes
 
 Run `python benchmarks/scene.py build/rust/release/graphtype.exe` separately from the desktop benchmark. It reports cold open/apply, 100 request/response previews per round, commit, undo, SVG publication, JSON bytes, upsert counts, frame and SVG digests, and peak Windows working set. The native drawing is extended to 351 and 511 declarations with deep midpoint chains, circles, edges, unique formulas and dynamic measurements; it verifies committed source and SVG after one undo. `--manual-labels` is a diagnostic mode to separate automatic label placement cost from the remaining pipeline. Do not compare the headless numbers directly to Qt painting times.
 
-### Planned segmented performance study
+### Segmented performance diagnostics and object budgets
 
-The existing headless benchmark includes engine computation, layout and JSON round trips; the desktop benchmark adds the Qt mouse, session and painting path. Do not subtract different input traces to infer Qt or IPC overhead. The [proposed segmented performance and capacity study](07-validation.md#交互性能与对象容量专项设计) calls for correlated request/frame identifiers, queue and serialization timings, isolated frame replay, dirty-region and painter timings, a controlled same-trace A/B and independent logical-object / instance / sample / render-primitive budgets. The 512-declaration cap and 32 MiB native input limit remain in force; the larger capacity targets are experiments, not implemented limits.
+Enable opt-in, per-process traces with the environment variable `GRAPHTYPE_PROFILE_DIR`. The Qt process records bounded timing events, the Rust session writes aggregate per-request phase durations; no timing output is mixed into the normal JSON replies. Avoid leaving profiling enabled in day-to-day sessions. Use a fresh trace directory to avoid mixing unrelated runs. The benchmark captures actual world coordinates, including warmups and final release, for headless replay on the same trajectory:
+
+```powershell
+$env:GRAPHTYPE_PROFILE_DIR = (Join-Path (Resolve-Path build) "profile-511")
+build/rust/release/GraphTypeBenchmark.exe --blocks 64 --language en --trajectory-out build/trajectory.json
+Remove-Item Env:GRAPHTYPE_PROFILE_DIR
+python benchmarks/profile_report.py build/profile-511
+python benchmarks/scene.py build/rust/release/graphtype.exe --trajectory build/trajectory.json --rounds 3 --baseline path/to/baseline/graphtype.exe
+```
+
+On macOS/Linux use the same command arguments with the native executable names, and set/unset the environment variable in the shell. Report counts as well as median/P95/P99/max; Qt timestamps share its process clock, engine spans are durations. Nested timings are non-additive; never infer Qt cost by subtracting different paths. The report distinguishes input, issued, applied, and painted previews. `--all-modes` includes pipeline and burst. `--blocks 0/32/64/166/371` (choose one integer on the Qt command) creates 191/351/511/1021/2046 declarations; Qt `--samples 20` selects a shorter exploratory pass, default 100. Python `--blocks 166 371 --frames 30 --rounds 1` tests the larger scenes, skips over-capacity old binaries when requested through `--baseline`, and still checks undo and SVG. The benchmark excludes real display presentation; snapping-off results do not characterize snapping-on performance.
+
+Current input protection: 2048 declarations, 16384 reference slots, 8 MiB UTF-8 source, 256 entries per legend, and 32 MiB native file reading. These are separate budgets; instances and computed samples must eventually have independent limits, not use thousands of declarations. Capacity allows editing and saving larger drawings, not a guarantee of smooth real-time layout at full density. See the [validation results and next experiments](07-validation.md#交互性能与对象容量专项设计).
+
 
 ## Core checks
 

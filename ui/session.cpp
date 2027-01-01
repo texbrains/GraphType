@@ -5,8 +5,15 @@
 
 Session::Session(std::unique_ptr<Engine> backend) : engine(std::move(backend)) {
     connect(engine.get(), &Engine::reply, this, [this](quint64 epoch, quint64 id, const QJsonObject &reply) {
-        if (epoch == generation && id == ticket && response)
+        if (epoch == generation && id == ticket && response) {
+            auto key = profileRequest;
+            if (Profile::enabled())
+                key.frame = reply["serial"].toInteger();
+            const Profile::Scope scope(key);
+            Profile::Span elapsed("gui_reply_apply");
+            Profile::mark("gui_reply");
             std::exchange(response, {})(reply);
+        }
     });
     connect(engine.get(), &Engine::lost, this, [this](quint64 epoch, const QString &reason) {
         if (epoch == generation)
@@ -45,8 +52,17 @@ void Session::drag(QJsonObject command, bool preview) {
         return;
     // Only the unsent tail of the current gesture can be replaced. A release
     // is a commit and forms a boundary even if the next drag starts at once.
-    if (!moves.empty() && moves.back().value("preview").toBool())
+    if (!moves.empty() && moves.back().value("preview").toBool()) {
+        if (Profile::enabled())
+            Profile::mark("drag_coalesced",
+                {traceSession, generation, 0, quint64(moves.back()["_profile_input"].toInteger()), 0});
         moves.pop_back();
+    }
+    if (Profile::enabled()) {
+        const auto input = Profile::current().input;
+        command["_profile_input"] = qint64(input);
+        Profile::mark("drag_enqueue", {traceSession, generation, 0, input, 0});
+    }
     dragging = preview;
     command["preview"] = preview;
     moves.push_back(std::move(command));
@@ -120,7 +136,17 @@ void Session::Step::request(const QJsonObject &command, Reply reply) const {
 void Session::send(const QJsonObject &command, Reply reply) {
     Q_ASSERT(!response);
     response = std::move(reply);
-    engine->send(generation, ++ticket, command);
+    ++ticket;
+    if (Profile::enabled()) {
+        profileRequest = {traceSession, generation, ticket, quint64(command["_profile_input"].toInteger()), 0};
+        Profile::mark("request_dispatch", profileRequest);
+        auto wire = command;
+        wire.remove("_profile_input");
+        wire["_profile"] = Profile::toJson(profileRequest);
+        engine->send(generation, ticket, wire);
+    } else {
+        engine->send(generation, ticket, command);
+    }
 }
 
 void Session::accept(const QJsonObject &command, const QJsonObject &reply, Reply done) {

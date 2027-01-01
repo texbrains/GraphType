@@ -1,4 +1,5 @@
 #include "engine.h"
+#include "profile.h"
 
 #include <QCoreApplication>
 #include <QJsonDocument>
@@ -52,7 +53,11 @@ public:
             return;
         Q_ASSERT(command.isEmpty());
         current = request;
+        if (Profile::enabled())
+            profileKey = Profile::fromJson(message["_profile"].toObject());
+        Profile::Span encode("qt_request_json", profileKey);
         command = QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
+        encode.finish(command.size());
         if (process.state() == QProcess::NotRunning) {
             timeout.start(3000);
             process.start();
@@ -70,8 +75,10 @@ private:
         if (failed)
             return;
         timeout.start(responseTimeout);
+        Profile::mark("ipc_write_start", profileKey, command.size());
         if (process.write(command) != command.size())
             writeFailed();
+        Profile::mark("ipc_write_end", profileKey, command.size());
     }
 
     void read() {
@@ -80,6 +87,8 @@ private:
         // An export can contain entire fonts. Scan each chunk once, and treat progress
         // on the pipe as a response even when the final newline has not arrived.
         const auto chunk = process.readAllStandardOutput();
+        if (incoming.isEmpty())
+            Profile::mark("ipc_first_byte", profileKey, chunk.size());
         const auto end = chunk.indexOf('\n');
         if (command.isEmpty() || (end >= 0 && end != chunk.size() - 1))
             return fail(Engine::tr("The drawing engine returned an invalid response."));
@@ -88,12 +97,18 @@ private:
             timeout.start();
             return;
         }
+        Profile::mark("ipc_reply_bytes", profileKey, incoming.size());
+        Profile::Span decode("qt_reply_json", profileKey);
         const auto response = QJsonDocument::fromJson(incoming).object();
+        decode.finish(incoming.size());
         if (!response["ok"].isBool() || (!response["ok"].toBool() && !response["error"].isString()))
             return fail(Engine::tr("The drawing engine returned an invalid response."));
         timeout.stop();
         command.clear();
         incoming.clear();
+        if (Profile::enabled())
+            profileKey.frame = response["serial"].toInteger();
+        Profile::mark("ipc_worker_emit", profileKey);
         emit received(current, response);
     }
 
@@ -124,6 +139,7 @@ private:
     QTimer timeout{this};
     const int responseTimeout;
     quint64 current = 0;
+    Profile::Key profileKey;
     QByteArray command;
     QByteArray incoming;
     bool failed = false;
