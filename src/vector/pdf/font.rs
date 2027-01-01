@@ -304,7 +304,7 @@ impl StaticSubset {
             max_component_elements: Some(0),
             max_component_depth: Some(0),
         };
-        let cmap = Cmap::from_mappings(mappings.into_iter()).map_err(error)?;
+        let cmap = Cmap::from_mappings(mappings).map_err(error)?;
         let name=Name::new([(0,"Copyright 2014-2021 Adobe; derived from the bundled Noto Sans SC under SIL OFL 1.1".into()),(1,"GraphType Text".into()),(2,format!("Weight {}",self.weight)),(3,self.name.clone()),(4,self.name.clone()),(5,"Version 1.0".into()),(6,self.name.clone()),(13,OFL.into()),(14,"https://scripts.sil.org/OFL".into())].into_iter().map(|(id,s)|NameRecord::new(3,1,0x409,NameId::new(id),s.into())).collect());
         let os2 = Os2 {
             us_weight_class: self.weight,
