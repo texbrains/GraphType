@@ -96,6 +96,10 @@ All modes include IPC and painting in a hidden Qt window. The benchmark excludes
 
 Run `python benchmarks/scene.py build/rust/release/graphtype.exe` separately from the desktop benchmark. It reports cold open/apply, 100 request/response previews per round, commit, undo, SVG publication, JSON bytes, upsert counts, frame and SVG digests, and peak Windows working set. The native drawing is extended to 351 and 511 declarations with deep midpoint chains, circles, edges, unique formulas and dynamic measurements; it verifies committed source and SVG after one undo. `--manual-labels` is a diagnostic mode to separate automatic label placement cost from the remaining pipeline. Do not compare the headless numbers directly to Qt painting times.
 
+### Planned segmented performance study
+
+The existing headless benchmark includes engine computation, layout and JSON round trips; the desktop benchmark adds the Qt mouse, session and painting path. Do not subtract different input traces to infer Qt or IPC overhead. The [proposed segmented performance and capacity study](07-validation.md#交互性能与对象容量专项设计) calls for correlated request/frame identifiers, queue and serialization timings, isolated frame replay, dirty-region and painter timings, a controlled same-trace A/B and independent logical-object / instance / sample / render-primitive budgets. The 512-declaration cap and 32 MiB native input limit remain in force; the larger capacity targets are experiments, not implemented limits.
+
 ## Core checks
 
 These commands require Rust and Git. They run separately from CTest.
