@@ -4,6 +4,8 @@
 #include <QAction>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QDialogButtonBox>
+#include <QLineEdit>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -146,15 +148,22 @@ void checkPrintPreview() {
         if (auto *save = qobject_cast<QFileDialog *>(modal)) {
             check(save->objectName() == "printedPdfFile" && save->acceptMode() == QFileDialog::AcceptSave,
                   "Unexpected PDF destination chooser");
-            // QFileSystemModel populates directories asynchronously. Select a
-            // confirmed folder and basename, then wait for the exact destination.
+            // A nonnative QFileDialog can ignore selectFile() for a new file
+            // when the filename edit already contains the suggested basename
+            // (reproduced with Qt 6.12.1 on Linux). Drive the actual editor and
+            // Save button instead; verify the selected path before submitting.
             const QFileInfo chosen(target);
             save->setDirectory(chosen.absolutePath());
-            save->selectFile(chosen.fileName());
-            if (save->selectedFiles() != QStringList{chosen.absoluteFilePath()})
-                return;
+            auto *filename = save->findChild<QLineEdit *>("fileNameEdit");
+            auto *buttons = save->findChild<QDialogButtonBox *>();
+            auto *submit = buttons ? buttons->button(QDialogButtonBox::Save) : nullptr;
+            check(filename && submit, "Missing PDF filename editor or Save button");
+            filename->setText(chosen.fileName());
+            check(save->selectedFiles() == QStringList{chosen.absoluteFilePath()},
+                  "PDF filename editor did not select the exact destination");
+            check(submit->isEnabled(), "PDF Save button did not accept the filename");
             sawSave = true;
-            static_cast<QDialog *>(save)->accept();
+            submit->click();
             return;
         }
         check(modal->objectName() == "printPreviewDialog", "Unexpected second print dialog");
