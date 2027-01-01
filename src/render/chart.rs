@@ -22,6 +22,7 @@ struct Chart<'a> {
     parts: Vec<(u64, Graphic)>,
     size: f64,
     unbounded: bool,
+    math_font: crate::MathFont,
 }
 
 fn rectangle((x, y): Point, (w, h): Point) -> Bounds {
@@ -105,7 +106,13 @@ impl Chart<'_> {
     }
 
     fn measure(&self, slot: usize, content: Content) -> Result<Arc<Ink>, String> {
-        typeset(&self.decl.name, self.item, content, self.prior(slot, true))
+        typeset(
+            &self.decl.name,
+            self.item,
+            content,
+            self.prior(slot, true),
+            self.math_font,
+        )
     }
 
     fn add(
@@ -451,6 +458,7 @@ pub(super) fn draw(
         previous,
         parts: Vec::new(),
         unbounded: obstacles.unbounded,
+        math_font: scene.doc.math_font,
         size: item
             .style
             .font_size

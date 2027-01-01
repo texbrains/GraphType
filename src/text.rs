@@ -1,6 +1,6 @@
 //! Text annotations in paper coordinates. A formula is an indivisible inline object.
 use crate::labels::{measure, Layout};
-use crate::{messages as msg, syntax::validate_formula};
+use crate::{messages as msg, syntax::validate_formula, MathFont};
 use std::{collections::BTreeMap, sync::Arc};
 use unicode_linebreak::{linebreaks, BreakOpportunity};
 use unicode_segmentation::UnicodeSegmentation;
@@ -76,11 +76,11 @@ struct Line {
 }
 
 impl Line {
-    fn append(&mut self, text: &str, size: f64, math: bool) -> Result<(), String> {
+    fn append(&mut self, text: &str, size: f64, math: bool, font: MathFont) -> Result<(), String> {
         if text.is_empty() {
             return Ok(());
         }
-        let layout = measure(text, size, math)?;
+        let layout = measure(text, size, math, font)?;
         let x = self.advance;
         self.advance += layout.advance;
         self.ascent = self.ascent.max(layout.ascent);
@@ -135,26 +135,32 @@ impl Block {
         })
     }
 
-    fn line(&self, mut start: usize, end: usize) -> Result<Line, String> {
+    fn line(&self, mut start: usize, end: usize, font: MathFont) -> Result<Line, String> {
         let mut line = Line::default();
         let text = &self.content.text;
         for (&offset, latex) in self.content.math.range(start..end) {
-            line.append(&text[start..offset], self.size, false)?;
-            line.append(latex, self.size, true)?;
+            line.append(&text[start..offset], self.size, false, font)?;
+            line.append(latex, self.size, true, font)?;
             start = offset + OBJECT.len_utf8();
         }
-        line.append(text[start..end].trim_end(), self.size, false)?;
+        line.append(text[start..end].trim_end(), self.size, false, font)?;
         Ok(line)
     }
 
     // Search short prefixes first, then bisect. Each candidate is shaped as a
     // whole line so wrapping preserves kerning, ligatures and word boundaries.
-    fn fit(&self, start: usize, ends: &[usize], width: f64) -> Result<(usize, Line), String> {
+    fn fit(
+        &self,
+        start: usize,
+        ends: &[usize],
+        width: f64,
+        font: MathFont,
+    ) -> Result<(usize, Line), String> {
         let (mut count, mut limit) = (0, ends.len() + 1);
         let mut candidate = 1;
         let mut best = None;
         while count + 1 < limit {
-            let line = self.line(start, ends[candidate - 1])?;
+            let line = self.line(start, ends[candidate - 1], font)?;
             if line.advance <= width {
                 count = candidate;
                 best = Some(line);
@@ -171,7 +177,7 @@ impl Block {
             .ok_or_else(|| msg::text_overflow(width))
     }
 
-    pub(crate) fn layout(&self) -> Result<Vec<Fragment>, String> {
+    pub(crate) fn layout(&self, font: MathFont) -> Result<Vec<Fragment>, String> {
         let text = &self.content.text;
         let mut lines = Vec::new();
         let mut ends = Vec::new();
@@ -191,14 +197,14 @@ impl Block {
                 ends.push(end);
                 let mut remaining = &ends[..];
                 while !remaining.is_empty() {
-                    let (count, line) = self.fit(start, remaining, width)?;
+                    let (count, line) = self.fit(start, remaining, width, font)?;
                     lines.push(line);
                     start = remaining[count - 1];
                     remaining = &remaining[count..];
                 }
                 ends.clear();
             } else {
-                lines.push(self.line(start, end)?);
+                lines.push(self.line(start, end, font)?);
                 start = end;
             }
         }
@@ -252,7 +258,7 @@ mod tests {
             ["300", "right", "0", "24", "0.5"].into_iter(),
         )
         .unwrap();
-        let parts = block.layout().unwrap();
+        let parts = block.layout(MathFont::default()).unwrap();
         assert_eq!(parts.len(), 5);
         let top = &parts[..4];
         let (bottom, x, y) = &parts[4];
@@ -266,11 +272,13 @@ mod tests {
 
     #[test]
     fn wrap_at_spaces_and_respect_blank_lines_and_nonbreaking_units() {
-        let single = measure("time", 24., false).unwrap().advance;
+        let single = measure("time", 24., false, MathFont::default())
+            .unwrap()
+            .advance;
         let mut block =
             Block::parse(r#""time time\n\ntime""#, ["auto", "center"].into_iter()).unwrap();
         block.width = Some(single + 1.);
-        let runs = block.layout().unwrap();
+        let runs = block.layout(MathFont::default()).unwrap();
         assert_eq!(runs.len(), 3);
         assert!((runs[0].1 - 0.5).abs() < 1e-6);
         assert!(runs[0].2 < runs[1].2);
@@ -278,6 +286,6 @@ mod tests {
 
         let mut units = Block::parse(r#""time\u00a0time""#, std::iter::empty()).unwrap();
         units.width = block.width;
-        assert!(units.layout().is_err());
+        assert!(units.layout(MathFont::default()).is_err());
     }
 }

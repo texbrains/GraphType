@@ -90,6 +90,9 @@ void Studio::createCommands() {
     c.publicationScale = add("publicationScale", QT_TR_NOOP("Document scale"), {}, &Studio::editPublicationScale);
     c.publicationScale->setProperty("translationDetail", QString::fromUtf8(QT_TR_NOOP("Set the document model unit and physical publication scale.")));
     c.publicationScale->setStatusTip(tr("Set the document model unit and physical publication scale."));
+    c.mathFont = add("mathFont", QT_TR_NOOP("Math font"), {}, &Studio::editMathFont);
+    c.mathFont->setProperty("translationDetail", QString::fromUtf8(QT_TR_NOOP("Choose the mathematical font for this drawing.")));
+    c.mathFont->setStatusTip(tr("Choose the mathematical font for this drawing."));
     c.restart = add("restartEngine", QT_TR_NOOP("Restart drawing engine…"), {}, [this] {
         if (canUndo || canRedo) {
             QMessageBox dialog(QMessageBox::Question, commands.restart->text(),
@@ -467,6 +470,7 @@ void Studio::updateCommands() {
     enable(c.exportDrawing, drawing);
     enable(c.print, drawing);
     enable(c.publicationScale, drawing);
+    enable(c.mathFont, drawing);
     enable(c.math, drawing);
     enable(c.rename, object && single && !locked, unlock);
     enable(c.copy, object);

@@ -101,6 +101,7 @@ private:
                            DocumentIo::Stamp *written = nullptr);
     void exportDrawing();
     void editPublicationScale();
+    void editMathFont();
     void storeExportFile(const QString &filename, const QString &format,
                          const QJsonObject &options, Completion done);
     void printDrawing();
@@ -129,7 +130,7 @@ private:
     QLabel *notice;
     QLabel *summary;
     struct Commands {
-        QAction *newFile, *open, *appendDrawing, *fileAssociation, *save, *saveAs, *exportDrawing, *print, *recover, *publicationScale;
+        QAction *newFile, *open, *appendDrawing, *fileAssociation, *save, *saveAs, *exportDrawing, *print, *recover, *publicationScale, *mathFont;
         QAction *undo, *redo, *sidebar, *fit, *shortcuts, *restart, *openLogs, *exportLogs;
         QAction *palette, *examples, *math, *zoomIn, *zoomOut, *resetView, *resetLabel, *fitView, *paperPreview;
         QAction *rename, *color, *style, *addMeasurement, *locate, *apply, *restore;

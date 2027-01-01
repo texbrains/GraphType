@@ -191,6 +191,32 @@ static QString extension(const QString &format) {
     return format == "pdf" || format == "emf" ? format : "svg";
 }
 
+void Studio::editMathFont() {
+    QDialog dialog(this);
+    dialog.setObjectName("documentMathFont");
+    dialog.setWindowTitle(tr("Math font"));
+    auto *layout = new QVBoxLayout(&dialog);
+    auto *hint = new QLabel(tr("Changes formulas, point labels, and mathematical tick labels in this drawing. Ordinary text keeps its current font."));
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    auto *form = new QFormLayout;
+    auto *font = new QComboBox;
+    font->setObjectName("mathFontPreset");
+    font->addItem(tr("Computer Modern (default)"), "computerModern");
+    font->addItem(tr("Times (newtx)"), "times");
+    font->setCurrentIndex(document["mathFont"].toString() == "times" ? 1 : 0);
+    form->addRow(tr("Math font"), font);
+    layout->addLayout(form);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(&session, &Session::interrupted, &dialog, &QDialog::reject);
+    dialog.setMinimumWidth(420);
+    if (dialog.exec() == QDialog::Accepted)
+        session.submit({{"op", "mathFont"}, {"font", font->currentData().toString()}});
+}
+
 void Studio::editPublicationScale() {
     QDialog dialog(this);
     dialog.setObjectName("documentScale");
@@ -246,7 +272,7 @@ void Studio::exportDrawing() {
         return;
     const QStringList filters{tr("SVG with outlined text (*.svg)"), tr("SVG with editable text (*.svg)"),
                               tr("SVG with embedded font subsets (*.svg)"), tr("TikZ source (*.tex)"),
-                              tr("PDF document (*.pdf)"), tr("Enhanced Metafile (*.emf)")};
+                              tr("PDF with searchable text (*.pdf)"), tr("Enhanced Metafile (*.emf)")};
     const QStringList formats{"svg", "svg-text", "svg-embedded", "tikz", "pdf", "emf"};
     QFileDialog dialog(this, tr("Export drawing"));
     // Keep the three SVG choices distinct on platforms that group filters by extension.

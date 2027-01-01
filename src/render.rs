@@ -30,6 +30,7 @@ pub struct DisplayList {
     pub plot_diagnostics: Vec<(u32, usize, &'static str)>,
     plot_cache: BTreeMap<u32, plots::CachedPlot>,
     quality: f64,
+    math_font: crate::MathFont,
     unbounded: bool,
 }
 

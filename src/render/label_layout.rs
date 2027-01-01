@@ -93,6 +93,7 @@ pub(super) fn typeset(
     item: &crate::Item,
     content: Content,
     prior: Option<&Graphic>,
+    font: crate::MathFont,
 ) -> Result<Arc<Ink>, String> {
     if let Some(label) = prior {
         if label.ink.name == name
@@ -103,7 +104,7 @@ pub(super) fn typeset(
             return Ok(label.ink.clone());
         }
     }
-    let label = Label::new(content, item.color.clone())?;
+    let label = Label::new(content, item.color.clone(), font)?;
     let [l, t, r, b] = label.bounds();
     let (width, height) = (r - l, b - t);
     if !width.is_finite() || !height.is_finite() || width <= 0. || height <= 0. {
@@ -237,8 +238,14 @@ pub(super) fn place(
         let typeset_span = crate::profile::span("rust_label_typeset");
         let content = Content::of(scene, decl, size)
             .map_err(|e| msg::line(decl.line, msg::label_error(&decl.name, e)))?;
-        let ink = typeset(&decl.name, item, content, previous_label)
-            .map_err(|e| msg::line(decl.line, msg::label_error(&decl.name, e)))?;
+        let ink = typeset(
+            &decl.name,
+            item,
+            content,
+            previous_label,
+            scene.doc.math_font,
+        )
+        .map_err(|e| msg::line(decl.line, msg::label_error(&decl.name, e)))?;
         drop(typeset_span);
         let InkKind::Label {
             radius,

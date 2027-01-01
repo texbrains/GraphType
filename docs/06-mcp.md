@@ -84,7 +84,7 @@
 
 `arrange` 接受 `names` 数组与 `mode`（`left`、`hcenter`、`right`、`top`、`vcenter`、`bottom`、`distribute_horizontal`、`distribute_vertical`、`distribute_horizontal_gaps`、`distribute_vertical_gaps`）。对齐至少两个，分布至少三个对象，独立构造与标注分别排列。共享自由根或锁定输入拒绝操作；等边缘间隙不足时拒绝。全部仍使用 `scene.apply` 的预览、修订及原子提交机制。
 
-`publicationScale` 编辑的 `publication` 字段为对象（可选 `mmPerWorldUnit` 与 `modelUnit`）或 `null`。例如 `{"op":"publicationScale","publication":{"mmPerWorldUnit":12.7,"modelUnit":"cm"}}` 声明每世界单位对应 12.7 毫米；模型单位标签不改变坐标或测量数值。显式出版区域未覆盖实际宽度时采用文档比例尺。MCP 现有 `render.preview` 仍使用原始固定纸面预览。
+`publicationScale` 编辑的 `publication` 字段为对象（可选 `mmPerWorldUnit` 与 `modelUnit`）或 `null`。例如 `{"op":"publicationScale","publication":{"mmPerWorldUnit":12.7,"modelUnit":"cm"}}` 声明每世界单位对应 12.7 毫米；模型单位标签不改变坐标或测量数值。显式出版区域未覆盖实际宽度时采用文档比例尺。MCP 现有 `render.preview` 仍使用原始固定纸面预览。数学字体为文档级事务，`{"op":"mathFont","font":"times"}` 选择 newtx 数学预设，`computerModern` 恢复默认；`scene.inspect` 返回 `mathFont`。不改变普通文字字体、数学输入或几何尺寸。
 
 ### 实数表达式与函数绘图
 

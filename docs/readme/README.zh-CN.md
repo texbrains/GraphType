@@ -43,7 +43,7 @@
 <td width="50%" valign="top">
 <a href="../assets/circles.svg"><img src="../assets/formats.svg" width="100%" alt="保存与导出"></a><br>
 <b>保存与导出</b><br>
-将构造关系和样式保存为 <code>.gtype</code> 图稿。可直接打印，或导出 PDF、EMF 和 TikZ 源码。<a href="../05-publishing.md#字体与文字交付">导出 SVG</a> 时可选择文字转轮廓、保留可编辑文字或嵌入字体子集。
+将构造关系和样式保存为 <code>.gtype</code> 图稿。可直接打印，或导出可检索原生文字的 PDF（数学公式仍为矢量轮廓）、EMF 和 TikZ 源码。支持图稿级 Computer Modern 与 Times 数学字体预设。<a href="../05-publishing.md#字体与文字交付">导出 SVG</a> 时可选择文字转轮廓、保留可编辑文字或嵌入字体子集。
 </td>
 <td width="50%" valign="top">
 <a href="../development.md#mcp"><img src="../assets/preview.svg" width="100%" alt="MCP 服务"></a><br>

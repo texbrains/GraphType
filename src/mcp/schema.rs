@@ -23,6 +23,7 @@ pub(super) fn tools() -> Value {
                 }
                 "expressions" => json!({"type":"array","minItems":1,"maxItems":2,
                     "items":{"type":"string","minLength":1}}),
+                "font" => json!({"enum":["computerModern","times"]}),
                 "publication" => json!({"type":["object","null"],"additionalProperties":false,
                     "properties":{"mmPerWorldUnit":{"type":"number","minimum":1e-9,"maximum":1e9},
                         "modelUnit":{"type":"string","minLength":1,"maxLength":64}}}),
@@ -65,7 +66,7 @@ pub(super) fn tools() -> Value {
                 "revision":{"type":"integer","minimum":0},
                 "preview":{"type":"boolean"},
                 "edits":{"type":"array","minItems":1,"items":{"oneOf":[
-                    edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]), edit("publicationScale",&["publication"]),
+                    edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]), edit("publicationScale",&["publication"]), edit("mathFont",&["font"]),
                     edit("move",&["name","x","y"]), edit("setSlider",&["name","value"]), edit("setCurve",&["name","expressions","domain"]),
                     edit("label",&["name","offset"]),
                     edit("rename",&["name","to"]), style, edit("resetstyle",&["name"]),

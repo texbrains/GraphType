@@ -1,5 +1,5 @@
 //! Apply one document operation to an isolated scene draft.
-use super::{ArrangeMode, Clipboard, Document, Item, PublicationScale, Scene};
+use super::{ArrangeMode, Clipboard, Document, Item, MathFont, PublicationScale, Scene};
 use crate::construction::Construction;
 use crate::syntax::{self, Program};
 use crate::{messages as msg, Kind, Point, Style, StyleEdit};
@@ -35,6 +35,10 @@ pub enum Edit {
     PublicationScale {
         #[serde(deserialize_with = "Deserialize::deserialize")]
         publication: Option<PublicationScale>,
+    },
+    #[serde(rename = "mathFont")]
+    MathFont {
+        font: MathFont,
     },
     Paste {
         payload: Clipboard,
@@ -124,6 +128,10 @@ impl Scene {
                 return Ok(());
             }
 
+            Edit::MathFont { font } => {
+                self.doc.math_font = font;
+                return Ok(());
+            }
             Edit::Append { source } => {
                 if source.is_empty() {
                     return Ok(());

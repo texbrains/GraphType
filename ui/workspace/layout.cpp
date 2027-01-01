@@ -72,7 +72,7 @@ QWidget *Studio::createHeader() {
     if (commands.fileAssociation->isVisible())
         menu->addAction(commands.fileAssociation);
     menu->addSeparator();
-    menu->addActions({commands.save, commands.saveAs, commands.publicationScale, commands.exportDrawing, commands.print});
+    menu->addActions({commands.save, commands.saveAs, commands.publicationScale, commands.mathFont, commands.exportDrawing, commands.print});
     menu->addSeparator();
     menu->addActions({commands.palette, commands.shortcuts, commands.restart});
     menu->addSeparator();

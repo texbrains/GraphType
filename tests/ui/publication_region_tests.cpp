@@ -125,6 +125,29 @@ void checkPublicationRegion() {
     });
     exportAction->trigger();
 
+    auto *fontAction = studio.findChild<QAction *>("mathFont");
+    check(fontAction && fontAction->isEnabled(), "Math font action unavailable");
+    const auto computerModern = exportRegion("svg", "svg");
+    auto selectFont = [&](const QString &expected, const QString &target) {
+        QTimer::singleShot(0, &studio, [&] {
+            const auto dialog = studio.findChild<QDialog *>("documentMathFont");
+            check(dialog && dialog->isVisible(), "Missing math font dialog");
+            auto *preset = dialog->findChild<QComboBox *>("mathFontPreset");
+            check(preset && preset->currentData().toString() == expected,
+                  "Math font preset does not match document");
+            preset->setCurrentIndex(preset->findData(target));
+            dialog->accept();
+        });
+        fontAction->trigger();
+        waitIdle(studio);
+    };
+    selectFont("computerModern", "times");
+    const auto times = exportRegion("svg", "svg");
+    check(times != computerModern, "Math font does not change output");
+    selectFont("times", "computerModern");
+    check(exportRegion("svg", "svg") == computerModern, "Default math font not restored");
+    selectFont("computerModern", "times");
+
     const auto native = folder.filePath("scale.gtype");
     std::optional<bool> saved;
     studio.saveFile(native, [&](bool ok) { saved = ok; });
@@ -132,7 +155,10 @@ void checkPublicationRegion() {
     check(*saved, "Document scale could not be saved");
     QFile nativeFile(native);
     check(nativeFile.open(QIODevice::ReadOnly), "Cannot read native scale document");
-    const auto publication = QJsonDocument::fromJson(nativeFile.readAll()).object()["publication"].toObject();
+    const auto nativeDocument = QJsonDocument::fromJson(nativeFile.readAll()).object();
+    const auto publication = nativeDocument["publication"].toObject();
+    check(nativeDocument["mathFont"].toString() == "times",
+          "Math font metadata lost during snapshot patch");
     check(publication["modelUnit"].toString() == "cm" && publication["mmPerWorldUnit"].toDouble() == 12.7,
           "Document scale metadata lost during snapshot patch");
     nativeFile.close();
@@ -140,6 +166,7 @@ void checkPublicationRegion() {
     studio.openFile(native, [&](bool ok) { reopened = ok; });
     waitFor([&] { return reopened.has_value(); }, "Document scale reopen timed out");
     check(*reopened, "Document scale could not be reopened");
+    check(exportRegion("svg", "svg") == times, "Reopen changed math font output");
 
     check(editor->toPlainText() == original, "Region export or print modified the source");
 }

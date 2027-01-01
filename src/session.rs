@@ -60,7 +60,7 @@ impl Session {
             Ok(
                 json!({"source":scene.document().source,"objects":objects(scene,false),"points":points,
                       "warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(scene, &list),"publicationError":list.publication_error,
-                      "center":list.frame.center,"scale":list.frame.scale,"publication":scene.document().publication}),
+                      "center":list.frame.center,"scale":list.frame.scale,"publication":scene.document().publication,"mathFont":scene.document().math_font}),
             )
         };
         let mut result = if let Some(args) = batch {
@@ -111,7 +111,8 @@ impl Session {
             return Ok(reply);
         }
         if op == "curvePreview" {
-            let mut result = curve_preview::request(request)?;
+            let mut result =
+                curve_preview::request(request, self.editor.current().document().math_font)?;
             self.status(&mut result);
             return Ok(result);
         }

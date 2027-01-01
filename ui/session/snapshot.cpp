@@ -36,6 +36,15 @@ bool patchDocument(QJsonObject &next, const QJsonObject &reply) {
         else
             return false;
     }
+    if (reply.contains("mathFont")) {
+        const auto font = reply["mathFont"];
+        if (font.isNull())
+            next.remove("mathFont");
+        else if (font == QJsonValue("times"))
+            next["mathFont"] = font;
+        else
+            return false;
+    }
     if (reply.contains("itemUpdates")) {
         if (!reply["itemUpdates"].isObject())
             return false;

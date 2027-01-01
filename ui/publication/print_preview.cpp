@@ -86,7 +86,7 @@ PrintPreview::PrintPreview(QWidget *parent, const Canvas &canvas, QPrinter &prin
     destination->setMinimumContentsLength(16);
     for (const auto &name : QPrinterInfo::availablePrinterNames())
         destination->addItem(name, name);
-    destination->addItem(tr("Save as PDF"), QString());
+    destination->addItem(tr("Save as PDF (outlined text)"), QString());
     const int nativeIndex = destination->findData(printer.printerName());
     destination->setCurrentIndex(printer.outputFormat() == QPrinter::PdfFormat || nativeIndex < 0
         ? destination->count() - 1 : nativeIndex);

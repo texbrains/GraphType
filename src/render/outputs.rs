@@ -97,7 +97,7 @@ impl DisplayList {
         let nodes = self.region_nodes(bounds);
         let parts = Self::region_parts(&nodes);
         match format {
-            Format::Tikz => crate::tikz::write_in(parts, sheet),
+            Format::Tikz => crate::tikz::write_in(parts, sheet, self.math_font),
             _ => publication::svg_in(parts, format, sheet),
         }
     }
@@ -137,7 +137,7 @@ impl DisplayList {
         self.check_publication()?;
         let parts = self.ordered();
         match format {
-            Format::Tikz => crate::tikz::write(parts),
+            Format::Tikz => crate::tikz::write(parts, self.math_font),
             _ => publication::svg(parts, format),
         }
     }

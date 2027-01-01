@@ -51,35 +51,35 @@
 | 固定轮廓 `svg`（默认） | 将普通文字、中文和内置数学字形写为矢量路径，按页复用轮廓 | 显示不需要原字体。路径不能按文字搜索或修改 |
 | 可编辑文字 `svg-text` | 原生文字保留为带字体族和字重的 `<text>`，内置 TeX 数学字形仍为路径 | 需要相同字体。阅读器可能替换字体或重新整形 |
 | 嵌入字体 `svg-embedded` | 全页按字面汇总实际使用的字形、字符及整形所需的关联字形，通过 `@font-face` 各嵌入一个可变字体子集 | 阅读器需要支持 SVG 内嵌字体和相应的可变字重。子集可被提取 |
-| 单页 PDF `pdf` | 以 96 CSS 像素每英寸换算成品尺寸。原始 900 × 640 图纸输出为 675 × 480 点，其他区域按所选实际尺寸。保留路径和图元透明度 | 文字和公式转轮廓，不能按文字检索 |
+| 单页 PDF `pdf`（导出） | 以 96 CSS 像素每英寸换算成品尺寸，原始 900 × 640 图纸为 675 × 480 点。普通文字以实际排版轮廓生成静态 CID TrueType 子集，嵌入字体和 ToUnicode 映射；保留几何及公式的矢量路径和图元透明度 | 原生文字可检索和复制；数学符号及公式结构仍为轮廓，不承诺提取整个公式。部分旋转、多栏文字的复制顺序由阅读器决定 |
 | EMF+ Dual `emf` | 同时记录抗锯齿 GDI+ 浮点路径和经典 GDI 矢量路径；文字和公式转轮廓，原物理尺寸不变 | 为保证两条回放路径一致，只跳过完全透明的组件，不支持部分透明的描边、填充或整体 Alpha。请改用 PDF、SVG 或 TikZ |
-| 桌面打印 | 按所选区域选择横纵向，适配可打印区域或指定实际宽度，输出一页 | 实际页边距与成像质量由所选打印机和驱动决定 |
+| 桌面打印 | 按所选区域选择横纵向，适配可打印区域或指定实际宽度，输出一页 | 实际页边距与成像质量由所选打印机和驱动决定；打印预览的另存 PDF 使用 Qt 轮廓路径，需检索文字时使用独立 PDF 导出 |
 | TikZ 源码 `tikz` | 生成含几何、分行位置、旋转节点和可修改公式的独立 `.tex`。使用 XeLaTeX，中文样例使用 `ctex` 和 Fandol | TeX 会重排文字。检查字体、基线和箭头。超出支持范围的命令或坐标会阻止导出 |
 
 [子集化](../src/subset.rs)只接受独立 TTF 或 OTF，要求能读取 OS/2 表且 `fsType` 为 `0`。字体集合、禁止子集化或其他受限标志、缺少信息及子集生成错误都会阻止嵌入。程序不会改为嵌入整份字体。当前随程序分发的 [Noto Sans SC](development.md#bundled-font) 附有 [SIL OFL 1.1 许可](../resources/fonts/OFL.txt)。请核对实际字体的授权条款，参考[字体许可说明](https://learn.microsoft.com/en-us/typography/fonts/font-faq)及 [OpenType 嵌入标志](https://learn.microsoft.com/en-us/typography/opentype/spec/os2#fstype)。单凭标志无法确认再分发许可。
 
 优先保证画面一致时选固定轮廓。重开 JSON 使用随程序提供的字体排版。更换字体资源或升级排版引擎后，需复核换行和碰撞。验收样例见[共享排版验证](07-validation.md#共享排版验证)。
 
-### 字体预设与自定义字体（后续设计）
+### 字体预设与自定义字体
 
-当前实际默认分工：公式中的数学符号、变量、点名和坐标轴刻度使用 TexType 的 Computer Modern（`LetterFont::Katex`）；普通中英文、测量数值与单位、公式中的原生文字使用内置 Noto Sans SC；界面使用 Qt 系统字体及按平台的中文回退，源码编辑器使用系统等宽字体。这些是不同的字体角色，界面字体改变不应改变图稿。现有样式支持字号，而未开放字体族选择，也未扫描系统字体作为图稿的默认字体库。
+当前数学字体预设由文件菜单“数学字体”设置：默认 TexType Computer Modern（`LetterFont::Katex`），可切换到 Times（`LetterFont::Times`，newtxtext + newtxmath）。公式、点名、数学刻度和行内公式共享该预设；普通中英文、测量数值与单位、公式中的原生文字继续使用内置 Noto Sans SC；界面和源码编辑器仍使用其 Qt 系统字体。图稿预设持久化、可撤销重做、可由 MCP 修改，并进入排版缓存键。选择 Computer Modern 时省略元数据，保持已有图稿默认语义。编辑性 TikZ 使用对应预设的包（Times 时需要 newtxtext/newtxmath），仍可能因 TeX 重排而不同。尚未开放任意字体族或扫描系统字体作为图稿默认库。
 
-分两步完善：
+后续字体角色扩展设计：
 
 | 级别 | 建议设计与验收 |
 | --- | --- |
-| 内置数学字体预设 | 保持 Computer Modern 默认，开放已由 TexType 排版引擎提供的 Times 预设（newtxtext + newtxmath）；同一公式核对希腊字母、正斜体、分式、根号、大运算符、上下标及间距。两套数学字体不等同于系统 Times New Roman |
+| 内置数学字体预设（已实现） | Computer Modern 默认与 Times（newtxtext + newtxmath）；使用共享排版而非视觉替换，两个预设不等同于系统 Times New Roman。图稿级选择与历史、重开、联动预览一致 |
 | 图稿文字预设 | 单独配置中文、拉丁字母和数字/单位、数学公式及正文的常规/粗体等角色；按期刊或模板提供可读名称，中文默认 Noto Sans SC。其他字体（如宋体、黑体、楷体、Times New Roman）仅在真实可用且许可允许时加入 |
 | 覆盖优先级 | 应用的默认新稿预设 → 图稿持久的字体方案 → 对象或文本片段的显式覆盖。应用偏好不静默改变旧图稿，恢复默认只影响指定角色，样式修改经统一事务、可撤销 |
 | 自定义字体资源 | 选择安装字体或导入有效 OpenType/TrueType 字体；验证实际字体身份、字重和字符覆盖，记录可复现身份（必要时内容摘要、字体集合中的 face index）。许可允许才随原生图稿或导出携带字体；仅引用外部字体时明确可重开/重算条件 |
 | 缺失字体 | 预检缺失及不可嵌入字形、字体替代的范围；不以静默系统回退改变论文版式。可选明确的替代方案或轮廓快照；不将轮廓当成可编辑原始文字 |
 | 渲染与出口 | 字体身份和预设进入排版缓存键，样式变化正确失效、重测文本并避让；Qt 画布、PDF/EMF 与 SVG 共用排版结果，SVG 文本/嵌入与可搜索 PDF 需建立 Unicode 和实际字体的对应关系；TikZ/CeTZ 等源格式记录字体依赖及不保真提示 |
 
-先实现内置两套数学预设，再开放中英文数字角色、自定义字体和可搜索文字出版；不把换字体误当换全套数学字形或简单替换 CSS。此处是规划，P1-C 不改变既有字体族与布局。
+内置两套数学预设已接入。本轮不改变普通原生文字的字体，下一步再逐步开放中英文数字角色及自定义字体；不把换字体误当换全套数学字形或简单替换 CSS。
 
 ### 其他交付方式的设计
 
-PDF 的可检索文本需要增加字体子集、原文映射和中文复制验证。插入 Office 后双击回编还需要绑定源图稿与宿主对象。可对照 TexType [将文字展开成路径的实现](https://github.com/texbrains/TexType/blob/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/convert/src/pictures/mod.rs#L125-L132)及 VTK [在 SVG 中区分文字与路径的处理](https://github.com/Kitware/VTK/blob/a3169bd69bdb76a8a67d4ba17eac5a87f5f55e80/IO/Export/vtkSVGContextDevice2D.cxx#L1338-L1366)。tikz-cd、PGFPlots 和 CircuitikZ 也需要各自的语义转换与编译验证。
+独立 PDF 导出以真正的可见 PDF 文本操作绘制原生文字，字形取自同一共享排版的实际字重和轮廓，用静态 TrueType 字形程序、Identity-H、CID 与 ToUnicode 映射保持位置和 Unicode 簇；不是隐藏文本覆盖、OCR 或 Type 3 字体。仅使用经许可核对的内置 OFL TrueType 字体，派生子集使用独立名称并保留许可，缺失/受限制/无法生成的字形阻止导出。需在目标阅读器、期刊的 PDF 校验及实际版面中确认效果；原生公式数据仍由 `.gtype` 保留，纯数学字形仍为矢量轮廓。插入 Office 后双击回编还需要绑定源图稿与宿主对象。可对照 TexType [将文字展开成路径的实现](https://github.com/texbrains/TexType/blob/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/convert/src/pictures/mod.rs#L125-L132)及 VTK [在 SVG 中区分文字与路径的处理](https://github.com/Kitware/VTK/blob/a3169bd69bdb76a8a67d4ba17eac5a87f5f55e80/IO/Export/vtkSVGContextDevice2D.cxx#L1338-L1366)。tikz-cd、PGFPlots 和 CircuitikZ 也需要各自的语义转换与编译验证。
 
 ### 连续函数的矢量交付
 

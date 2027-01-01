@@ -169,7 +169,7 @@ fn finite_publication_region_has_the_same_crop_and_scale_in_all_writers() {
     assert!(pdf.contains("0.75 0 0 -0.75 0 75 cm"));
     assert!(pdf.contains("0 0 100 100 re f"));
     assert!(pdf.contains("12.5000 25.0000 m"));
-    let tikz = crate::tikz::write_in(nodes(), sheet).unwrap();
+    let tikz = crate::tikz::write_in(nodes(), sheet, crate::MathFont::default()).unwrap();
     assert!(tikz.contains(r"\clip (0,0) rectangle (100,100);"));
     assert!(tikz.contains(r"line width=0.75bp"));
     assert!(tikz.contains("(12.5,25) -- (62.5,75) -- (12.5,75) -- cycle;"));
@@ -239,7 +239,7 @@ fn component_opacity_is_independent_of_global_opacity_and_emf_rejects_partial_in
     assert!(pdf.contains("/ca 0.250000 /CA 0.500000"));
     assert!(pdf.contains("/CA 0.800000 /ca 0.800000"));
     assert!(pdf.contains("/S /Transparency"));
-    let tikz = crate::tikz::write(nodes()).unwrap();
+    let tikz = crate::tikz::write(nodes(), crate::MathFont::default()).unwrap();
     assert!(tikz.contains("transparency group,opacity=0.8"));
     assert!(tikz.contains("fill opacity=0.25,draw opacity=0.5"));
     assert_eq!(emf(nodes()).unwrap_err(), msg::emf_transparency());
@@ -260,4 +260,205 @@ fn component_opacity_is_independent_of_global_opacity_and_emf_rejects_partial_in
         ..Style::default()
     };
     assert!(emf([(&shape, (0., 0.), &invisible_all)].into_iter()).is_ok());
+}
+
+fn pdf_font_programs(doc: &str) -> Vec<Vec<u8>> {
+    doc.split("/Filter /ASCIIHexDecode ")
+        .skip(1)
+        .map(|part| {
+            let hex = part
+                .split_once("stream\n")
+                .unwrap()
+                .1
+                .split_once('>')
+                .unwrap()
+                .0;
+            assert_eq!(hex.len() % 2, 0);
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn pdf_native_words_are_visible_cid_truetype_with_exact_unicode_clusters() {
+    use crate::labels::{Content, Label};
+    use skrifa::{raw::TableProvider, FontRef};
+    use std::collections::BTreeMap;
+    let source = "中文科学 GraphType AV office 123.45 café e\u{301}";
+    let native = Paint::Label(
+        Label::new(
+            Content::Plain(source.into(), 30.),
+            "#252d41".into(),
+            crate::MathFont::default(),
+        )
+        .unwrap(),
+    );
+    let formula = Paint::Label(
+        Label::new(
+            Content::Formula("x^2".into(), 28.),
+            "#252d41".into(),
+            crate::MathFont::default(),
+        )
+        .unwrap(),
+    );
+    let style = Style::default();
+    let bytes = pdf([
+        (&native, (40., 100.), &style),
+        (&formula, (40., 180.), &style),
+    ]
+    .into_iter())
+    .unwrap();
+    let doc = String::from_utf8(bytes).unwrap();
+    assert!(
+        doc.contains("/Subtype /CIDFontType2")
+            && doc.contains("/FontFile2")
+            && doc.contains("/CIDToGIDMap /Identity")
+    );
+    assert!(
+        !doc.contains("/Subtype /Type3")
+            && !doc.contains("/Subtype /Image")
+            && !doc.contains("/ActualText")
+            && !doc.contains("3 Tr")
+    );
+    assert_eq!(doc.matches("BT /T0").count(), 1); // one visible shaped text run
+    assert!(doc.contains("<006600660069>")); // ffi shaped as one ligature cluster
+    assert!(doc.contains("<00650301>")); // preserve the original decomposed Unicode
+    let mut map = BTreeMap::new();
+    let mut active = false;
+    for line in doc.lines() {
+        if line.ends_with("beginbfchar") {
+            active = true;
+            continue;
+        }
+        if line == "endbfchar" {
+            active = false;
+            continue;
+        }
+        if active {
+            let (from, to) = line
+                .trim_start_matches('<')
+                .trim_end_matches('>')
+                .split_once("> <")
+                .unwrap();
+            let units = (0..to.len())
+                .step_by(4)
+                .map(|i| u16::from_str_radix(&to[i..i + 4], 16).unwrap())
+                .collect::<Vec<_>>();
+            map.insert(from, String::from_utf16(&units).unwrap());
+        }
+    }
+    let text = doc
+        .split_once(" Tm [")
+        .unwrap()
+        .1
+        .split_once("] TJ ET")
+        .unwrap()
+        .0;
+    let recovered = text
+        .split('<')
+        .skip(1)
+        .map(|part| map[part.split_once('>').unwrap().0].as_str())
+        .collect::<String>();
+    assert_eq!(recovered, source);
+    let fonts = pdf_font_programs(&doc);
+    assert_eq!(fonts.len(), 1);
+    let font = FontRef::new(&fonts[0]).unwrap();
+    assert_eq!(font.head().unwrap().units_per_em(), 8192);
+    assert!(font.glyf().is_ok() && font.loca(None).is_ok() && font.fvar().is_err());
+    assert_eq!(font.os2().unwrap().fs_type(), 0);
+    assert_eq!(
+        usize::from(font.maxp().unwrap().num_glyphs()),
+        map.len() + 1
+    );
+    assert!(font.cmap().is_ok() && font.name().is_ok() && font.hmtx().is_ok());
+    assert!(doc.contains(" c\n") && doc.contains("\nf\n")); // formula path remains drawn
+}
+
+#[test]
+fn pdf_weight_color_rotation_transparency_and_crop_remain_real_text() {
+    use crate::labels::{Content, Label};
+    use crate::publication::Sheet;
+    use skrifa::{raw::TableProvider, FontRef};
+    let math = crate::MathFont::default();
+    let mut rotated = Label::new(
+        Content::Plain("Rotated 中文".into(), 24.),
+        "#0055aa".into(),
+        math,
+    )
+    .unwrap();
+    rotated.rotation = 35.;
+    let rotated = Paint::Label(rotated);
+    let mixed = Paint::Label(
+        Label::new(
+            Content::Formula(r"\text{中文}\textbf{加粗中文}+x^2".into(), 28.),
+            "#303030".into(),
+            math,
+        )
+        .unwrap(),
+    );
+    let hidden = Paint::Label(
+        Label::new(Content::Plain("ZZZZZ".into(), 24.), "#303030".into(), math).unwrap(),
+    );
+    let alpha = Style {
+        opacity: Some(0.6),
+        ..Style::default()
+    };
+    let style = Style::default();
+    let sheet = Sheet::new([0., 0., 400., 300.], Some(800.)).unwrap();
+    let doc = String::from_utf8(
+        pdf_in(
+            [
+                (&rotated, (40., 40.), &alpha),
+                (&mixed, (40., 200.), &style),
+                (&hidden, (900., 900.), &style),
+            ]
+            .into_iter(),
+            sheet,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(doc.contains("/MediaBox [0 0 600 450]"));
+    assert!(
+        doc.contains("/CA 0.600000 /ca 0.600000") && doc.contains("/Group << /S /Transparency")
+    );
+    assert!(doc.contains("0.00000 0.33333 0.66667 rg"));
+    assert!(doc.contains("0.8191520443 0.5735764364 0.5735764364 -0.8191520443"));
+    assert!(!doc.contains("<005A>")); // no searchable out-of-region content
+    let fonts = pdf_font_programs(&doc);
+    assert_eq!(fonts.len(), 2);
+    let mut weights = fonts
+        .iter()
+        .map(|bytes| {
+            FontRef::new(bytes)
+                .unwrap()
+                .os2()
+                .unwrap()
+                .us_weight_class()
+        })
+        .collect::<Vec<_>>();
+    weights.sort_unstable();
+    assert_eq!(weights, [400, 700]);
+    assert!(
+        doc.contains("/AAAAAA+GraphTypeText-400-UCS")
+            && doc.contains("/AAAAAB+GraphTypeText-700-UCS")
+    );
+    let offset = doc.lines().rev().nth(1).unwrap().parse::<usize>().unwrap();
+    let mut lines = doc[offset..].lines();
+    assert_eq!(lines.next(), Some("xref"));
+    let count = lines
+        .next()
+        .unwrap()
+        .split_whitespace()
+        .nth(1)
+        .unwrap()
+        .parse::<usize>()
+        .unwrap();
+    for (i, reference) in lines.skip(1).take(count - 1).enumerate() {
+        let at = reference[..10].parse::<usize>().unwrap();
+        assert!(doc[at..].starts_with(&format!("{} 0 obj", i + 1)));
+    }
 }

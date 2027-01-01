@@ -50,6 +50,22 @@ impl PublicationScale {
     }
 }
 
+/// Document-level mathematical typography. The default is omitted from native
+/// drawings so existing documents retain their exact layout and representation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MathFont {
+    #[default]
+    ComputerModern,
+    Times,
+}
+
+impl MathFont {
+    pub(crate) fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Document {
@@ -57,6 +73,12 @@ pub struct Document {
     pub frame: Option<Frame>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub publication: Option<PublicationScale>,
+    #[serde(
+        default,
+        rename = "mathFont",
+        skip_serializing_if = "MathFont::is_default"
+    )]
+    pub math_font: MathFont,
     pub source: String,
     pub objects: BTreeMap<String, Item>,
 }

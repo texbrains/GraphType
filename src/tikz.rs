@@ -168,13 +168,15 @@ fn position(x: f64, y: f64) -> Result<String, String> {
 
 pub(crate) fn write<'a>(
     nodes: impl Iterator<Item = (&'a Paint, Point, &'a crate::Style)>,
+    font: crate::MathFont,
 ) -> Result<String, String> {
-    write_in(nodes, Sheet::default())
+    write_in(nodes, Sheet::default(), font)
 }
 
 pub(crate) fn write_in<'a>(
     nodes: impl Iterator<Item = (&'a Paint, Point, &'a crate::Style)>,
     sheet: Sheet,
+    font: crate::MathFont,
 ) -> Result<String, String> {
     // Work in final, translated CSS coordinates rather than large off-page
     // workspace coordinates, including pen and text scaling.
@@ -367,9 +369,14 @@ pub(crate) fn write_in<'a>(
         r"% !TeX program = xelatex
 \documentclass[tikz,border=0pt]{standalone}
 \usepackage{mathtools,amssymb}
-\usepackage{unicode-math}
 ",
     );
+    match font {
+        crate::MathFont::ComputerModern => out.push_str("\\usepackage{unicode-math}\n"),
+        crate::MathFont::Times => out.push_str(
+            "% Times math preset; editable TeX reflows text.\n\\usepackage{newtxtext,newtxmath}\n",
+        ),
+    }
     if body.chars().any(|c| matches!(c as u32, 0x2e80..=0x9fff | 0xf900..=0xfaff | 0xff00..=0xffef | 0x20000..=0x323af)) {
         out.push_str("% Set the CJK font here to match the original drawing.\n\\usepackage[scheme=plain,fontset=fandol]{ctex}\n");
     }
@@ -430,9 +437,18 @@ mod tests {
             ["auto", "left", "-90", "20", "1.5"].into_iter(),
         )
         .unwrap();
-        let label = Label::new(Content::Block(block), "#123456".into()).unwrap();
+        let label = Label::new(
+            Content::Block(block),
+            "#123456".into(),
+            crate::MathFont::default(),
+        )
+        .unwrap();
         let shape = Paint::Label(label);
-        let tex = write([(&shape, (10., 20.), &crate::Style::default())].into_iter()).unwrap();
+        let tex = write(
+            [(&shape, (10., 20.), &crate::Style::default())].into_iter(),
+            crate::MathFont::default(),
+        )
+        .unwrap();
         assert_eq!(tex.matches("rotate=90,").count(), 2);
         assert!(tex.contains(r"at (10,20) {$x$}"));
         assert!(tex.contains(r"at (40,20) {$y$}"));
@@ -448,7 +464,11 @@ mod tests {
             stroke: "#ff00aa".into(),
             width: 3.,
         };
-        let tex = write([(&shape, (0., 0.), &crate::Style::default())].into_iter()).unwrap();
+        let tex = write(
+            [(&shape, (0., 0.), &crate::Style::default())].into_iter(),
+            crate::MathFont::default(),
+        )
+        .unwrap();
         assert!(tex.contains(r"\definecolor{gtff00aa}{HTML}{ff00aa}"));
         assert!(tex.contains(r"line width=2.25bp] (0,1) -- (10,1);"));
         assert!(tex.contains(r"\fill[gtff00aa] (10,1) -- (8,0) -- (8,2) -- cycle;"));

@@ -13,7 +13,7 @@ struct Request {
     expressions: Vec<String>,
 }
 
-pub(super) fn request(value: Value) -> Result<Value, String> {
+pub(super) fn request(value: Value, math_font: graphtype::MathFont) -> Result<Value, String> {
     let request: Request = decode(value)?;
     if request.op != "curvePreview" {
         return Err(msg::invalid_params().into());
@@ -57,6 +57,7 @@ pub(super) fn request(value: Value) -> Result<Value, String> {
     let list = editor.edit(
         vec![
             Edit::Apply { source },
+            Edit::MathFont { font: math_font },
             Edit::Visibility {
                 name: "P".into(),
                 visible: false,

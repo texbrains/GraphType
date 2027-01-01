@@ -10,7 +10,7 @@ mod scene;
 pub use arrange::ArrangeMode;
 pub use clipboard::Clipboard;
 pub(crate) use document::check_color;
-pub use document::{Document, Item, PublicationScale};
+pub use document::{Document, Item, MathFont, PublicationScale};
 pub use edit::Edit;
 pub use editor::Editor;
 pub use scene::Scene;

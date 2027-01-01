@@ -55,6 +55,7 @@ impl Scene {
         let scene = Self::open(Document {
             frame: None,
             publication: None,
+            math_font: crate::MathFont::default(),
             source: payload.source.clone(),
             objects: payload.objects.clone(),
         })?;

@@ -692,8 +692,8 @@
         <translation>打印机</translation>
     </message>
     <message>
-        <source>Save as PDF</source>
-        <translation>另存为 PDF</translation>
+        <source>Save as PDF (outlined text)</source>
+        <translation>另存为 PDF（文字轮廓）</translation>
     </message>
     <message>
         <source>Destination</source>
@@ -1044,8 +1044,8 @@
         <translation>SVG 嵌入字体子集 (*.svg)</translation>
     </message>
     <message>
-        <source>PDF document (*.pdf)</source>
-        <translation>PDF 文档 (*.pdf)</translation>
+        <source>PDF with searchable text (*.pdf)</source>
+        <translation>可检索文字的 PDF (*.pdf)</translation>
     </message>
     <message>
         <source>Enhanced Metafile (*.emf)</source>
@@ -2436,6 +2436,26 @@
     <message>
         <source>The function domain must increase.</source>
         <translation>函数定义域必须递增。</translation>
+    </message>
+    <message>
+        <source>Math font</source>
+        <translation>数学字体</translation>
+    </message>
+    <message>
+        <source>Choose the mathematical font for this drawing.</source>
+        <translation>为当前图稿选择数学字体。</translation>
+    </message>
+    <message>
+        <source>Changes formulas, point labels, and mathematical tick labels in this drawing. Ordinary text keeps its current font.</source>
+        <translation>更改当前图稿的公式、点名和数学刻度字体。普通文字保持现有字体。</translation>
+    </message>
+    <message>
+        <source>Computer Modern (default)</source>
+        <translation>Computer Modern（默认）</translation>
+    </message>
+    <message>
+        <source>Times (newtx)</source>
+        <translation>Times（newtx）</translation>
     </message>
 </context>
 <context>

@@ -24,8 +24,13 @@ impl DisplayList {
         let geometry = crate::profile::span("rust_geometry_ink");
         let frame = scene.frame();
         frame.validate()?;
-        let previous = previous
-            .filter(|old| old.frame == frame && old.unbounded == unbounded && old.quality == 1.);
+        let math_font = scene.doc.math_font;
+        let previous = previous.filter(|old| {
+            old.frame == frame
+                && old.unbounded == unbounded
+                && old.quality == 1.
+                && old.math_font == math_font
+        });
         let prior = |key: &u64| previous.and_then(|list| list.nodes.get(key));
         let mut nodes = BTreeMap::new();
         let mut hidden_points = Vec::new();
@@ -244,6 +249,7 @@ impl DisplayList {
             plot_diagnostics,
             plot_cache,
             quality: 1.,
+            math_font,
             unbounded,
         })
     }

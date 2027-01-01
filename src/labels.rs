@@ -1,7 +1,7 @@
 //! One positioned drawing per distinct label. The screen and publication writers
 //! share the same outlines, independently of the label's color and placement.
 use crate::text::{Block, Fragment};
-use crate::{messages as msg, Kind, Point};
+use crate::{messages as msg, Kind, MathFont, Point};
 use serde::Serialize;
 use std::{
     cell::RefCell,
@@ -10,7 +10,7 @@ use std::{
 };
 use typeset::{
     fonts::{FaceId, Fonts, Run},
-    render::{layout_with_fonts, ChineseFont, EngineSvgOptions},
+    render::{layout_with_fonts, ChineseFont, EngineSvgOptions, LetterFont},
     view::{outline_commands, Item, OutlineId, PathCommand as Cmd},
 };
 
@@ -206,7 +206,7 @@ enum Mode {
 }
 
 impl Layout {
-    fn new(source: &str, size: f64, mode: Mode) -> Result<Self, String> {
+    fn new(source: &str, size: f64, mode: Mode, font: MathFont) -> Result<Self, String> {
         let display = mode == Mode::Display;
         if mode == Mode::Plain {
             let family = ChineseFont::NotoSans.family(cfg!(target_os = "macos"));
@@ -235,6 +235,10 @@ impl Layout {
             font_size_px: size,
             display_mode: display,
             chinese: ChineseFont::NotoSans,
+            letter: match font {
+                MathFont::ComputerModern => LetterFont::Katex,
+                MathFont::Times => LetterFont::Times,
+            },
             // An unstyled integral oval inherits the label ink at paint time.
             color: String::new(),
             ..Default::default()
@@ -278,7 +282,7 @@ pub(crate) fn opaque_color(color: &str) -> Result<svgtypes::Color, String> {
 
 // A worker uses one immutable font catalog. Keep the current and previous generation,
 // so a cold scan cannot grow memory indefinitely or evict every hot tick at once.
-type Key = (String, u64, Mode);
+type Key = (String, u64, Mode, MathFont);
 #[derive(Default)]
 struct Cache {
     current: HashMap<Key, Arc<Layout>>,
@@ -287,15 +291,21 @@ struct Cache {
 }
 thread_local! { static CACHE: RefCell<Cache> = RefCell::default(); }
 
-fn cached(source: &str, size: f64, mode: Mode) -> Result<Arc<Layout>, String> {
-    let key = (source.to_owned(), size.to_bits(), mode);
+fn cached(source: &str, size: f64, mode: Mode, font: MathFont) -> Result<Arc<Layout>, String> {
+    // Native text is unchanged by the mathematical profile.
+    let font = if mode == Mode::Plain {
+        MathFont::default()
+    } else {
+        font
+    };
+    let key = (source.to_owned(), size.to_bits(), mode, font);
     CACHE.with_borrow_mut(|cache| {
         if let Some(hit) = cache.current.get(&key) {
             return Ok(hit.clone());
         }
         let layout = match cache.previous.remove(&key) {
             Some(hit) => hit,
-            None => Arc::new(Layout::new(source, size, mode)?),
+            None => Arc::new(Layout::new(source, size, mode, font)?),
         };
         // Count drawing records as well as strings. The font catalog owns shared outlines.
         let cost = source.len() * 3
@@ -315,8 +325,18 @@ fn cached(source: &str, size: f64, mode: Mode) -> Result<Arc<Layout>, String> {
     })
 }
 
-pub(crate) fn measure(text: &str, size: f64, math: bool) -> Result<Arc<Layout>, String> {
-    cached(text, size, if math { Mode::Inline } else { Mode::Plain })
+pub(crate) fn measure(
+    text: &str,
+    size: f64,
+    math: bool,
+    font: MathFont,
+) -> Result<Arc<Layout>, String> {
+    cached(
+        text,
+        size,
+        if math { Mode::Inline } else { Mode::Plain },
+        font,
+    )
 }
 
 #[derive(Clone, PartialEq)]
@@ -362,13 +382,16 @@ pub(crate) struct Label {
 }
 
 impl Label {
-    pub fn new(content: Content, color: String) -> Result<Self, String> {
+    pub fn new(content: Content, color: String, font: MathFont) -> Result<Self, String> {
         let (parts, rotation) = match &content {
-            Content::Formula(latex, size) => {
-                (vec![(cached(latex, *size, Mode::Display)?, 0., 0.)], 0.)
+            Content::Formula(latex, size) => (
+                vec![(cached(latex, *size, Mode::Display, font)?, 0., 0.)],
+                0.,
+            ),
+            Content::Plain(text, size) => {
+                (vec![(cached(text, *size, Mode::Plain, font)?, 0., 0.)], 0.)
             }
-            Content::Plain(text, size) => (vec![(cached(text, *size, Mode::Plain)?, 0., 0.)], 0.),
-            Content::Block(block) => (block.layout()?, block.rotation),
+            Content::Block(block) => (block.layout(font)?, block.rotation),
         };
         if !parts
             .iter()
@@ -464,7 +487,12 @@ mod tests {
     use super::*;
     #[test]
     fn integral_oval_inherits_the_same_ink_as_its_strokes() {
-        let label = Label::new(Content::Formula(r"\oiiint".into(), 32.), "#252d41".into()).unwrap();
+        let label = Label::new(
+            Content::Formula(r"\oiiint".into(), 32.),
+            "#252d41".into(),
+            MathFont::default(),
+        )
+        .unwrap();
         let painted = serde_json::to_value(&label).unwrap();
         let paths = painted["paths"].as_array().unwrap();
         assert_eq!(paths.len(), 4);
@@ -473,9 +501,18 @@ mod tests {
 
     #[test]
     fn reuse_only_equal_layouts() {
-        let a = measure("10", 24., true).unwrap();
-        assert!(Arc::ptr_eq(&a, &measure("10", 24., true).unwrap()));
-        assert!(!Arc::ptr_eq(&a, &measure("10", 20., true).unwrap()));
-        assert!(!Arc::ptr_eq(&a, &cached("10", 24., Mode::Display).unwrap()));
+        let a = measure("10", 24., true, MathFont::default()).unwrap();
+        assert!(Arc::ptr_eq(
+            &a,
+            &measure("10", 24., true, MathFont::default()).unwrap()
+        ));
+        assert!(!Arc::ptr_eq(
+            &a,
+            &measure("10", 20., true, MathFont::default()).unwrap()
+        ));
+        assert!(!Arc::ptr_eq(
+            &a,
+            &cached("10", 24., Mode::Display, MathFont::default()).unwrap()
+        ));
     }
 }

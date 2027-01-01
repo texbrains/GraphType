@@ -42,6 +42,13 @@ pub(super) fn changes(scene: &Scene, before: &Scene) -> Value {
     if doc.publication != old.publication {
         delta["publication"] = json!(doc.publication);
     }
+    if doc.math_font != old.math_font {
+        delta["mathFont"] = if doc.math_font == graphtype::MathFont::default() {
+            Value::Null
+        } else {
+            json!(doc.math_font)
+        };
+    }
     // Persist editable inputs independently of the inspector's derived rows.
     // Renaming is a removal and insertion with the same object ID.
     let items_changed = doc.objects != old.objects;

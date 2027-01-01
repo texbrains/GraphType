@@ -25,7 +25,9 @@ pub use construction::Shape;
 pub use frame::Frame;
 pub use geometry::{Circle, Point};
 pub use measurement::{Measurement, Quantity, Unit};
-pub use model::{ArrangeMode, Clipboard, Document, Edit, Editor, Item, PublicationScale, Scene};
+pub use model::{
+    ArrangeMode, Clipboard, Document, Edit, Editor, Item, MathFont, PublicationScale, Scene,
+};
 pub use publication::Format;
 pub use render::{render, DisplayList, Graphic, Handle, HiddenPoint, Picture};
 pub use style::{ArrowStyle, Dash, Style, StyleEdit};
