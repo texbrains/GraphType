@@ -23,6 +23,23 @@ pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Optio
             };
             Some(json!({"value": value, "expression": expression.source()}))
         }
+        Kind::GeometryValue { accessor, target } => {
+            let value = match scene.shape(&d.name) {
+                Some(Shape::Scalar(value)) => Some(value),
+                _ => None,
+            };
+            Some(json!({"value":value,"geometryValue":{
+                "accessor":accessor.as_str(),"target":items[target].id,"unit":accessor.unit()
+            }}))
+        }
+        Kind::ExpressionPoint {
+            x_expression,
+            y_expression,
+            ..
+        } => Some(json!({
+            "pointExpression":{"expressions":[x_expression.source(),y_expression.source()],
+                "defined":matches!(scene.shape(&d.name),Some(Shape::Point(_)))}
+        })),
         Kind::Slider { value, range, step } => Some(json!({
             "value": value, "slider":{"min":range[0],"max":range[1],"step":step}
         })),
@@ -40,6 +57,11 @@ pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Optio
                                  "xRange":x_range,"yRange":y_range,"scale":scale,
                                  "defined":scene.shape(&d.name).is_some()}}))
         }
+        Kind::NamedFunction { expression, .. } => Some(json!({
+            "function":{"parameter":"x","expression":expression.source(),
+                "latex":d.kind.curve_latex(&d.name),
+                "defined":scene.bound_function(&d.name).is_some()}
+        })),
         Kind::Function {
             expression,
             inputs,
@@ -90,6 +112,10 @@ pub(super) fn objects(scene: &Scene, desktop: bool) -> Value {
             for (key, value) in fields.as_object().expect("numeric row fields") {
                 row[key] = value.clone();
             }
+        }
+        let queries = d.kind.numeric_queries();
+        if !queries.is_empty() {
+            row["numericQueries"] = json!(queries);
         }
         let quantity = scene.quantity(d);
         if let Some(q) = quantity {

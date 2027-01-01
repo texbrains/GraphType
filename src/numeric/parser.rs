@@ -5,6 +5,20 @@ use std::ops::Range;
 
 impl Expr {
     pub fn parse(text: &str) -> Result<Self, String> {
+        Self::parse_mode(text, false)
+    }
+
+    /// Parse a caller expression. The surrounding document must resolve and
+    /// type-check all named calls before storing it.
+    pub fn parse_with_calls(text: &str) -> Result<Self, String> {
+        Self::parse_mode(text, true)
+    }
+
+    pub(crate) fn builtin_name(name: &str) -> bool {
+        Function::parse(name).is_some()
+    }
+
+    fn parse_mode(text: &str, allow_calls: bool) -> Result<Self, String> {
         if text.len() > MAX_BYTES {
             return Err(msg::expr_at(1, msg::expr_budget()));
         }
@@ -14,6 +28,8 @@ impl Expr {
             peeked: None,
             nodes: Vec::new(),
             variables: Vec::new(),
+            calls: Vec::new(),
+            allow_calls,
         };
         let root = parser.expression(0, 0)?;
         let end = parser.peek()?;
@@ -24,6 +40,7 @@ impl Expr {
             nodes: parser.nodes.into(),
             root,
             variables: parser.variables.into(),
+            calls: parser.calls.into(),
             source: text.into(),
         })
     }
@@ -53,6 +70,8 @@ struct Parser<'a> {
     peeked: Option<Token>,
     nodes: Vec<Node>,
     variables: Vec<(String, Range<usize>)>,
+    calls: Vec<(String, Range<usize>)>,
+    allow_calls: bool,
 }
 
 impl Parser<'_> {
@@ -194,7 +213,7 @@ impl Parser<'_> {
     fn push(&mut self, kind: NodeKind, at: usize) -> Result<usize, String> {
         let depth = 1 + match &kind {
             NodeKind::Number(_) | NodeKind::Variable(_) => 0,
-            NodeKind::Negate(child) => self.nodes[*child].depth,
+            NodeKind::Negate(child) | NodeKind::NamedCall(_, child) => self.nodes[*child].depth,
             NodeKind::Binary(_, a, b) => self.nodes[*a].depth.max(self.nodes[*b].depth),
             NodeKind::Call(_, args) => args.iter().map(|&i| self.nodes[i].depth).max().unwrap_or(0),
         };
@@ -226,15 +245,24 @@ impl Parser<'_> {
             TokenKind::Identifier => {
                 let name = &self.text[first.start..first.end];
                 if self.peek()?.kind == TokenKind::Open {
-                    let function = Function::parse(name)
-                        .ok_or_else(|| self.error(first.start, msg::expr_function(name)))?;
+                    let function = Function::parse(name);
+                    if function.is_none() && !self.allow_calls {
+                        return Err(self.error(first.start, msg::expr_function(name)));
+                    }
+                    let call_ref = if function.is_none() {
+                        let index = self.calls.len();
+                        self.calls.push((name.into(), first.start..first.end));
+                        Some(index)
+                    } else {
+                        None
+                    };
+                    let arity = function.map_or(1, Function::arity);
                     self.take()?;
                     let mut args = Vec::new();
                     if self.peek()?.kind != TokenKind::Close {
                         loop {
-                            if args.len() == function.arity() {
-                                return Err(self
-                                    .error(first.start, msg::expr_arity(name, function.arity())));
+                            if args.len() == arity {
+                                return Err(self.error(first.start, msg::expr_arity(name, arity)));
                             }
                             args.push(self.expression(0, nesting + 1)?);
                             if self.peek()?.kind != TokenKind::Comma {
@@ -244,12 +272,17 @@ impl Parser<'_> {
                         }
                     }
                     self.expect_close()?;
-                    if args.len() != function.arity() {
-                        return Err(
-                            self.error(first.start, msg::expr_arity(name, function.arity()))
-                        );
+                    if args.len() != arity {
+                        return Err(self.error(first.start, msg::expr_arity(name, arity)));
                     }
-                    self.push(NodeKind::Call(function, args), first.start)?
+                    if let Some(function) = function {
+                        self.push(NodeKind::Call(function, args), first.start)?
+                    } else {
+                        self.push(
+                            NodeKind::NamedCall(call_ref.expect("named call reference"), args[0]),
+                            first.start,
+                        )?
+                    }
                 } else if let Some(value) = match name {
                     "pi" => Some(std::f64::consts::PI),
                     "e" => Some(std::f64::consts::E),

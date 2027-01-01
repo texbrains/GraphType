@@ -1,12 +1,14 @@
 //! Declaration evaluation and stable diagnostic categories; no display or projection.
 use super::{Construction, Shape};
 use crate::geometry::{circles, Angle};
-use crate::{messages as msg, Circle, Kind, Point};
+use crate::{messages as msg, numeric::BoundFunction, Circle, Kind, Point};
+use std::{collections::BTreeMap, sync::Arc};
 
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct ResultShape {
     pub(super) shape: Option<Shape>,
     pub(super) warning: Option<Warning>,
+    pub(super) bound: Option<Arc<BoundFunction>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -18,6 +20,8 @@ pub(super) enum Warning {
     Degenerate,
     NotRight,
     CoordinateRange,
+    ExpressionPointRange,
+    GeometryValueUndefined,
     Numeric(&'static str),
 }
 
@@ -31,6 +35,8 @@ impl Warning {
             Self::Degenerate => "degenerate",
             Self::NotRight => "not_right",
             Self::CoordinateRange => "coordinate_range",
+            Self::ExpressionPointRange => "expression_point_range",
+            Self::GeometryValueUndefined => "geometry_value_undefined",
             Self::Numeric(code) => code,
         }
     }
@@ -44,6 +50,8 @@ impl Warning {
             Self::Degenerate => msg::degenerate(),
             Self::NotRight => msg::not_right(),
             Self::CoordinateRange => msg::coordinate_system_range(),
+            Self::ExpressionPointRange => msg::expression_point_range(),
+            Self::GeometryValueUndefined => msg::geometry_value_undefined(),
             Self::Numeric(code) => crate::numeric::EvalError::generic_message(code),
         }
     }
@@ -64,6 +72,7 @@ impl Construction {
             return ResultShape {
                 shape: None,
                 warning: Some(Warning::Unstable),
+                bound: None,
             };
         }
         result
@@ -80,16 +89,73 @@ impl Construction {
             Shape::Scalar(v) => Some(v),
             _ => None,
         };
+        let function = |name: &str| self.bound_function(name);
+        let numeric_available = |name: &String| {
+            matches!(
+                self.shape(name),
+                Some(Shape::Scalar(_) | Shape::FunctionDefinition)
+            )
+        };
         let mut warning = None;
+        let mut bound = None;
         let shape = match kind {
             Kind::Point(x, y) => Some(Shape::Point((*x, *y))),
+            Kind::NamedFunction { expression, inputs } => {
+                // Capture only evaluated scalar values. The immutable closure
+                // is derived state: changing either body or capture invalidates
+                // every caller even though the Shape marker stays identical.
+                let captures = inputs
+                    .iter()
+                    .map(|name| Some((name.clone(), scalar(name)?)))
+                    .collect::<Option<BTreeMap<_, _>>>()?;
+                bound = Some(Arc::new(BoundFunction::new(expression.clone(), captures)));
+                Some(Shape::FunctionDefinition)
+            }
+            Kind::GeometryValue { accessor, target } => {
+                let value = accessor.evaluate(self.shape(target)?);
+                if value.is_none() {
+                    warning = Some(Warning::GeometryValueUndefined);
+                }
+                value.map(Shape::Scalar)
+            }
+            Kind::ExpressionPoint {
+                x_expression,
+                y_expression,
+                inputs,
+            } => {
+                if !inputs.iter().all(numeric_available) {
+                    return None;
+                }
+                match x_expression
+                    .eval_with_functions(None, scalar, function)
+                    .and_then(|x| {
+                        y_expression
+                            .eval_with_functions(None, scalar, function)
+                            .map(|y| (x, y))
+                    }) {
+                    Ok((x, y))
+                        if crate::syntax::coordinate(x).is_ok()
+                            && crate::syntax::coordinate(y).is_ok() =>
+                    {
+                        Some(Shape::Point((x, y)))
+                    }
+                    Ok(_) => {
+                        warning = Some(Warning::ExpressionPointRange);
+                        None
+                    }
+                    Err(error) => {
+                        warning = Some(Warning::Numeric(error.code()));
+                        None
+                    }
+                }
+            }
             Kind::Slider { value, .. } => Some(Shape::Scalar(*value)),
             Kind::Scalar { expression, inputs } => {
                 // Missing dependencies hide descendants without duplicate warnings.
-                if !inputs.iter().all(|name| scalar(name).is_some()) {
+                if !inputs.iter().all(numeric_available) {
                     return None;
                 }
-                match expression.eval(None, scalar) {
+                match expression.eval_with_functions(None, scalar, function) {
                     Ok(value) => Some(Shape::Scalar(value)),
                     Err(error) => {
                         warning = Some(Warning::Numeric(error.code()));
@@ -116,7 +182,7 @@ impl Construction {
                 let Shape::Coordinates(_) = self.shape(&inputs[0])? else {
                     return None;
                 };
-                if !inputs[1..].iter().all(|name| scalar(name).is_some()) {
+                if !inputs[1..].iter().all(numeric_available) {
                     return None;
                 }
                 // The adaptive sampler evaluates the expression within the
@@ -248,6 +314,10 @@ impl Construction {
                 }
             }
         };
-        Some(ResultShape { shape, warning })
+        Some(ResultShape {
+            shape,
+            warning,
+            bound,
+        })
     }
 }

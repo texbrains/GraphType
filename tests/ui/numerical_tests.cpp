@@ -7,6 +7,7 @@
 #include <QDialog>
 #include <QFile>
 #include <QJsonDocument>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -19,6 +20,7 @@
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <algorithm>
+#include <cmath>
 
 namespace {
 QDialog *openMath(Studio &studio, int tab) {
@@ -57,6 +59,368 @@ bool fileAction(Studio &studio, void (Studio::*action)(const QString &, Studio::
     (studio.*action)(filename, [&](bool ok) { done = ok; });
     waitFor([&] { return done.has_value(); }, "Numerical fixture file operation did not finish");
     return *done;
+}
+
+void checkGeometryNumericalLinks() {
+    Studio studio;
+    studio.setAttribute(Qt::WA_DontShowOnScreen, QApplication::platformName() != "offscreen");
+    studio.show();
+    waitIdle(studio);
+    auto *panel = studio.findChild<Inspector *>();
+    auto *source = panel->source;
+    auto *objects = panel->objects;
+    auto *canvas = studio.findChild<Canvas *>();
+    auto *measure = panel->findChild<QLabel *>("measure");
+    auto *expression = panel->findChild<QLabel *>("curveExpression");
+    auto select = [&](const QString &name) {
+        panel->select(objectItem(objects, name)->data(0, Qt::UserRole).toLongLong());
+        check(panel->selectedNames() == QStringList{name}, "Unexpected linked-geometry selection");
+    };
+    auto run = [&](const char *id) {
+        auto *action = studio.findChild<QAction *>(id);
+        check(action && action->isEnabled(), "Linked-geometry action unavailable");
+        action->trigger();
+        waitIdle(studio);
+    };
+    const bool chinese = QLocale().language() == QLocale::Chinese;
+    source->setPlainText("A=(0,0)\nB=(3,4)\nC=(0,4)\ns=segment(A,B)\nc=circle(A,B)\nT=triangle(A,B,C)\nr=rightangle(B,C,A)");
+    run("apply");
+    select("s");
+    auto *dialog = openMath(studio, 5);
+    auto *target = dialog->findChild<QComboBox *>("geometryTarget");
+    auto *accessor = dialog->findChild<QComboBox *>("geometryAccessor");
+    check(target->currentData() == "s" && accessor->count() == 1 && accessor->currentData() == "length",
+          "Geometry value dialog did not filter the selected segment's supported quantity");
+    target->setCurrentIndex(target->findData("c"));
+    check(accessor->count() == 1 && accessor->currentData() == "radius", "Circle offered an unsupported getter");
+    target->setCurrentIndex(target->findData("A"));
+    check(accessor->count() == 2 && accessor->findData("xcoord") >= 0 && accessor->findData("ycoord") >= 0,
+          "Point coordinates missing in getter picker");
+    target->setCurrentIndex(target->findData("s"));
+    enter(dialog, "geometryName", "L");
+    insert(dialog, studio);
+    check(source->sourceText().contains("L = length(s)") && measure->text() == "5" &&
+          expression->text() == "length(s)" && objectItem(objects, "L")->text(1) ==
+             (chinese ? "几何量" : "Geometry value") &&
+          !studio.findChild<QAction *>("style")->isEnabled() && !panel->findChild<QPushButton *>("expressionEdit")->isVisible(),
+          "Geometry value lost its type, raw value, dependency or read-only state");
+    dialog = openMath(studio, 5);
+    target = dialog->findChild<QComboBox *>("geometryTarget");
+    target->setCurrentIndex(target->findData("r"));
+    accessor = dialog->findChild<QComboBox *>("geometryAccessor");
+    check(accessor->currentData() == "anglevalue", "Angle getter unavailable");
+    enter(dialog, "geometryName", "alpha");
+    insert(dialog, studio);
+    check(std::abs(measure->text().toDouble() - std::acos(-1.) / 2.) < 1e-8,
+          "Angle value uses display degrees instead of radians");
+
+    dialog = openMath(studio, 0);
+    enter(dialog, "scalarName", "b");
+    enter(dialog, "scalarExpression", "");
+    auto *namedValue = dialog->findChild<QComboBox *>("scalarExpressionValue");
+    const int l = namedValue->findData("L");
+    check(l >= 0, "Named geometry value missing from expression reference menu");
+    namedValue->setCurrentIndex(l);
+    emit namedValue->activated(l);
+    check(dialog->findChild<QLineEdit *>("scalarExpression")->text() == "L", "Named value picker did not insert source token");
+    enter(dialog, "scalarExpression", "L*2");
+    insert(dialog, studio);
+    check(measure->text() == "10", "Scalar did not consume geometry value");
+
+    // Direct scalar expression editing is transactional and retains invalid input.
+    panel->findChild<QPushButton *>("expressionEdit")->click();
+    auto *editor = panel->findChild<QDialog *>("expressionEditDialog");
+    check(editor && editor->isVisible(), "Scalar expression editor unavailable");
+    const auto beforeScalar = source->sourceText();
+    enter(editor, "numericExpression0", "missing_name");
+    editor->findChild<QPushButton *>("expressionApply")->click();
+    waitIdle(studio);
+    check(editor->isVisible() && source->sourceText() == beforeScalar &&
+          !editor->findChild<QLabel *>("expressionError")->text().isEmpty(),
+          "Rejected scalar expression mutated source or discarded the input");
+    enter(editor, "numericExpression0", "L+1");
+    editor->findChild<QPushButton *>("expressionApply")->click();
+    waitIdle(studio);
+    check(measure->text() == "6" && source->sourceText().contains("L+1"), "Direct scalar edit failed");
+    run("undo");
+    check(source->sourceText() == beforeScalar && measure->text() == "10", "Scalar edit undo failed");
+
+    dialog = openMath(studio, 6);
+    enter(dialog, "expressionPointName", "P");
+    enter(dialog, "expressionPointX", "L");
+    enter(dialog, "expressionPointY", "L/2");
+    insert(dialog, studio);
+    check(source->sourceText().contains("P = point(L, L/2)") && measure->text() == "(5, 2.5)" &&
+          panel->selectedIsPoint() && panel->pointLabelCheck->isVisible() &&
+          studio.findChild<QAction *>("style")->isEnabled() &&
+          objectItem(objects, "P")->text(1) == (chinese ? "表达式点" : "Expression point"),
+          "Expression point is not a styled, selectable computed point");
+    panel->findChild<QPushButton *>("expressionEdit")->click();
+    editor = panel->findChild<QDialog *>("expressionEditDialog");
+    check(editor && editor->isVisible(), "Point expression editor unavailable");
+    const auto original = source->sourceText();
+    enter(editor, "numericExpression0", "missing_value");
+    editor->findChild<QPushButton *>("expressionApply")->click();
+    waitIdle(studio);
+    check(editor->isVisible() && source->sourceText() == original &&
+          !editor->findChild<QLabel *>("expressionError")->text().isEmpty(),
+          "Invalid point expression changed accepted geometry");
+    enter(editor, "numericExpression0", "2*L");
+    editor->findChild<QPushButton *>("expressionApply")->click();
+    waitIdle(studio);
+    check(measure->text() == "(10, 2.5)" && expression->text().contains("2*L"), "Direct expression point edit failed");
+    run("undo");
+    check(source->sourceText() == original && measure->text() == "(5, 2.5)", "Expression point edit undo failed");
+    auto undefinedPoint = original;
+    undefinedPoint.replace("P = point(L, L/2)", "P = point(1/0, L/2)");
+    source->setPlainText(undefinedPoint);
+    run("apply");
+    select("P");
+    check(measure->text() == (chinese ? "未定义" : "Undefined") &&
+          !canvas->visibleObjectIds().contains(panel->selectedId()),
+          "Undefined expression point retained stale or fabricated geometry");
+    run("undo");
+    check(source->sourceText() == original && measure->text() == "(5, 2.5)",
+          "Undefined point undo did not restore geometry");
+
+    QTemporaryDir folder;
+    check(folder.isValid(), "Linked geometry fixture folder missing");
+    const auto file = folder.filePath("linked.gtype");
+    check(fileAction(studio, &Studio::saveFile, file), "Linked fixture save failed");
+    QFile raw(file);
+    check(raw.open(QIODevice::ReadOnly), "Linked fixture cannot be read");
+    const auto doc = QJsonDocument::fromJson(raw.readAll()).object();
+    raw.close();
+    Session reference;
+    const auto frame = request(reference, {{"op", "open"}, {"document", doc}});
+    auto positions = points(frame);
+    canvas->fitView();
+    auto snap = canvas->snapSettings(); snap.enabled = false; canvas->setSnapSettings(snap);
+    QApplication::processEvents();
+    const auto pId = objectItem(objects, "P")->data(0, Qt::UserRole).toLongLong();
+    check(positions.contains("P") && !positions["P"]["free"].toBool() && canvas->visibleObjectIds().contains(pId),
+          "Expression point frame is missing or marked free");
+    const auto p = location(*canvas, positions["P"]);
+    mouse(canvas, QEvent::MouseButtonPress, p);
+    mouse(canvas, QEvent::MouseMove, p + QPoint(45, 0));
+    mouse(canvas, QEvent::MouseButtonRelease, p + QPoint(45, 0));
+    waitIdle(studio);
+    check(source->sourceText() == original, "Expression point was directly dragged");
+    const auto aId = objectItem(objects, "A")->data(0, Qt::UserRole).toLongLong();
+    panel->selectMany({aId, pId}, aId);
+    const auto a = location(*canvas, positions["A"]);
+    mouse(canvas, QEvent::MouseButtonPress, a);
+    mouse(canvas, QEvent::MouseMove, a + QPoint(35, 10));
+    mouse(canvas, QEvent::MouseButtonRelease, a + QPoint(35, 10));
+    waitIdle(studio);
+    check(source->sourceText() == original && !panel->arrangementIssue(2).isEmpty(),
+          "Nonrigid group movement or alignment was allowed");
+
+    // Lock protects the point definition, not the evaluation of its ancestors.
+    select("P");
+    run("lock");
+    check(!panel->findChild<QPushButton *>("expressionEdit")->isEnabled(), "Locked expression can be edited");
+    select("B");
+    const auto b = location(*canvas, positions["B"]);
+    const auto scale = canvas->worldDelta({1, 1});
+    const QPointF end = QPointF(b) + QPointF(3. / scale.x(), 4. / scale.y());
+    mouse(canvas, QEvent::MouseButtonPress, b);
+    mouse(canvas, QEvent::MouseMove, end);
+    mouse(canvas, QEvent::MouseButtonRelease, end);
+    waitIdle(studio);
+    select("L");
+    check(std::abs(measure->text().toDouble() - 10.) < 1e-6, "Dragging free ancestor did not update geometry getter");
+    select("P");
+    check(measure->text() == "(10, 5)" && !panel->findChild<QPushButton *>("expressionEdit")->isEnabled(),
+          "Locked expression point did not recalculate from upstream movement");
+    run("undo");
+    check(source->sourceText() == original && measure->text() == "(5, 2.5)", "Upstream drag undo lost evaluated point");
+    run("lock"); // unlock
+
+    run("copyObjects");
+    run("pasteObjects");
+    check(panel->selectedNames() == QStringList{"P_2"} && measure->text() == "(5, 2.5)" &&
+          source->sourceText().contains("P_2 = point(L_2, L_2/2)"),
+          "Pasted expression point moved or lost remapped dependencies");
+    check(studio.findChild<QLabel *>("notice")->text().contains(chinese ? "原位粘贴" : "Pasted in place"),
+          "In-place paste did not explain why the expressions stayed in place");
+    const auto pastedSource = source->sourceText();
+    check(pastedSource.contains("L_2 = length(s_2)") || pastedSource.contains("L_2=length(s_2)"),
+          "Getter target did not follow copied source names");
+    run("undo");
+    check(source->sourceText() == original, "In-place paste was not one undo");
+    select("A");
+    const auto expectedOffset = canvas->worldDelta({24., 24.});
+    run("copyObjects");
+    run("pasteObjects");
+    check(panel->selectedNames() == QStringList{"A_2"}, "Ordinary geometry paste failed after in-place paste");
+    const auto ordinary = request(reference, {{"op", "apply"}, {"source", source->sourceText()}});
+    QJsonArray copiedCoordinates;
+    for (const auto &entry : ordinary["objects"].toArray()) {
+        const auto row = entry.toObject();
+        if (row["name"] == "A_2") copiedCoordinates = row["measure"].toArray();
+    }
+    check(copiedCoordinates.size() == 2 &&
+          std::abs(copiedCoordinates[0].toDouble() - expectedOffset.x()) < 1e-8 &&
+          std::abs(copiedCoordinates[1].toDouble() - expectedOffset.y()) < 1e-8,
+          "In-place paste incremented screen offset for ordinary geometry");
+    run("undo");
+    check(source->sourceText() == original, "Ordinary geometry paste undo failed");
+    select("P");
+    check(fileAction(studio, &Studio::openFile, file) && source->sourceText() == original,
+          "Linked geometry did not reopen");
+    select("P");
+    check(measure->text() == "(5, 2.5)", "Computed point lost position on native round-trip");
+
+    // Named functions are definitions, not fake scalar-valued or painted objects.
+    dialog = openMath(studio, 7);
+    enter(dialog, "functionName", "F");
+    enter(dialog, "functionExpression", "L*x");
+    const auto beforeFunction = source->sourceText();
+    dialog->findChild<QPushButton *>("functionPreview")->click();
+    waitIdle(studio);
+    check(!dialog->findChild<QLabel *>("functionMathPreview")->pixmap().isNull() &&
+          source->sourceText() == beforeFunction, "Named function preview is missing or mutated source");
+    insert(dialog, studio);
+    check(source->sourceText().contains("F = function(x, L*x)") &&
+          objectItem(objects, "F")->text(1) == (chinese ? "命名函数" : "Named function") &&
+          expression->text().contains("F(x) = L*x") && !measure->isVisible() &&
+          !studio.findChild<QAction *>("style")->isEnabled(),
+          "Named function displayed a fabricated measurement or drawing style");
+    dialog = openMath(studio, 7);
+    enter(dialog, "functionName", "G");
+    enter(dialog, "functionExpression", "");
+    auto *call = dialog->findChild<QComboBox *>("functionExpressionValue");
+    const int captured = call->findData("L");
+    check(captured >= 0 && call->findData("F(x)") < 0, "Named function body picker offered unsupported nested call");
+    call->setCurrentIndex(captured);
+    emit call->activated(captured);
+    check(dialog->findChild<QLineEdit *>("functionExpression")->text() == "L", "Function capture picker did not insert value");
+    const auto acceptedFunctionSource = source->sourceText();
+    enter(dialog, "functionExpression", "F(x)+1");
+    insert(dialog, studio);
+    check(panel->hasDraft() && source->sourceText().contains("G = function(x, F(x)+1)") &&
+          objects->findItems("G", Qt::MatchExactly | Qt::MatchRecursive).isEmpty(),
+          "Nested named function body was accepted or its rejected draft was lost");
+    run("restore");
+    check(source->sourceText() == acceptedFunctionSource, "Rejected function body changed confirmed source");
+    dialog = openMath(studio, 7);
+    enter(dialog, "functionName", "G");
+    enter(dialog, "functionExpression", "L*x+1");
+    insert(dialog, studio);
+
+    dialog = openMath(studio, 0);
+    enter(dialog, "scalarName", "v");
+    call = dialog->findChild<QComboBox *>("scalarExpressionValue");
+    check(call->findData("G(0)") >= 0, "Scalar function call picker lacks safe argument placeholder");
+    enter(dialog, "scalarExpression", "F(F(1))+G(1)");
+    insert(dialog, studio);
+    check(measure->text() == "31", "Nested caller function calls were not evaluated in scalar");
+    dialog = openMath(studio, 6);
+    enter(dialog, "expressionPointName", "Q");
+    enter(dialog, "expressionPointX", "F(2)");
+    enter(dialog, "expressionPointY", "G(1)");
+    insert(dialog, studio);
+    check(measure->text() == "(10, 6)", "Expression point did not evaluate named functions");
+    dialog = openMath(studio, 2);
+    enter(dialog, "plotName", "curveLink");
+    auto *plotOrigin = dialog->findChild<QComboBox *>("plotCoordsOrigin");
+    check(plotOrigin && plotOrigin->findData("Q") < 0 && plotOrigin->findData("A") >= 0,
+          "Coordinate origin picker offered an invalid expression point");
+    call = dialog->findChild<QComboBox *>("plotExpressionValue");
+    check(call->findData("G(x)") >= 0, "Plot function picker did not use its local variable");
+    auto *curveType = dialog->findChild<QComboBox *>("curveType");
+    curveType->setCurrentIndex(curveType->findData("parametric"));
+    check(call->findData("G(t)") >= 0, "Parametric function picker retained wrong local variable");
+    curveType->setCurrentIndex(curveType->findData("polar"));
+    check(call->findData("G(theta)") >= 0, "Polar function picker retained wrong local variable");
+    curveType->setCurrentIndex(curveType->findData("plot"));
+    enter(dialog, "plotName", "curveLink");
+    enter(dialog, "plotExpression", "F(x)");
+    insert(dialog, studio);
+    check(!panel->hasDraft() && panel->selectedNames() == QStringList{"curveLink"} &&
+          source->sourceText().contains("curveLink = plot(cs, F(x),") &&
+          canvas->visibleObjectIds().contains(objectItem(objects, "curveLink")->data(0, Qt::UserRole).toLongLong()),
+          "Named function did not plot actual curve");
+
+    select("F");
+    const auto beforeFunctionEdit = source->sourceText();
+    panel->findChild<QPushButton *>("expressionEdit")->click();
+    editor = panel->findChild<QDialog *>("expressionEditDialog");
+    check(editor && editor->isVisible(), "Named function editor unavailable");
+    enter(editor, "numericExpression0", "G(x)");
+    editor->findChild<QPushButton *>("expressionApply")->click();
+    waitIdle(studio);
+    check(editor->isVisible() && !editor->findChild<QLabel *>("expressionError")->text().isEmpty() &&
+          source->sourceText() == beforeFunctionEdit, "Invalid function edit changed accepted definition");
+    enter(editor, "numericExpression0", "L*x+1");
+    editor->findChild<QPushButton *>("functionEditPreview")->click();
+    waitIdle(studio);
+    check(!editor->findChild<QLabel *>("functionEditMathPreview")->pixmap().isNull() &&
+          source->sourceText() == beforeFunctionEdit, "Function edit preview is not read-only");
+    editor->findChild<QPushButton *>("expressionApply")->click();
+    waitIdle(studio);
+    select("v");
+    check(measure->text() == "37", "Named function edit did not refresh dependent scalar");
+    select("Q");
+    check(measure->text() == "(11, 6)", "Named function edit did not refresh dependent geometry");
+    run("undo");
+    check(measure->text() == "(10, 6)" && source->sourceText() == beforeFunctionEdit,
+          "Named function edit undo lost dependency state");
+
+    select("F");
+    run("lock");
+    check(!panel->findChild<QPushButton *>("expressionEdit")->isEnabled(), "Locked named function remains editable");
+    run("lock");
+    auto *rename = studio.findChild<QAction *>("rename");
+    check(rename && rename->isEnabled(), "Function rename unavailable");
+    rename->trigger();
+    auto *renameDialog = panel->findChild<QInputDialog *>();
+    check(renameDialog && renameDialog->isVisible(), "Function rename dialog unavailable");
+    renameDialog->setTextValue("H");
+    renameDialog->accept();
+    waitIdle(studio);
+    check(source->sourceText().contains("H = function(x, L*x)") &&
+          source->sourceText().contains("G = function(x, L*x+1)") &&
+          source->sourceText().contains("v = scalar(H(H(1))+G(1))") &&
+          source->sourceText().contains("Q = point(H(2), G(1))") &&
+          source->sourceText().contains("H(x),"),
+          "Renaming named function did not preserve bound variable and call references");
+    select("Q");
+    const auto renamedSource = source->sourceText();
+    run("copyObjects");
+    run("pasteObjects");
+    check(panel->selectedNames() == QStringList{"Q_2"} && measure->text() == "(10, 6)" &&
+          source->sourceText().contains("Q_2 = point(H_2(2), G_2(1))") &&
+          source->sourceText().contains("G_2 = function(x, L_2*x+1)") &&
+          source->sourceText().contains("H_2 = function(x, L_2*x)"),
+          "Copy/paste function closure lost calls or changed local variable");
+    run("undo");
+    check(source->sourceText() == renamedSource, "Named function paste was not one undo");
+
+    const auto linkedFile = folder.filePath("named-functions.gtype");
+    check(fileAction(studio, &Studio::saveFile, linkedFile) && fileAction(studio, &Studio::openFile, linkedFile) &&
+          source->sourceText() == renamedSource, "Named function native round-trip lost definitions");
+    select("v");
+    check(measure->text() == "31", "Named function scalar value lost after reopen");
+    select("G");
+    auto *languages = studio.findChild<QPushButton *>("language")->menu();
+    auto switchLanguage = [&](const QString &code) {
+        for (auto *action : languages->actions()) {
+            if (action->data().toString() == code) {
+                action->trigger();
+                waitIdle(studio);
+                return;
+            }
+        }
+        qFatal("Missing linked-geometry language action");
+    };
+    switchLanguage(chinese ? "en" : "zh_CN");
+    check(objectItem(objects, "G")->text(1) == (chinese ? "Named function" : "命名函数") &&
+          objectItem(objects, "L")->text(1) == (chinese ? "Geometry value" : "几何量") &&
+          expression->text().contains("G(x) = L*x+1") && source->sourceText() == renamedSource,
+          "Hot language switch altered or left stale named numerical state");
+    switchLanguage(chinese ? "zh_CN" : "en");
 }
 }
 
@@ -435,6 +799,7 @@ void checkNumericalDialogs() {
           curveText->text().contains("aSlider*cos(t)") && source->sourceText() == advanced,
           "Runtime language switching lost parametric state");
     switchTo(originalLanguage);
+    checkGeometryNumericalLinks();
     qApp->setOrganizationName(oldOrganization);
     QSettings::setDefaultFormat(oldFormat);
 }

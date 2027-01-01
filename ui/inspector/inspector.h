@@ -36,6 +36,7 @@ public:
     qint64 selectedId() const;
     QSet<qint64> motionAffected(const QList<qint64> &ids) const;
     QString arrangementIssue(int minimum) const;
+    QString translationIssue(const QList<qint64> &ids) const;
     void setSelectedVisibility(bool visible);
     void setSelectedLock(bool locked);
     void setSelectedPointName(bool visible);
@@ -44,6 +45,10 @@ public:
     bool selectedCanMeasure() const;
     bool selectedHasRenderable() const;
     QStringList pointNames() const;
+    QStringList freePointNames() const;
+    QStringList valueNames() const;
+    QStringList functionNames() const;
+    QMap<QString, QStringList> geometryQueries() const;
     QStringList curveNames() const;
     bool isSliderDragging() const { return sliderGesture != 0; }
     void cancelSliderDrag();
@@ -82,7 +87,7 @@ signals:
     void editRequested(const QJsonObject &command);
     void sliderMoved(const QJsonObject &command, bool preview);
     void sliderCancelled();
-    void curveEditRequested(const QJsonObject &command, std::function<void(bool)> done);
+    void expressionEditRequested(const QJsonObject &command, std::function<void(bool)> done);
     void curvePreviewRequested(const QJsonObject &command, QLabel *target);
 
 private:
@@ -104,8 +109,9 @@ private:
             return kind == "formula" || kind == "text" || kind == "legend" || kind == "measure" || kind == "curvelabel";
         }
         bool isPoint() const {
-            return kind == "point" || kind == "midpoint" || kind == "intersect" || kind == "foot";
+            return kind == "point" || kind == "expressionpoint" || kind == "midpoint" || kind == "intersect" || kind == "foot";
         }
+        bool renderable() const { return kind != "scalar" && kind != "slider" && kind != "geometryvalue" && kind != "function"; }
         QColor color() const { return QColor(appearance.value("color").toString()); }
     };
     void buildProperties();
@@ -114,6 +120,7 @@ private:
     void updateNumericalEnabled();
     void retranslateNumerical();
     void editCurve();
+    void editExpression();
     double sliderValueAt(int position) const;
     bool sliderEvent(QObject *watched, QEvent *event);
     QPointer<QDialog> inputDialog;
@@ -166,6 +173,7 @@ private:
     QPushButton *sliderApply;
     QLabel *curveExpression;
     QPushButton *curveEditButton;
+    QPushButton *expressionEditButton;
     qint64 sliderGesture = 0;
     int sliderStartPosition = 0;
     double sliderMinimum = 0., sliderMaximum = 1., sliderStep = 1.;

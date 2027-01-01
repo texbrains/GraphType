@@ -69,12 +69,14 @@ void Studio::pasteSelection() {
             QList<qint64> ids;
             for (const auto id : reply["pastedIds"].toArray())
                 ids.append(id.toInteger());
-            ++pasteCount;
+            const bool inPlace = reply["pasteInPlace"].toBool();
+            if (!inPlace) ++pasteCount;
             if (!ids.isEmpty()) {
                 panel->selectMany(ids, ids.first());
                 canvas->revealObjects(ids);
             }
-            showNotice(tr("Pasted objects as new editable constructions."));
+            showNotice(inPlace ? tr("Pasted in place to preserve expression-dependent geometry.")
+                               : tr("Pasted objects as new editable constructions."));
             step.finish(true);
         });
     });

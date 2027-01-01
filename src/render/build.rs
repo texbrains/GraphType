@@ -6,6 +6,58 @@ use super::{
 use crate::{messages as msg, placement::Obstacles, Kind, Scene, Shape};
 use std::collections::BTreeMap;
 
+// A failed expression point can hide an arbitrary dependency branch even
+// when the point itself is hidden. Warn only for missing visible ink in that
+// branch, not for unrelated legacy degeneracies or invisible numeric values.
+fn derived_unavailable(scene: &Scene, roots: &[usize]) -> Vec<(u32, usize, String)> {
+    if roots.is_empty() {
+        return Vec::new();
+    }
+    let mut affected = scene.geometry.dependents_of(roots);
+    affected.extend(roots.iter().copied());
+    affected
+        .into_iter()
+        .filter_map(|order| {
+            let decl = &scene.decls[order];
+            let item = &scene.doc.objects[&decl.name];
+            // These cases already supply an explicit publication blocker in
+            // the existing missing measurement, coordinate and plot checks.
+            let already_checked = matches!(
+                decl.kind,
+                Kind::Measure(_)
+                    | Kind::Coordinates { .. }
+                    | Kind::Function { .. }
+                    | Kind::Parametric { .. }
+                    | Kind::Polar { .. }
+            );
+            let hidden_label = item.label_hidden
+                && matches!(
+                    decl.kind,
+                    Kind::Formula { .. } | Kind::Text { .. } | Kind::CurveLabel { .. }
+                );
+            let no_paint = item.style.stroke_opacity == Some(0.)
+                && (item.style.fill_opacity == Some(0.)
+                    || item.style.fill.as_deref().is_none_or(|f| f == "none"));
+            if item.hidden
+                || item.style.opacity == Some(0.)
+                || decl.kind.is_scalar()
+                || matches!(decl.kind, Kind::NamedFunction { .. })
+                || scene.shape(&decl.name).is_some()
+                || already_checked
+                || hidden_label
+                || no_paint
+            {
+                return None;
+            }
+            Some((
+                item.id,
+                decl.line,
+                msg::derived_geometry_undefined(&decl.name),
+            ))
+        })
+        .collect()
+}
+
 impl DisplayList {
     pub fn build(scene: &Scene, previous: Option<&Self>) -> Result<Self, String> {
         Self::build_mode(scene, previous, false)
@@ -44,11 +96,15 @@ impl DisplayList {
         let mut plot_diagnostics = Vec::new();
         let mut plot_warnings = Vec::new();
         let mut undefined = Vec::new();
+        let mut undefined_derived = Vec::new();
         let mut dirty = Vec::new();
         for (order, decl) in scene.decls.iter().enumerate() {
             let name = &decl.name;
             let item = &scene.doc.objects[name];
             let Some(shape) = scene.shape(name) else {
+                if matches!(decl.kind, Kind::ExpressionPoint { .. }) {
+                    undefined_derived.push(order);
+                }
                 if let Kind::Measure(target) = &decl.kind {
                     if !item.hidden {
                         undefined.push(msg::line(
@@ -84,8 +140,8 @@ impl DisplayList {
                 }
                 continue;
             }
-            if matches!(shape, Shape::Scalar(_)) {
-                continue; // Scalars remain editable in Source/Inspector but have no ink.
+            if matches!(shape, Shape::Scalar(_) | Shape::FunctionDefinition) {
+                continue; // Scalars and reusable function definitions have no ink.
             }
             if matches!(shape, Shape::Function) {
                 functions.push(order);
@@ -156,6 +212,11 @@ impl DisplayList {
                 }
             }
             nodes.insert(key, mark);
+        }
+
+        for (id, line, warning) in derived_unavailable(scene, &undefined_derived) {
+            plot_diagnostics.push((id, line, "derived_geometry_undefined"));
+            undefined.push(msg::line(line, warning));
         }
 
         drop(geometry);

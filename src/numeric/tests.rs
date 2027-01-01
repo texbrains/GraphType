@@ -309,3 +309,204 @@ fn tangent_nominal_poles_reject_only_the_represented_pole() {
     assert!(calculate("tan(1e10)").unwrap().is_finite());
     assert!(calculate("sin(1e100)").unwrap().is_finite());
 }
+
+#[test]
+fn named_call_occurrences_capture_and_eager_argument_semantics() {
+    use std::{collections::BTreeMap, sync::Arc};
+    assert!(Expr::parse("f(2)").is_err());
+    for invalid in ["f()", "f(1,2)", "sin()", "min(1)", "f(1)g(2)"] {
+        assert!(Expr::parse_with_calls(invalid).is_err(), "{invalid}");
+    }
+    let text = "f(g(x)+a)+f(2)+sin(x)";
+    let expr = Expr::parse_with_calls(text).unwrap();
+    let refs = expr
+        .references(Some("x"))
+        .map(|(name, span, is_call)| {
+            assert_eq!(&text[span.clone()], name);
+            (name, is_call)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(refs, [("f", true), ("g", true), ("a", false), ("f", true)]);
+    assert_eq!(
+        expr.call_references()
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["f", "g", "f"]
+    );
+    assert_eq!(
+        expr,
+        Expr::parse_with_calls("f( g(x) + a ) + f( 2 ) + sin(x)").unwrap()
+    );
+    assert_ne!(
+        expr,
+        Expr::parse_with_calls("g(g(x)+a)+f(2)+sin(x)").unwrap()
+    );
+    let f = Arc::new(super::BoundFunction::new(
+        Expr::parse("a*x").unwrap(),
+        BTreeMap::from([("a".into(), 3.)]),
+    ));
+    let g = Arc::new(super::BoundFunction::new(
+        Expr::parse("x+1").unwrap(),
+        BTreeMap::new(),
+    ));
+    let resolver = |name: &str| match name {
+        "f" => Some(f.clone()),
+        "g" => Some(g.clone()),
+        _ => None,
+    };
+    let scalar = |name: &str| (name == "a").then_some(10.);
+    let actual = expr
+        .eval_with_functions(Some(0.), scalar, resolver)
+        .unwrap();
+    assert_eq!(actual, 39.); // f(g(0)+10)+f(2)=33+6; f captures 3, not caller's 10.
+    assert_eq!(
+        expr.expanded_node_count(resolver),
+        Some(expr.node_count() + 2 * f.node_count() + g.node_count())
+    );
+    assert_eq!(
+        Expr::parse_with_calls("f(2)").unwrap().eval(None, |_| None),
+        Err(EvalError::UndefinedFunction("f".into()))
+    );
+    let constant = Arc::new(super::BoundFunction::new(
+        Expr::parse("2").unwrap(),
+        BTreeMap::new(),
+    ));
+    let resolve_constant = |_: &str| Some(constant.clone());
+    let eager = Expr::parse_with_calls("f(1/0)").unwrap();
+    assert_eq!(
+        eager.eval_with_functions(None, |_| None, resolve_constant),
+        Err(EvalError::DivisionByZero)
+    );
+    assert_eq!(
+        eager
+            .enclosure_with_functions("x", [0., 1.], |_| None, resolve_constant)
+            .0,
+        super::Continuity::Undefined
+    );
+    let lazy = Expr::parse_with_calls("if(0,f(1/0),2)").unwrap();
+    assert_eq!(
+        lazy.eval_with_functions(None, |_| None, resolve_constant),
+        Ok(2.)
+    );
+    assert_eq!(
+        lazy.enclosure_with_functions("x", [0., 1.], |_| None, resolve_constant),
+        (super::Continuity::Continuous, Some([2., 2.]))
+    );
+    assert_eq!(
+        Expr::parse_with_calls("f_1(g(2))").unwrap().latex(),
+        r"\mathrm{f\_1}\left(g\left(2\right)\right)"
+    );
+    // Public BoundFunction construction cannot bypass the no- named-body-calls rule.
+    let recursive = Arc::new(super::BoundFunction::new(
+        Expr::parse_with_calls("f(x)").unwrap(),
+        BTreeMap::new(),
+    ));
+    let call = Expr::parse_with_calls("f(0)").unwrap();
+    assert_eq!(
+        call.eval_with_functions(None, |_| None, |_| Some(recursive.clone())),
+        Err(EvalError::UndefinedFunction("f".into()))
+    );
+    assert_eq!(call.expanded_node_count(|_| Some(recursive.clone())), None);
+}
+
+#[test]
+fn named_calls_share_runtime_budgets_and_conservative_interval_domains() {
+    use super::{BoundFunction, Continuity, MAX_EVAL_STEPS};
+    use std::{collections::BTreeMap, sync::Arc};
+    let body = Expr::parse("1/(x-a)").unwrap();
+    let pole = Arc::new(BoundFunction::new(
+        body,
+        BTreeMap::from([("a".into(), 0.123456789)]),
+    ));
+    let call = Expr::parse_with_calls("f(t)").unwrap();
+    let functions = |_: &str| Some(pole.clone());
+    assert_eq!(
+        call.eval_local_with_functions("t", 0.123456789, |_| None, functions),
+        Err(EvalError::DivisionByZero)
+    );
+    assert_eq!(
+        call.enclosure_with_functions("t", [0., 1.], |_| None, functions)
+            .0,
+        Continuity::Uncertain
+    );
+    let (state, bounds) = call.enclosure_with_functions("t", [0.2, 1.], |_| None, functions);
+    assert_eq!(state, Continuity::Continuous);
+    let [lo, hi] = bounds.unwrap();
+    for i in 0..=128 {
+        let x = 0.2 + 0.8 * f64::from(i) / 128.;
+        let v = call
+            .eval_local_with_functions("t", x, |_| None, functions)
+            .unwrap();
+        assert!((lo..=hi).contains(&v));
+    }
+    // Construct a large but legal body (511 AST nodes) and repeat it five
+    // times in a small caller. No call can reset the evaluation budget.
+    let mut text = "x".to_owned();
+    for _ in 0..8 {
+        text = format!("({text})+({text})");
+    }
+    let body = Expr::parse(&text).unwrap();
+    let large = Arc::new(BoundFunction::new(body, BTreeMap::new()));
+    let resolve = |_: &str| Some(large.clone());
+    let safe = Expr::parse_with_calls("f(x)+f(x)+f(x)").unwrap();
+    assert!(safe.expanded_node_count(resolve).unwrap() < MAX_EVAL_STEPS);
+    assert_eq!(
+        safe.eval_with_functions(Some(1.), |_| None, resolve),
+        Ok(768.)
+    );
+    let huge = Expr::parse_with_calls("f(x)+f(x)+f(x)+f(x)+f(x)").unwrap();
+    assert_eq!(huge.expanded_node_count(resolve), None);
+    assert_eq!(
+        huge.eval_with_functions(Some(1.), |_| None, resolve),
+        Err(EvalError::Budget)
+    );
+    assert_eq!(
+        huge.enclosure_with_functions("x", [1., 2.], |_| None, resolve),
+        (Continuity::Uncertain, None)
+    );
+}
+
+#[test]
+fn named_function_inherits_parameterized_trig_enclosure_and_exact_work_limit() {
+    use super::{BoundFunction, Continuity, MAX_EVAL_STEPS};
+    use std::{collections::BTreeMap, sync::Arc};
+    let sin = Arc::new(BoundFunction::new(
+        Expr::parse("sin(x)").unwrap(),
+        BTreeMap::new(),
+    ));
+    let call = Expr::parse_with_calls("f(t)").unwrap();
+    let range = [1.4, 1.7];
+    let named = call.enclosure_with_functions("t", range, |_| None, |_| Some(sin.clone()));
+    let inline = Expr::parse("sin(t)")
+        .unwrap()
+        .enclosure_on_local("t", range, |_| None);
+    assert_eq!(named, inline);
+    assert_eq!(named.0, Continuity::Continuous);
+    assert!(named.1.unwrap()[0] > 0.98);
+
+    let mut text = "x".to_owned();
+    for _ in 0..8 {
+        text = format!("({text})+({text})");
+    }
+    let body = Expr::parse(&text.replacen("(x)+(x)", "x", 1)).unwrap();
+    assert_eq!(body.node_count(), 509);
+    let binding = Arc::new(BoundFunction::new(body, BTreeMap::new()));
+    let functions = |_: &str| Some(binding.clone());
+    let exact = Expr::parse_with_calls("-(f(x)+f(x)+f(x)+f(x))").unwrap();
+    assert_eq!(exact.expanded_node_count(functions), Some(MAX_EVAL_STEPS));
+    assert_eq!(
+        exact.eval_with_functions(Some(1.), |_| None, functions),
+        Ok(-1020.)
+    );
+    assert_eq!(
+        exact.enclosure_with_functions("x", [1., 1.], |_| None, functions),
+        (Continuity::Continuous, Some([-1020., -1020.]))
+    );
+    let over = Expr::parse_with_calls("--(f(x)+f(x)+f(x)+f(x))").unwrap();
+    assert_eq!(over.expanded_node_count(functions), None);
+    assert_eq!(
+        over.eval_with_functions(Some(1.), |_| None, functions),
+        Err(EvalError::Budget)
+    );
+}

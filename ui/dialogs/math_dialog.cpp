@@ -1,6 +1,7 @@
 #include "studio.h"
 #include "inspector.h"
 #include "editor/source_editor.h"
+#include "expression_input.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -183,11 +184,12 @@ struct CoordinateFields {
 
 class MathDialog final : public QDialog {
 public:
-    MathDialog(QWidget *parent, const QSet<QString> &used, const QStringList &points,
+    MathDialog(QWidget *parent, const QSet<QString> &used, const QStringList &points, const QStringList &freePoints,
                const QMap<QString, QJsonObject> &systems, const QStringList &curves, const QString &selected,
+               const QMap<QString, QStringList> &queries, const QStringList &values, const QStringList &functions,
                std::function<void(const QJsonObject &, QLabel *)> previewRequest)
-        : QDialog(parent), existing(used), coordinates("coords", points, used, selected),
-          plotCoordinates("plotCoords", points, used, selected) {
+        : QDialog(parent), existing(used), coordinates("coords", freePoints, used, selected),
+          plotCoordinates("plotCoords", freePoints, used, selected) {
         setObjectName("mathDialog");
         setWindowTitle(Studio::tr("Math objects"));
         auto *layout = new QVBoxLayout(this);
@@ -201,7 +203,7 @@ public:
         scalarName = field("scalarName", nextName("a", used));
         scalarExpression = field("scalarExpression", "2+3");
         scalarForm->addRow(Studio::tr("Scalar name"), scalarName);
-        scalarForm->addRow(Studio::tr("Expression"), scalarExpression);
+        scalarForm->addRow(Studio::tr("Expression"), ExpressionInput::withValues(scalarExpression, values, functions));
         tabs->addTab(scalarPage, Studio::tr("Scalar"));
         tabs->addTab(coordinates.widget, Studio::tr("Coordinates"));
 
@@ -230,11 +232,13 @@ public:
         plotForm->addRow(newSystem);
         plotExpression = field("plotExpression", "sin(x)");
         plotExpression->setPlaceholderText("a*sin(x)");
-        plotForm->addRow(Studio::tr("Function of x"), plotExpression);
-        plotExpressionLabel = qobject_cast<QLabel *>(plotForm->labelForField(plotExpression));
+        auto *plotExpressionRow = ExpressionInput::withValues(plotExpression, values, functions, "x");
+        plotForm->addRow(Studio::tr("Function of x"), plotExpressionRow);
+        plotExpressionLabel = qobject_cast<QLabel *>(plotForm->labelForField(plotExpressionRow));
         secondExpression = field("curveSecondExpression", "sin(t)");
-        plotForm->addRow(Studio::tr("y(t)"), secondExpression);
-        secondExpressionLabel = qobject_cast<QLabel *>(plotForm->labelForField(secondExpression));
+        auto *secondExpressionRow = ExpressionInput::withValues(secondExpression, values, functions, "t");
+        plotForm->addRow(Studio::tr("y(t)"), secondExpressionRow);
+        secondExpressionLabel = qobject_cast<QLabel *>(plotForm->labelForField(secondExpressionRow));
         domainMin = numeric("plotDomainMin", -6.);
         domainMax = numeric("plotDomainMax", 6.);
         domainMin->setAccessibleName(Studio::tr("Domain minimum"));
@@ -264,7 +268,7 @@ public:
         preview->setObjectName("mathPreview");
         plotForm->addRow(preview);
         plotForm->addRow(previewTarget);
-        auto typeChanged = [this, systemChanged, used, previewTarget] {
+        auto typeChanged = [this, systemChanged, used, previewTarget, secondExpressionRow] {
             const auto kind = curveType->currentData().toString();
             const bool parametric = kind == "parametric";
             const bool polar = kind == "polar";
@@ -274,7 +278,8 @@ public:
             plotExpression->setPlaceholderText(function ? "a*sin(x)" : parametric ? "a*cos(t)" : "a*cos(theta)");
             plotExpressionLabel->setText(function ? Studio::tr("Function of x") :
                                          parametric ? Studio::tr("x(t)") : Studio::tr("r(theta)"));
-            secondExpression->setVisible(parametric);
+            ExpressionInput::setFunctionArgument(plotExpression, function ? "x" : parametric ? "t" : "theta");
+            secondExpressionRow->setVisible(parametric);
             secondExpressionLabel->setVisible(parametric);
             if (function) systemChanged();
             else {
@@ -334,6 +339,82 @@ public:
         labelHint->setWordWrap(true);
         labelForm->addRow(labelHint);
         tabs->addTab(labelPage, Studio::tr("Expression label"));
+        auto *geometryPage = new QWidget;
+        auto *geometryForm = new QFormLayout(geometryPage);
+        geometryName = field("geometryName", nextName("L", used));
+        geometryTarget = new QComboBox;
+        geometryTarget->setObjectName("geometryTarget");
+        for (auto it = queries.cbegin(); it != queries.cend(); ++it)
+            geometryTarget->addItem(it.key(), it.key());
+        if (const int index = geometryTarget->findData(selected); index >= 0)
+            geometryTarget->setCurrentIndex(index);
+        geometryAccessor = new QComboBox;
+        geometryAccessor->setObjectName("geometryAccessor");
+        geometryForm->addRow(Studio::tr("Value name"), geometryName);
+        geometryForm->addRow(Studio::tr("Geometry object"), geometryTarget);
+        geometryForm->addRow(Studio::tr("Quantity"), geometryAccessor);
+        auto *geometryHint = new QLabel(Studio::tr("The value follows the geometry automatically. Angles are in radians; lengths and areas use world coordinates."));
+        geometryHint->setWordWrap(true);
+        geometryForm->addRow(geometryHint);
+        const auto updateAccessors = [this, queries] {
+            geometryAccessor->clear();
+            const QMap<QString, QString> labels{
+                {"length", Studio::tr("Length")}, {"radius", Studio::tr("Radius")},
+                {"area", Studio::tr("Area")}, {"anglevalue", Studio::tr("Angle (radians)")},
+                {"xcoord", Studio::tr("x coordinate")}, {"ycoord", Studio::tr("y coordinate")}
+            };
+            for (const auto &accessor : queries.value(geometryTarget->currentData().toString()))
+                geometryAccessor->addItem(labels.value(accessor, accessor), accessor);
+        };
+        connect(geometryTarget, &QComboBox::currentIndexChanged, this, updateAccessors);
+        updateAccessors();
+        tabs->addTab(geometryPage, Studio::tr("Geometry value"));
+
+        auto *pointPage = new QWidget;
+        auto *pointForm = new QFormLayout(pointPage);
+        expressionPointName = field("expressionPointName", nextName("P", used));
+        expressionPointX = field("expressionPointX", "0");
+        expressionPointY = field("expressionPointY", "0");
+        pointForm->addRow(Studio::tr("Point name"), expressionPointName);
+        pointForm->addRow(Studio::tr("x expression"), ExpressionInput::withValues(expressionPointX, values, functions));
+        pointForm->addRow(Studio::tr("y expression"), ExpressionInput::withValues(expressionPointY, values, functions));
+        auto *pointHint = new QLabel(Studio::tr("An expression point follows its inputs. Edit the expressions or change the input objects to move it."));
+        pointHint->setWordWrap(true);
+        pointForm->addRow(pointHint);
+        tabs->addTab(pointPage, Studio::tr("Expression point"));
+
+        auto *functionPage = new QWidget;
+        auto *functionForm = new QFormLayout(functionPage);
+        functionName = field("functionName", nextName("F", used));
+        functionExpression = field("functionExpression", "x^2");
+        functionForm->addRow(Studio::tr("Function name"), functionName);
+        functionForm->addRow(Studio::tr("Parameter"), new QLabel("x"));
+        functionForm->addRow(Studio::tr("Expression"), ExpressionInput::withValues(functionExpression, values));
+        auto *functionHint = new QLabel(Studio::tr("A named function is a reusable definition, not a curve. Its body may use built-in functions and named values. Call it in a scalar, point or curve expression, for example F(x)."));
+        functionHint->setWordWrap(true);
+        functionForm->addRow(functionHint);
+        auto *functionPreviewTarget = new QLabel;
+        functionPreviewTarget->setObjectName("functionMathPreview");
+        functionPreviewTarget->setAlignment(Qt::AlignCenter);
+        functionPreviewTarget->setTextFormat(Qt::PlainText);
+        functionPreviewTarget->setWordWrap(true);
+        auto *functionPreview = new QPushButton(Studio::tr("Preview expression"));
+        functionPreview->setObjectName("functionPreview");
+        functionForm->addRow(functionPreview);
+        functionForm->addRow(functionPreviewTarget);
+        connect(functionPreview, &QPushButton::clicked, this, [this, previewRequest, functionPreviewTarget] {
+            previewRequest({{"op", "curvePreview"}, {"kind", "function"},
+                            {"name", functionName->text().trimmed()},
+                            {"expressions", QJsonArray{functionExpression->text().trimmed()}}},
+                           functionPreviewTarget);
+        });
+        for (auto *edit : {functionName, functionExpression})
+            connect(edit, &QLineEdit::textChanged, functionPreviewTarget, [functionPreviewTarget] {
+                functionPreviewTarget->setProperty("curvePreviewRequest",
+                    functionPreviewTarget->property("curvePreviewRequest").toULongLong() + 1);
+                functionPreviewTarget->clear();
+            });
+        tabs->addTab(functionPage, Studio::tr("Named function"));
         systemChanged();
         layout->addWidget(tabs);
         error = new QLabel;
@@ -358,6 +439,8 @@ public:
         // Start with the plot page when a coordinate system is selected.
         if (systems.contains(selected))
             tabs->setCurrentIndex(2);
+        else if (queries.contains(selected))
+            tabs->setCurrentIndex(5);
         resize(520, 580);
     }
 
@@ -398,6 +481,28 @@ private:
             if (anchor.isEmpty() || curve.isEmpty())
                 return Studio::tr("Create a point and curve before adding an expression label.");
             lines << QString("%1 = curvelabel(%2, %3)").arg(primary, anchor, curve);
+        } else if (tabs->currentIndex() == 5) {
+            primary = geometryName->text().trimmed();
+            if (auto e = checkName(primary, used); !e.isEmpty()) return e;
+            const auto target = geometryTarget->currentData().toString();
+            const auto accessor = geometryAccessor->currentData().toString();
+            if (target.isEmpty() || accessor.isEmpty())
+                return Studio::tr("Create a supported geometry object before adding a value.");
+            lines << QString("%1 = %2(%3)").arg(primary, accessor, target);
+        } else if (tabs->currentIndex() == 6) {
+            primary = expressionPointName->text().trimmed();
+            if (auto e = checkName(primary, used); !e.isEmpty()) return e;
+            const auto x = expressionPointX->text().trimmed();
+            const auto y = expressionPointY->text().trimmed();
+            if (auto e = checkExpression(x); !e.isEmpty()) return e;
+            if (auto e = checkExpression(y); !e.isEmpty()) return e;
+            lines << QString("%1 = point(%2, %3)").arg(primary, x, y);
+        } else if (tabs->currentIndex() == 7) {
+            primary = functionName->text().trimmed();
+            if (auto e = checkName(primary, used); !e.isEmpty()) return e;
+            const auto expression = functionExpression->text().trimmed();
+            if (auto e = checkExpression(expression); !e.isEmpty()) return e;
+            lines << QString("%1 = function(x, %2)").arg(primary, expression);
         } else {
             primary = plotName->text().trimmed();
             if (auto e = checkName(primary, used); !e.isEmpty())
@@ -432,10 +537,11 @@ private:
     CoordinateFields coordinates, plotCoordinates;
     QTabWidget *tabs;
     QLineEdit *scalarName, *scalarExpression, *plotName, *plotExpression;
-    QComboBox *plotCoordinate, *curveType, *labelAnchor, *labelCurve;
+    QComboBox *plotCoordinate, *curveType, *labelAnchor, *labelCurve, *geometryTarget, *geometryAccessor;
     QLabel *plotExpressionLabel, *secondExpressionLabel;
     QLineEdit *secondExpression, *sliderName, *sliderInitial, *sliderMin, *sliderMax, *sliderStep, *labelName;
-    QLineEdit *domainMin, *domainMax;
+    QLineEdit *domainMin, *domainMax, *geometryName, *expressionPointName, *expressionPointX, *expressionPointY;
+    QLineEdit *functionName, *functionExpression;
     QLabel *error;
 };
 }
@@ -444,8 +550,9 @@ void Studio::showMathDialog() {
     if (!idle() || pending())
         return;
     const auto names = document["objects"].toObject().keys();
-    auto *dialog = new MathDialog(this, QSet<QString>(names.cbegin(), names.cend()), panel->pointNames(),
+    auto *dialog = new MathDialog(this, QSet<QString>(names.cbegin(), names.cend()), panel->pointNames(), panel->freePointNames(),
                                   panel->coordinateSystems(), panel->curveNames(), panel->nameOf(panel->selectedId()),
+                                  panel->geometryQueries(), panel->valueNames(), panel->functionNames(),
                                   [this](const QJsonObject &command, QLabel *target) { previewCurve(command, target); });
     connect(dialog, &QDialog::accepted, this, [this, dialog] {
         const auto text = dialog->declarations;

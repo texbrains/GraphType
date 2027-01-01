@@ -117,30 +117,23 @@ pub(super) fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
         if references > MAX_REFERENCES {
             return Err(msg::line(number, msg::reference_budget(MAX_REFERENCES)));
         }
-        match &line.declaration.kind {
-            Kind::Coordinates { .. } => {
-                coordinate_systems += 1;
-                if coordinate_systems > MAX_COORDINATE_SYSTEMS {
-                    return Err(msg::line(
-                        number,
-                        msg::coordinate_system_budget(MAX_COORDINATE_SYSTEMS),
-                    ));
-                }
+        if matches!(line.declaration.kind, Kind::Coordinates { .. }) {
+            coordinate_systems += 1;
+            if coordinate_systems > MAX_COORDINATE_SYSTEMS {
+                return Err(msg::line(
+                    number,
+                    msg::coordinate_system_budget(MAX_COORDINATE_SYSTEMS),
+                ));
             }
-            Kind::Scalar { expression, .. }
-            | Kind::Function { expression, .. }
-            | Kind::Polar { expression, .. } => {
-                numeric_nodes += expression.node_count();
-            }
-            Kind::Parametric {
-                x_expression,
-                y_expression,
-                ..
-            } => {
-                numeric_nodes += x_expression.node_count() + y_expression.node_count();
-            }
-            _ => {}
         }
+        numeric_nodes += line
+            .declaration
+            .kind
+            .numeric_expressions()
+            .into_iter()
+            .flatten()
+            .map(crate::numeric::Expr::node_count)
+            .sum::<usize>();
         if numeric_nodes > MAX_NUMERIC_NODES {
             return Err(msg::line(
                 number,
@@ -155,6 +148,41 @@ pub(super) fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
     }
     // Resolve after collecting all names so constructions can precede their points.
     let order = resolve(&lines, &names)?;
+    // Count all call occurrences, including lazy branches, before accepting
+    // any source. This is also the upper bound used by the adaptive sampler.
+    // Function bodies cannot call named functions, so costs need no recursive expansion.
+    let mut expanded_nodes = 0;
+    for line in &lines {
+        for expression in line
+            .declaration
+            .kind
+            .numeric_expressions()
+            .into_iter()
+            .flatten()
+        {
+            let cost = expression
+                .expanded_cost(|name| {
+                    let target = &lines[*names.get(name)?].declaration.kind;
+                    match target {
+                        Kind::NamedFunction { expression, .. } => Some(expression.node_count()),
+                        _ => None,
+                    }
+                })
+                .ok_or_else(|| {
+                    msg::line(
+                        line.declaration.line,
+                        msg::expanded_expr_budget(crate::numeric::MAX_EVAL_STEPS),
+                    )
+                })?;
+            expanded_nodes += cost;
+            if expanded_nodes > MAX_NUMERIC_NODES {
+                return Err(msg::line(
+                    line.declaration.line,
+                    msg::numeric_node_budget(MAX_NUMERIC_NODES),
+                ));
+            }
+        }
+    }
     Ok((lines, order))
 }
 

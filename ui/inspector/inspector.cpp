@@ -394,7 +394,7 @@ void Inspector::retranslate() {
         for (auto &object : byId) {
             object.item->setText(1, labels.value(object.kind, object.kind));
             object.item->setData(eyeColumn, Qt::AccessibleTextRole,
-                                 object.hidden ? tr("Show object") : tr("Hide object"));
+                                 object.renderable() ? (object.hidden ? tr("Show object") : tr("Hide object")) : QString());
         }
         filterObjects();
         objects->doItemsLayout();

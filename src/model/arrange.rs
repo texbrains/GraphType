@@ -146,6 +146,7 @@ impl Scene {
                 ))
             } else {
                 let closure = self.closure(std::slice::from_ref(name), true)?;
+                self.check_rigid_closure(&closure)?;
                 for input in self.decls.iter().filter(|d| closure.contains(&d.name)) {
                     self.editable(&input.name)?;
                     if matches!(input.kind, Kind::Point(..)) {

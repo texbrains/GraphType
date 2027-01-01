@@ -18,11 +18,12 @@ impl Angle {
         dot(self.a, self.b).abs() <= EPS
     }
 
+    pub fn radians(&self) -> f64 {
+        cross(self.a, self.b).abs().atan2(dot(self.a, self.b))
+    }
+
     pub fn degrees(&self) -> f64 {
-        cross(self.a, self.b)
-            .abs()
-            .atan2(dot(self.a, self.b))
-            .to_degrees()
+        self.radians().to_degrees()
     }
 
     pub fn bisector(&self) -> [Point; 2] {

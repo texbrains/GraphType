@@ -167,6 +167,17 @@
     </message>
 </context>
 <context>
+    <name>ExpressionInput</name>
+    <message>
+        <source>Insert named value or function</source>
+        <translation>插入已命名数值或函数</translation>
+    </message>
+    <message>
+        <source>Insert reference</source>
+        <translation>插入引用</translation>
+    </message>
+</context>
+<context>
     <name>Inspector</name>
     <message>
         <source>Apply changes</source>
@@ -381,6 +392,18 @@
         <translation>滑块</translation>
     </message>
     <message>
+        <source>Geometry value</source>
+        <translation>几何量</translation>
+    </message>
+    <message>
+        <source>Expression point</source>
+        <translation>表达式点</translation>
+    </message>
+    <message>
+        <source>Named function</source>
+        <translation>命名函数</translation>
+    </message>
+    <message>
         <source>Parametric curve</source>
         <translation>参数曲线</translation>
     </message>
@@ -409,6 +432,10 @@
         <translation>系列 (%1)</translation>
     </message>
     <message>
+        <source>Geometry object</source>
+        <translation>几何对象</translation>
+    </message>
+    <message>
         <source>Inputs</source>
         <translation>输入对象</translation>
     </message>
@@ -431,6 +458,22 @@
     <message>
         <source>Value</source>
         <translation>数值</translation>
+    </message>
+    <message>
+        <source>Value (rad)</source>
+        <translation>数值（弧度）</translation>
+    </message>
+    <message>
+        <source>Value (world units²)</source>
+        <translation>数值（世界单位²）</translation>
+    </message>
+    <message>
+        <source>Value (world units)</source>
+        <translation>数值（世界单位）</translation>
+    </message>
+    <message>
+        <source>Definition</source>
+        <translation>定义</translation>
     </message>
     <message>
         <source>Origin: %1</source>
@@ -469,6 +512,10 @@
         <translation>方向角</translation>
     </message>
     <message>
+        <source>Edit the expressions or move the input objects. This point cannot be dragged directly.</source>
+        <translation>编辑表达式或移动输入对象。此点不能直接拖动。</translation>
+    </message>
+    <message>
         <source>Enter a finite value within the slider range.</source>
         <translation>请输入滑块范围内的有限数值。</translation>
     </message>
@@ -487,6 +534,10 @@
     <message>
         <source>Edit curve…</source>
         <translation>编辑曲线…</translation>
+    </message>
+    <message>
+        <source>Edit expression…</source>
+        <translation>编辑表达式…</translation>
     </message>
     <message>
         <source>Range: %1 to %2 · Step: %3</source>
@@ -527,6 +578,22 @@
     <message>
         <source>The expression was rejected. Correct it and try again.</source>
         <translation>表达式无效。请修正后重试。</translation>
+    </message>
+    <message>
+        <source>x expression</source>
+        <translation>x 表达式</translation>
+    </message>
+    <message>
+        <source>y expression</source>
+        <translation>y 表达式</translation>
+    </message>
+    <message>
+        <source>Expression</source>
+        <translation>表达式</translation>
+    </message>
+    <message>
+        <source>Enter a nonempty expression on one line.</source>
+        <translation>请输入非空的单行表达式。</translation>
     </message>
     <message>
         <source>Length</source>
@@ -623,6 +690,10 @@
     <message>
         <source>%1 (%2)</source>
         <translation>%1 (%2)</translation>
+    </message>
+    <message>
+        <source>Expression-dependent geometry cannot be translated or arranged rigidly.</source>
+        <translation>依赖表达式的几何对象不能执行刚性平移或对齐分布。</translation>
     </message>
     <message>
         <source>%1 (%2/%3)</source>
@@ -1578,6 +1649,14 @@
         <translation>完全四边形圆系</translation>
     </message>
     <message>
+        <source>Geometry and numerical links</source>
+        <translation>几何与数值联动</translation>
+    </message>
+    <message>
+        <source>Move a point and watch linked numerical values and expression points update.</source>
+        <translation>移动点，观察关联数值与表达式点同步更新。</translation>
+    </message>
+    <message>
         <source>Parametric and polar curves</source>
         <translation>参数曲线与极坐标曲线</translation>
     </message>
@@ -1908,6 +1987,10 @@
     <message>
         <source>The clipboard does not contain a valid GraphType object package.</source>
         <translation>剪贴板中没有有效的 GraphType 对象包。</translation>
+    </message>
+    <message>
+        <source>Pasted in place to preserve expression-dependent geometry.</source>
+        <translation>已原位粘贴，以保留表达式依赖的几何关系。</translation>
     </message>
     <message>
         <source>Pasted objects as new editable constructions.</source>
@@ -2358,6 +2441,86 @@
         <translation>定义域（最小值，最大值）</translation>
     </message>
     <message>
+        <source>Value name</source>
+        <translation>数值名称</translation>
+    </message>
+    <message>
+        <source>Geometry object</source>
+        <translation>几何对象</translation>
+    </message>
+    <message>
+        <source>Quantity</source>
+        <translation>量</translation>
+    </message>
+    <message>
+        <source>The value follows the geometry automatically. Angles are in radians; lengths and areas use world coordinates.</source>
+        <translation>数值自动跟随几何变化。角度使用弧度，长度和面积使用世界坐标单位。</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>长度</translation>
+    </message>
+    <message>
+        <source>Radius</source>
+        <translation>半径</translation>
+    </message>
+    <message>
+        <source>Area</source>
+        <translation>面积</translation>
+    </message>
+    <message>
+        <source>Angle (radians)</source>
+        <translation>角度（弧度）</translation>
+    </message>
+    <message>
+        <source>x coordinate</source>
+        <translation>x 坐标</translation>
+    </message>
+    <message>
+        <source>y coordinate</source>
+        <translation>y 坐标</translation>
+    </message>
+    <message>
+        <source>Geometry value</source>
+        <translation>几何量</translation>
+    </message>
+    <message>
+        <source>Point name</source>
+        <translation>点名称</translation>
+    </message>
+    <message>
+        <source>x expression</source>
+        <translation>x 表达式</translation>
+    </message>
+    <message>
+        <source>y expression</source>
+        <translation>y 表达式</translation>
+    </message>
+    <message>
+        <source>An expression point follows its inputs. Edit the expressions or change the input objects to move it.</source>
+        <translation>表达式点随输入变化。编辑表达式或修改输入对象即可移动此点。</translation>
+    </message>
+    <message>
+        <source>Expression point</source>
+        <translation>表达式点</translation>
+    </message>
+    <message>
+        <source>Function name</source>
+        <translation>函数名称</translation>
+    </message>
+    <message>
+        <source>Parameter</source>
+        <translation>参数</translation>
+    </message>
+    <message>
+        <source>Named function</source>
+        <translation>命名函数</translation>
+    </message>
+    <message>
+        <source>Create a supported geometry object before adding a value.</source>
+        <translation>请先创建支持取值的几何对象。</translation>
+    </message>
+    <message>
         <source>Rendering expression…</source>
         <translation>正在渲染表达式…</translation>
     </message>
@@ -2424,6 +2587,10 @@
     <message>
         <source>Expression label</source>
         <translation>表达式标签</translation>
+    </message>
+    <message>
+        <source>A named function is a reusable definition, not a curve. Its body may use built-in functions and named values. Call it in a scalar, point or curve expression, for example F(x).</source>
+        <translation>命名函数是可复用的定义，并非曲线。函数体可以使用内置函数及已命名数值。可在标量、点或曲线表达式中调用，例如 F(x)。</translation>
     </message>
     <message>
         <source>Slider range must increase, step must be positive, and initial value must lie within the range.</source>

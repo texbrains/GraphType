@@ -1,5 +1,5 @@
 //! World-space measurements shared by the inspector and drawing labels.
-use crate::{geometry::Angle, Kind, Point, Shape, Style};
+use crate::{geometry::Angle, GeometryAccessor, Kind, Point, Shape, Style};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -48,10 +48,29 @@ impl Kind {
     }
 }
 
+impl GeometryAccessor {
+    /// Raw numeric geometry, independent of annotation precision or units.
+    pub(crate) fn evaluate(self, shape: Shape) -> Option<f64> {
+        let value = match (self, shape) {
+            (Self::AngleValue, Shape::Angle(corners, _)) => Angle::new(corners)?.radians(),
+            (Self::XCoord, Shape::Point((x, _))) => x,
+            (Self::YCoord, Shape::Point((_, y))) => y,
+            (Self::Length, Shape::Segment(_) | Shape::Arrow(_))
+            | (Self::Radius, Shape::Circle(_))
+            | (Self::Area, Shape::Triangle(_)) => match shape.measurement()? {
+                Measurement::Scalar(value) => value,
+                Measurement::Position(_) => return None,
+            },
+            _ => return None,
+        };
+        value.is_finite().then_some(value)
+    }
+}
+
 impl Shape {
     pub fn measurement(self) -> Option<Measurement> {
         let value = match self {
-            Self::Scalar(_) | Self::Function => return None,
+            Self::Scalar(_) | Self::Function | Self::FunctionDefinition => return None,
             Self::Coordinates(c) => return Some(Measurement::Position(c.origin)),
             Self::Point((x, y)) | Self::Formula((x, y)) => {
                 return (x.is_finite() && y.is_finite()).then_some(Measurement::Position((x, y)));

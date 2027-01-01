@@ -46,6 +46,9 @@ public:
     void setSnapSettings(SnapSettings settings);
     SnapSettings snapSettings() const { return snapConfig; }
     double gridWorldSpacing() const;
+    void setTranslationValidator(std::function<bool(const QList<qint64> &)> validator) {
+        translationValidator = std::move(validator);
+    }
     void setMotionResolver(std::function<QSet<qint64>(const QList<qint64>&)> resolver);
 
     void setHover(qint64 id);
@@ -183,6 +186,7 @@ private:
 
     SnapSettings snapConfig;
     std::function<QSet<qint64>(const QList<qint64>&)> motionResolver;
+    std::function<bool(const QList<qint64>&)> translationValidator;
     QSet<qint64> snapExcluded;
     Snap::Targets dragSnapTargets;
     QPointF dragSnapAnchor;

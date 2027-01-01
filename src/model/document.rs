@@ -98,12 +98,15 @@ impl Kind {
     pub fn appearance(&self) -> (&'static str, &'static str) {
         match self {
             Self::Scalar { .. } => ("scalar", "#59657d"),
+            Self::GeometryValue { .. } => ("geometryvalue", "#59657d"),
+            Self::ExpressionPoint { .. } => ("expressionpoint", "#8756c5"),
             Self::Slider { .. } => ("slider", "#59657d"),
             Self::Parametric { .. } => ("parametric", "#3565ed"),
             Self::Polar { .. } => ("polar", "#3565ed"),
             Self::CurveLabel { .. } => ("curvelabel", "#252d41"),
             Self::Coordinates { .. } => ("coords", "#59657d"),
             Self::Function { .. } => ("plot", "#3565ed"),
+            Self::NamedFunction { .. } => ("function", "#59657d"),
             Self::Line(_) => ("line", "#59657d"),
             Self::Intersect(..) | Self::Common(_) => ("intersect", "#8756c5"),
             Self::Foot(_) => ("foot", "#8756c5"),

@@ -76,6 +76,7 @@ pub(super) fn changes(scene: &Scene, before: &Scene) -> Value {
                         || a.kind.appearance().0 != b.kind.appearance().0
                         || a.kind.default_font_size() != b.kind.default_font_size()
                         || a.kind.references() != b.kind.references()
+                        || a.kind.numeric_queries() != b.kind.numeric_queries()
                 }))
     {
         delta["objects"] = objects(scene, true);

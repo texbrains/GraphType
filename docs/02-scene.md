@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 文档及编辑 | [model](../src/model.rs) 下的 document、scene、edit、editor、clipboard、arrange；唯一事务、历史、原生输入及稳定 ID | 图层、逻辑组、组件实例、可编辑数据源 |
 | 声明及依赖 | [syntax](../src/syntax.rs) 下的 declaration、parser、program、editing；引用类型、源代码跨度、限制与拓扑顺序 | 新声明类型、参数作用域、合法引用检查 |
-| 数学 | [geometry](../src/geometry.rs)、[construction](../src/construction.rs)、[numeric](../src/numeric.rs)、[measurement](../src/measurement.rs)；几何原语、构造求值与增量 DAG；实数 AST、解析、求值、函数、区间分析 | 复数、向量矩阵、变换、插值拟合、数值求根、积分变换、三维数学 |
+| 数学 | [geometry](../src/geometry.rs)、[construction](../src/construction.rs)、[numeric](../src/numeric.rs)、[measurement](../src/measurement.rs)；几何原语、构造与增量 DAG、独立几何量/表达式点；实数 AST、解析、求值、单参命名函数闭包及区间分析 | 复数、向量矩阵、变换、插值拟合、数值求根、积分变换、三维数学 |
 | 科学绘图 | [plot](../src/plot.rs) 下的 coordinates、sampling、parametric、budget、clip；独立直角坐标、显函数、参数/极坐标曲线的采样及裁剪独立于 Qt | 隐式曲线、独立非线性坐标及网格、网格场、参数曲面 |
 | 图形与排版 | [render](../src/render.rs) 下的 graphic、build、label_layout、chart、marks、plots、outputs；显示列表、标注与缓存，配合 text、labels、placement、paint、frame | 一致的二维/三维视图、排版与选择索引 |
 | 出版 | [publication](../src/publication.rs) 的 sheet、svg，另有 vector、tikz、subset；共享目标尺寸、矢量图元与公式、实际原生文字 PDF 字体子集 | CeTZ、全文公式语义、自定义字体、动画与多帧输出 |
@@ -28,6 +28,8 @@ Windows、macOS 与 Linux 共用 Rust 编辑核心和 C++23 / Qt Widgets 桌面�
 界面以英文为源语言，通过 `tr()` 和 `QT_TR_NOOP()` 提取翻译。`QTranslator` 热切换翻译文件，GUI 重新翻译现有控件；桌面队列向原 Rust 进程发送非编辑的语言请求，消息表与缓存诊断随之更新，无须重启引擎或改变图稿修订。图稿、源码关键字、MCP 工具名和参数名与语言无关。切换语言的操作和翻译维护步骤见[开发指南](development.md#languages)。
 
 ### 可编辑输入与对象身份
+
+原生 `.gtype` 保留 UTF-8 JSON 作为稳定机器可读容器，不因源字段在通用 Git diff 中显示转义字符串而改换格式。合作者/审阅者的长期工作流以对象语义比较为主：基于稳定 ID、声明及依赖，呈现移动、定义/样式编辑、增删和受影响的下游对象，高亮冲突并重新验证合并后的依赖与数学正确性。此语义比较是后续设计，不等于当前已交付的图稿 diff/合并功能。
 
 [图稿](../src/model.rs)以 UTF-8 JSON 保存声明源码、按名称索引的对象标识、颜色、[样式](../src/style.rs)、手动标注偏移、对象与点名的显隐、锁定状态，以及可选的固定取景。标识在图稿中唯一。打开时核对源码与对象、样式、标识和取景，重新计算几何与图元。撤销历史和计算缓存只在内存中保留。开发期不设独立契约文件、文件格式版本号或迁移逻辑。
 

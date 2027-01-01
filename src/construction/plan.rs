@@ -50,6 +50,14 @@ impl Construction {
         self.results[self.index(name)?].shape
     }
 
+    pub fn bound_function(&self, name: &str) -> Option<Arc<crate::numeric::BoundFunction>> {
+        self.results[self.index(name)?].bound.clone()
+    }
+
+    fn result(&self, name: &str) -> Option<&ResultShape> {
+        self.results.get(self.index(name)?)
+    }
+
     /// Follow every downstream reference, including currently degenerate shapes.
     /// Return declaration indices so the result is in source order even with forward references.
     pub fn dependents(&self, index: usize) -> BTreeSet<usize> {
@@ -105,8 +113,8 @@ impl Construction {
                     && kind
                         .references()
                         .iter()
-                        .all(|n| s.shape(n) == result.shape(n)))
-                .then(|| s.geometry.results[old])
+                        .all(|n| s.geometry.result(n) == result.result(n)))
+                .then(|| s.geometry.results[old].clone())
             });
             result.results[index] = cached.unwrap_or_else(|| result.construct(kind));
         }

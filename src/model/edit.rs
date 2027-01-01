@@ -25,6 +25,21 @@ pub enum Edit {
         name: String,
         value: f64,
     },
+    #[serde(rename = "setScalar")]
+    SetScalar {
+        name: String,
+        expression: String,
+    },
+    #[serde(rename = "setFunction")]
+    SetFunction {
+        name: String,
+        expression: String,
+    },
+    #[serde(rename = "setExpressionPoint")]
+    SetExpressionPoint {
+        name: String,
+        expressions: Vec<String>,
+    },
     #[serde(rename = "setCurve")]
     SetCurve {
         name: String,
@@ -108,6 +123,30 @@ impl Scene {
                 }
                 source
             }
+            Edit::SetScalar { name, expression } => {
+                self.editable(&name)?;
+                let source = syntax::set_scalar(&self.doc.source, &name, &expression)?;
+                if source == self.doc.source {
+                    return Ok(());
+                }
+                source
+            }
+            Edit::SetFunction { name, expression } => {
+                self.editable(&name)?;
+                let source = syntax::set_function(&self.doc.source, &name, &expression)?;
+                if source == self.doc.source {
+                    return Ok(());
+                }
+                source
+            }
+            Edit::SetExpressionPoint { name, expressions } => {
+                self.editable(&name)?;
+                let source = syntax::set_expression_point(&self.doc.source, &name, &expressions)?;
+                if source == self.doc.source {
+                    return Ok(());
+                }
+                source
+            }
             Edit::SetCurve {
                 name,
                 expressions,
@@ -168,7 +207,7 @@ impl Scene {
                 return Ok(());
             }
             Edit::Paste { payload, offset } => {
-                let names = self.paste_names(&payload)?;
+                let (names, offset) = self.paste_plan(&payload, offset)?;
                 let source = syntax::instantiate(&payload.source, &names, offset)?;
                 self.update(Edit::Append { source }, last_id)?;
                 self.import_items(&payload.objects, names);
@@ -182,6 +221,7 @@ impl Scene {
                     self.editable(name)?;
                 }
                 let included = self.closure(&names, true)?;
+                self.check_rigid_closure(&included)?;
                 let points: Vec<_> = self
                     .decls
                     .iter()

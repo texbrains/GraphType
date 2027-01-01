@@ -308,3 +308,244 @@ fn source_curve_and_slider_edits_preserve_the_other_tokens_and_reject_injection(
     assert!(set_curve(source, "c", &["t".into()], [0., 6.]).is_err());
     assert!(set_curve(source, "r", &["theta".into()], [7., 1.]).is_err());
 }
+
+#[test]
+fn geometry_getters_and_expression_points_share_typed_dependency_graph() {
+    let source = "P=point(max(r,l),h+theta+px)\npx=xcoord(A)\npy=ycoord(P)\nr=radius(c)\nl=length(s)\nh=area(T)\ntheta=anglevalue(a)\nA=(0,0)\nB=(2,0)\nC=(0,3)\nc=circle(A,B)\ns=segment(A,B)\nT=triangle(A,B,C)\na=angle(B,A,C)\nq=scalar(py)";
+    let program = compile(source).unwrap();
+    let kind = |name: &str| &program.decls.iter().find(|d| d.name == name).unwrap().kind;
+    assert_eq!(kind("P").references(), ["r", "l", "h", "theta", "px"]);
+    assert!(kind("P").is_point());
+    assert!(!matches!(kind("P"), Kind::Point(..)));
+    assert!(program.locations[program.decls.iter().position(|d| d.name == "P").unwrap()].is_none());
+    for (name, accessor, unit, target) in [
+        ("r", GeometryAccessor::Radius, "world", "c"),
+        ("l", GeometryAccessor::Length, "world", "s"),
+        ("h", GeometryAccessor::Area, "world2", "T"),
+        ("theta", GeometryAccessor::AngleValue, "rad", "a"),
+        ("px", GeometryAccessor::XCoord, "world", "A"),
+        ("py", GeometryAccessor::YCoord, "world", "P"),
+    ] {
+        assert_eq!(
+            kind(name),
+            &Kind::GeometryValue {
+                accessor,
+                target: target.into()
+            }
+        );
+        assert!(kind(name).is_scalar());
+        assert_eq!(accessor.unit(), unit);
+        assert!(kind(target).numeric_queries().contains(&accessor.as_str()));
+        assert_eq!(kind(name).numeric_queries(), &[] as &[&str]);
+    }
+    for bad in [
+        "A=(0,0)\nr=radius(A)",
+        "A=(0,0)\nl=length(A)",
+        "A=(0,0)\nh=area(A)",
+        "A=(0,0)\na=anglevalue(A)",
+        "a=scalar(2)\ny=ycoord(a)",
+        "A=(0,0)\nx=xcoord(A)",
+        "A=(0,0)\npi=xcoord(A)",
+        "A=(0,0)\ne=xcoord(A)",
+        "A=(0,0)\nr=xcoord(A+1)",
+        "A=(0,0)\nr=xcoord(A,A)",
+        "A=(0,0)\nr=scalar(xcoord(A))",
+        "A=(0,0)\nm=measure(A)\nq=scalar(m)",
+        "A=(0,0)\nP=point(A,1)",
+        "P=point(x,1)",
+        "P=point(1)",
+        "P=point(1,2,3)",
+        "P=point(1,)",
+        "P=point(q,0)\nq=xcoord(P)",
+        "P=point(q,0)\nq=scalar(r)\nr=xcoord(P)",
+        "P=point(0,0)\ncs=coords(P,-1,1,-1,1,1,1)",
+    ] {
+        assert!(compile(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn geometry_getter_and_expression_edits_keep_lexical_references_and_comments() {
+    let source="# geometry values\r\nA=(1,2)\r\nr=xcoord(A) # keep A\r\na = scalar( r + 1 ) # keep r\r\nP = point( a + r , max(a,r) ) # P\r\n";
+    assert_eq!(set_scalar(source, "a", "r + 1").unwrap(), source);
+    let scalar = set_scalar(source, "a", "r + 2").unwrap();
+    assert!(scalar.contains("a = scalar( r + 2 ) # keep r\r\n"));
+    assert!(compile(&scalar).is_ok());
+    assert!(set_scalar(source, "r", "2").is_err());
+    let point = set_expression_point(source, "P", &["a*r".into(), "max(a,r)".into()]).unwrap();
+    assert!(point.contains("P = point( a*r , max(a,r) ) # P\r\n"));
+    assert!(compile(&point).is_ok());
+    assert!(set_expression_point(source, "A", &["0".into(), "0".into()]).is_err());
+    assert!(set_expression_point(source, "P", &["a".into()]).is_err());
+    for attack in [
+        "r\nX=(0,0)",
+        "r\r",
+        "r\u{2029}",
+        "r\u{0001}",
+        "r # comment",
+        "r),a=(0,0",
+    ] {
+        assert!(set_scalar(source, "a", attack).is_err(), "{attack:?}");
+        assert!(
+            set_expression_point(source, "P", &[attack.into(), "a".into()]).is_err(),
+            "{attack:?}"
+        );
+    }
+    assert!(rename(source, "r", "pi").is_err());
+    let renamed = rename(source, "r", "length").unwrap();
+    assert!(renamed.contains("length=xcoord(A) # keep A"));
+    assert!(renamed.contains("a = scalar( length + 1 ) # keep r"));
+    assert!(renamed.contains("P = point( a + length , max(a,length) ) # P"));
+    assert!(compile(&renamed).is_ok());
+    let map = std::collections::BTreeMap::from([
+        ("A".into(), "A2".into()),
+        ("r".into(), "r2".into()),
+        ("a".into(), "a2".into()),
+        ("P".into(), "P2".into()),
+    ]);
+    let copy = instantiate(source, &map, (0., 0.)).unwrap();
+    assert!(copy.contains("r2=xcoord(A2) # keep A"));
+    assert!(copy.contains("P2 = point( a2 + r2 , max(a2,r2) ) # P"));
+    assert!(compile(&copy).is_ok());
+    let scope =
+        "A=(0,0)\ncs=coords(A,-2,2,-2,2,1,1)\nr=xcoord(A)\np=parametric(cs,r*cos(t),sin(t),0,1)";
+    assert!(rename(scope, "r", "t").is_err());
+}
+
+#[test]
+fn expression_points_charge_both_coordinates_against_document_node_budget() {
+    let expression = "sin(".repeat(20) + "1" + &")".repeat(20);
+    // 21 nodes per expression. Use a wider balanced tree within each expression's
+    // local AST limit to exceed the document budget before declaration count.
+    let mut expr = expression;
+    for _ in 0..4 {
+        expr = format!("({expr})+({expr})");
+    }
+    let count = crate::numeric::Expr::parse(&expr).unwrap().node_count();
+    let limit = MAX_NUMERIC_NODES / (2 * count);
+    let valid = (0..limit)
+        .map(|i| format!("P{i}=point({expr},{expr})\n"))
+        .collect::<String>();
+    assert!(compile(&valid).is_ok());
+    let error = compile(&(valid + &format!("P{limit}=point({expr},{expr})")))
+        .err()
+        .unwrap();
+    assert!(error.contains(&MAX_NUMERIC_NODES.to_string()), "{error}");
+}
+
+#[test]
+fn named_functions_are_typed_forward_references_with_lexical_local_scope() {
+    let source="O=(0,0)\ncs=coords(O,-2,2,-2,2,1,1)\np=parametric(cs,f(g(t)),t(t)+t,0,1)\nq=scalar(f(2)+a)\nP=point(q,f(q))\nf=function(x,a*x)\ng=function(x,x+1)\nt=function(x,x^2)\na=scalar(3)\nsin=scalar(4)\ns=scalar(sin+sin(0))";
+    let program = compile(source).unwrap();
+    let kind = |name: &str| &program.decls.iter().find(|d| d.name == name).unwrap().kind;
+    assert_eq!(kind("p").references(), ["cs", "f", "g", "t"]);
+    assert_eq!(
+        (0..4)
+            .map(|i| kind("p").reference_is_function(i))
+            .collect::<Vec<_>>(),
+        [false, true, true, true]
+    );
+    assert_eq!(kind("q").references(), ["f", "a"]);
+    assert!(kind("q").reference_is_function(0));
+    assert!(!kind("q").reference_is_function(1));
+    assert_eq!(kind("P").references(), ["q", "f", "q"]);
+    assert!(!kind("P").reference_is_function(0));
+    assert!(kind("P").reference_is_function(1));
+    assert_eq!(kind("f").references(), ["a"]);
+    assert_eq!(kind("f").curve_latex("f").unwrap(), r"f(x)=a\cdot x");
+    let renamed = rename(source, "t", "theta").unwrap();
+    assert!(renamed.contains("theta(t)+t"));
+    assert!(compile(&renamed).is_ok());
+    for invalid in [
+        "f=function(x)",
+        "f=function(y,y)",
+        "f=function(x,x,2)",
+        "f=function(x,f(x))",
+        "f=function(x,g(x))\ng=function(x,x)",
+        "f=function(x,a)\na=scalar(f(1))",
+        "f=function(x,x)\na=scalar(f)",
+        "a=scalar(1)\nb=scalar(a(1))",
+        "a=scalar(missing(1))",
+        "a=scalar(if(0,missing(1),2))",
+        "f=function(x,x)\na=scalar(f(1,2))",
+        "f=function(x,x)\na=scalar(f+f(1))",
+        "x=function(x,x)",
+        "pi=function(x,x)",
+        "e=function(x,x)",
+        "sin=function(x,x)",
+        "if=function(x,x)",
+        "log=function(x,x)",
+        "A=(0,0)\ncs=coords(A,-2,2,-2,2,1,1)\nf=plot(cs,x,0,1)\nb=scalar(f(1))",
+        "A=(0,0)\nf=function(x,x)\nl=curvelabel(A,f)",
+    ] {
+        assert!(compile(invalid).is_err(), "{invalid}");
+    }
+    assert!(rename(source, "f", "sin").is_err());
+    assert!(rename(source, "f", "x").is_err());
+    // Bare scalar rename to a local parameter must remain prohibited even
+    // when named calls are present, but a named call can take a local's name.
+    let capture="O=(0,0)\ncs=coords(O,-2,2,-2,2,1,1)\na=scalar(2)\nf=function(x,x)\np=parametric(cs,f(t)+a,t,0,1)";
+    assert!(rename(capture, "a", "t").is_err());
+    assert!(compile(&rename(capture, "f", "t").unwrap()).is_ok());
+}
+
+#[test]
+fn named_function_source_setter_and_remap_preserve_call_tokens_and_comments() {
+    let source="# definitions\r\na=scalar(2)\r\nf = function( x , a*x ) # f\r\nP=point(f(a),f(f(a))) # f(a)\r\n";
+    assert_eq!(set_function(source, "f", "a*x").unwrap(), source);
+    let changed = set_function(source, "f", "a * x^2").unwrap();
+    assert!(changed.contains("f = function( x , a * x^2 ) # f\r\n"));
+    assert!(compile(&changed).is_ok());
+    assert!(set_function(source, "a", "x").is_err());
+    for attack in [
+        "g(x)",
+        "x\nX=(0,0)",
+        "x\r",
+        "x\u{2029}",
+        "x # comment",
+        "x),A=(0,0",
+    ] {
+        assert!(set_function(source, "f", attack).is_err(), "{attack:?}");
+    }
+    let renamed = rename(source, "f", "f2").unwrap();
+    assert!(renamed.contains("f2 = function( x , a*x ) # f"));
+    assert!(renamed.contains("P=point(f2(a),f2(f2(a))) # f(a)"));
+    let renamed = rename(source, "a", "b").unwrap();
+    assert!(renamed.contains("f = function( x , b*x ) # f"));
+    assert!(renamed.contains("P=point(f(b),f(f(b))) # f(a)"));
+    let map = std::collections::BTreeMap::from([
+        ("a".into(), "a2".into()),
+        ("f".into(), "f2".into()),
+        ("P".into(), "P2".into()),
+    ]);
+    let remapped = instantiate(source, &map, (0., 0.)).unwrap();
+    assert!(remapped.contains("f2 = function( x , a2*x ) # f"));
+    assert!(remapped.contains("P2=point(f2(a2),f2(f2(a2))) # f(a)"));
+    assert!(compile(&remapped).is_ok());
+    assert!(compile(&set_scalar(source, "a", "f(1)").unwrap()).is_err()); // indirect cycle
+}
+
+#[test]
+fn expanded_call_budget_counts_every_occurrence_and_all_branches() {
+    let mut body = "x".to_owned();
+    for _ in 0..8 {
+        body = format!("({body})+({body})");
+    }
+    let definition = format!("f=function(x,{body})\n");
+    let valid = definition.clone() + "a=scalar(f(1)+f(1)+f(1))";
+    assert!(compile(&valid).is_ok());
+    let invalid = definition.clone() + "a=scalar(if(0,f(1)+f(1)+f(1)+f(1)+f(1),2))";
+    let error = compile(&invalid).err().unwrap();
+    assert!(
+        error.contains(&crate::numeric::MAX_EVAL_STEPS.to_string()),
+        "{error}"
+    );
+    // Raw AST work is tiny here, but expanding closures across the document
+    // consumes the same total-node budget as inline expressions.
+    let mut document = definition;
+    for i in 0..100 {
+        document.push_str(&format!("a{i}=scalar(f(1)+f(1)+f(1))\n"));
+    }
+    let error = compile(&document).err().unwrap();
+    assert!(error.contains(&MAX_NUMERIC_NODES.to_string()), "{error}");
+}

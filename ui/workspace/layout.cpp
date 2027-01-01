@@ -277,6 +277,11 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     layout->addWidget(footer);
 
     canvas->setMotionResolver([this](const QList<qint64> &ids) { return panel->motionAffected(ids); });
+    canvas->setTranslationValidator([this](const QList<qint64> &ids) {
+        const auto issue = panel->translationIssue(ids);
+        if (!issue.isEmpty()) showNotice(issue, true);
+        return issue.isEmpty();
+    });
     connect(canvas, &Canvas::toolChanged, this, &Studio::updateControls);
     connect(canvas, &Canvas::add, this, &Studio::addObject);
     connect(canvas, &Canvas::dragCancelled, &session, &Session::cancelDrag);
@@ -307,7 +312,7 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
         session.drag(cmd, preview);
     });
     connect(panel, &Inspector::sliderCancelled, &session, &Session::cancelDrag);
-    connect(panel, &Inspector::curveEditRequested, this, [this](const QJsonObject &cmd, Completion done) {
+    connect(panel, &Inspector::expressionEditRequested, this, [this](const QJsonObject &cmd, Completion done) {
         session.submit(cmd, std::move(done));
     });
     connect(panel, &Inspector::curvePreviewRequested, this, &Studio::previewCurve);

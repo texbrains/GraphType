@@ -89,6 +89,8 @@ fn merge(parts: &mut BTreeMap<u64, Value>, frame: &Value) {
 mod desktop;
 #[path = "session/editing.rs"]
 mod editing;
+#[path = "session/geometry_numeric.rs"]
+mod geometry_numeric;
 #[path = "session/mcp.rs"]
 mod mcp;
 #[path = "session/numerical.rs"]

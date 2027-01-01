@@ -112,6 +112,11 @@ impl Expr {
                     precedence,
                 )
             }
+            NodeKind::NamedCall(call, argument) => Latex::atom(format!(
+                r"{}\left({}\right)",
+                latex_identifier(&self.calls[*call].0),
+                self.latex_node(*argument).text
+            )),
             NodeKind::Call(function, args) => {
                 let a = self.latex_node(args[0]).text;
                 let text = match function {

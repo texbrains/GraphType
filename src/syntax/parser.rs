@@ -1,5 +1,5 @@
 //! Parse one source declaration and retain its editable token spans.
-use super::{Declaration, Kind, MAX_LEGEND_ROWS};
+use super::{Declaration, GeometryAccessor, Kind, MAX_LEGEND_ROWS};
 use crate::messages as msg;
 use std::ops::Range;
 
@@ -24,7 +24,7 @@ pub(super) fn identifier(text: &str) -> Result<(), String> {
     }
 }
 
-pub(super) fn coordinate(value: f64) -> Result<f64, String> {
+pub(crate) fn coordinate(value: f64) -> Result<f64, String> {
     if value.abs() <= 10_000.0 {
         Ok(value)
     } else {
@@ -168,8 +168,11 @@ fn numeric_construction(
     function: &str,
 ) -> Result<NumericParts, String> {
     let parts = numeric_arguments(source, range)?;
+    let accessor = GeometryAccessor::parse(function);
     let required = match function {
         "scalar" => 1,
+        "point" | "function" => 2,
+        _ if accessor.is_some() => 1,
         "coords" => 7,
         "slider" | "plot" | "polar" => 4,
         "parametric" => 5,
@@ -208,8 +211,22 @@ fn numeric_construction(
             edit_fields: parts,
         });
     }
-    if matches!(function, "scalar" | "slider") && matches!(&source[name], "x" | "pi" | "e") {
+    if (matches!(function, "scalar" | "slider") || accessor.is_some())
+        && matches!(&source[name.clone()], "x" | "pi" | "e")
+    {
         return Err(msg::reserved_scalar_name().into());
+    }
+    if let Some(accessor) = accessor {
+        let target = token(0);
+        identifier(target)?;
+        return Ok(NumericParts {
+            kind: Kind::GeometryValue {
+                accessor,
+                target: target.into(),
+            },
+            arguments: vec![parts[0].clone()],
+            edit_fields: parts,
+        });
     }
     if function == "slider" {
         let invalid = || msg::slider_range().to_owned();
@@ -225,31 +242,41 @@ fn numeric_construction(
             edit_fields: parts,
         });
     }
+    if function == "function" {
+        if matches!(&source[name.clone()], "x" | "pi" | "e")
+            || crate::numeric::Expr::builtin_name(&source[name])
+        {
+            return Err(msg::reserved_function_name().into());
+        }
+        if token(0) != "x" {
+            return Err(msg::function_parameter().into());
+        }
+    }
     let local = match function {
-        "plot" => Some("x"),
+        "plot" | "function" => Some("x"),
         "parametric" => Some("t"),
         "polar" => Some("theta"),
         _ => None,
     };
     let mut inputs = Vec::new();
     let mut spans = Vec::new();
-    if local.is_some() {
+    if local.is_some() && function != "function" {
         identifier(token(0))?;
         inputs.push(token(0).to_owned());
         spans.push(parts[0].clone());
     }
     let mut parse = |i: usize| -> Result<crate::numeric::Expr, String> {
         let expr_span = parts[i].clone();
-        let expression = crate::numeric::Expr::parse(&source[expr_span.clone()])?;
-        for (variable, span) in expression.variables() {
-            if Some(variable.as_str()) == local {
-                continue;
-            }
-            if variable == "x" {
+        let expression = crate::numeric::Expr::parse_with_calls(&source[expr_span.clone()])?;
+        if function == "function" && !expression.call_references().is_empty() {
+            return Err(msg::function_body_calls().into());
+        }
+        for (name, span, call) in expression.references(local) {
+            if name == "x" && !call {
                 return Err(msg::local_plot_x().into());
             }
-            identifier(variable)?;
-            inputs.push(variable.clone());
+            identifier(name)?;
+            inputs.push(name.to_owned());
             spans.push(expr_span.start + span.start..expr_span.start + span.end);
         }
         Ok(expression)
@@ -275,6 +302,15 @@ fn numeric_construction(
             inputs,
             domain: range(2).ok_or_else(|| msg::plot_domain().to_owned())?,
         },
+        "function" => Kind::NamedFunction { expression, inputs },
+        "point" => {
+            let y_expression = parse(1)?;
+            Kind::ExpressionPoint {
+                x_expression: expression,
+                y_expression,
+                inputs,
+            }
+        }
         _ => Kind::Scalar { expression, inputs },
     };
     Ok(NumericParts {
@@ -300,8 +336,9 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
     let function = &source[take('(')?];
     if matches!(
         function,
-        "scalar" | "coords" | "plot" | "slider" | "parametric" | "polar"
-    ) {
+        "scalar" | "coords" | "plot" | "slider" | "parametric" | "polar" | "point" | "function"
+    ) || GeometryAccessor::parse(function).is_some()
+    {
         let NumericParts {
             kind,
             arguments,

@@ -2,7 +2,8 @@
 //! are outward-rounded and unsupported/ambiguous domains remain uncertain.
 //! This is not a symbolic continuity proof for arbitrary mathematical functions.
 use super::functions::{tan_interval_has_nominal_pole, TAN_PHASE_LIMIT};
-use super::{Binary, Expr, Function, NodeKind, MAX_EVAL_STEPS};
+use super::{Binary, BoundFunction, Expr, Function, NodeKind, MAX_EVAL_STEPS};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Continuity {
@@ -158,6 +159,13 @@ impl Interval {
         }
         Self { lo, hi }
     }
+}
+
+#[derive(Clone, Copy)]
+struct LocalRange<'a> {
+    name: &'a str,
+    interval: Interval,
+    tight_trig: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -368,11 +376,26 @@ impl Expr {
         range: [f64; 2],
         resolve: impl Fn(&str) -> Option<f64>,
     ) -> (Continuity, Option<[f64; 2]>) {
+        self.enclosure_with_functions(local, range, resolve, |_| None)
+    }
+
+    pub fn enclosure_with_functions(
+        &self,
+        local: &str,
+        range: [f64; 2],
+        resolve: impl Fn(&str) -> Option<f64>,
+        functions: impl Fn(&str) -> Option<Arc<BoundFunction>>,
+    ) -> (Continuity, Option<[f64; 2]>) {
         let Some(x) = Interval::new(range[0], range[1]) else {
             return (Continuity::Uncertain, None);
         };
         let mut remaining = MAX_EVAL_STEPS;
-        match self.enclose(self.root, local, x, &resolve, &mut remaining) {
+        let local = LocalRange {
+            name: local,
+            interval: x,
+            tight_trig: local != "x",
+        };
+        match self.enclose(self.root, local, &resolve, &functions, &mut remaining) {
             Enclosure::Defined(v) => (Continuity::Continuous, Some([v.lo, v.hi])),
             Enclosure::Undefined => (Continuity::Undefined, None),
             Enclosure::Uncertain => (Continuity::Uncertain, None),
@@ -386,9 +409,9 @@ impl Expr {
     fn enclose(
         &self,
         index: usize,
-        local: &str,
-        x: Interval,
-        resolve: &impl Fn(&str) -> Option<f64>,
+        local: LocalRange<'_>,
+        resolve: &(impl Fn(&str) -> Option<f64> + ?Sized),
+        functions: &(impl Fn(&str) -> Option<Arc<BoundFunction>> + ?Sized),
         remaining: &mut usize,
     ) -> Enclosure {
         let Some(budget) = remaining.checked_sub(1) else {
@@ -399,8 +422,8 @@ impl Expr {
             NodeKind::Number(value) => Enclosure::Defined(Interval::exact(*value)),
             NodeKind::Variable(i) => {
                 let name = &self.variables[*i].0;
-                if name == local {
-                    Enclosure::Defined(x)
+                if name == local.name {
+                    Enclosure::Defined(local.interval)
                 } else {
                     resolve(name)
                         .filter(|v| v.is_finite())
@@ -409,39 +432,66 @@ impl Expr {
                         })
                 }
             }
-            NodeKind::Negate(child) => match self.enclose(*child, local, x, resolve, remaining) {
-                Enclosure::Defined(v) => Enclosure::Defined(v.negate()),
-                other => other,
-            },
+            NodeKind::Negate(child) => {
+                match self.enclose(*child, local, resolve, functions, remaining) {
+                    Enclosure::Defined(v) => Enclosure::Defined(v.negate()),
+                    other => other,
+                }
+            }
             NodeKind::Binary(op, a, b) => {
-                let a = self.enclose(*a, local, x, resolve, remaining);
+                let a = self.enclose(*a, local, resolve, functions, remaining);
                 if matches!(a, Enclosure::Undefined) {
                     return a;
                 }
-                let b = self.enclose(*b, local, x, resolve, remaining);
+                let b = self.enclose(*b, local, resolve, functions, remaining);
                 match (a, b) {
                     (Enclosure::Defined(a), Enclosure::Defined(b)) => binary(*op, a, b),
                     (_, Enclosure::Undefined) => Enclosure::Undefined,
                     _ => Enclosure::Uncertain,
                 }
             }
+            NodeKind::NamedCall(index, argument) => {
+                let argument = match self.enclose(*argument, local, resolve, functions, remaining) {
+                    Enclosure::Defined(v) => v,
+                    other => return other,
+                };
+                let name = &self.calls[*index].0;
+                let Some(binding) = functions(name).filter(|f| f.expression.calls.is_empty())
+                else {
+                    return Enclosure::Undefined;
+                };
+                let capture: &dyn Fn(&str) -> Option<f64> =
+                    &|name| binding.captures.get(name).copied();
+                let no_calls: &dyn Fn(&str) -> Option<Arc<BoundFunction>> = &|_| None;
+                binding.expression.enclose(
+                    binding.expression.root,
+                    LocalRange {
+                        name: "x",
+                        interval: argument,
+                        tight_trig: local.tight_trig,
+                    },
+                    capture,
+                    no_calls,
+                    remaining,
+                )
+            }
             NodeKind::Call(function, args) => {
-                let a = match self.enclose(args[0], local, x, resolve, remaining) {
+                let a = match self.enclose(args[0], local, resolve, functions, remaining) {
                     Enclosure::Defined(a) => a,
                     other => return other,
                 };
                 match function {
                     Function::If => {
                         if a.is_exact() && a.lo == 0. {
-                            self.enclose(args[2], local, x, resolve, remaining)
+                            self.enclose(args[2], local, resolve, functions, remaining)
                         } else if !a.contains_zero() {
-                            self.enclose(args[1], local, x, resolve, remaining)
+                            self.enclose(args[1], local, resolve, functions, remaining)
                         } else {
                             Enclosure::Uncertain
                         }
                     }
                     Function::Min | Function::Max => {
-                        match self.enclose(args[1], local, x, resolve, remaining) {
+                        match self.enclose(args[1], local, resolve, functions, remaining) {
                             Enclosure::Defined(b) => {
                                 let op = if matches!(function, Function::Min) {
                                     f64::min
@@ -456,7 +506,7 @@ impl Expr {
                             other => other,
                         }
                     }
-                    _ => unary(*function, a, local != "x"),
+                    _ => unary(*function, a, local.tight_trig),
                 }
             }
         }

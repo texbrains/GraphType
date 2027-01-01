@@ -30,19 +30,23 @@ pub(super) fn request(value: Value, math_font: graphtype::MathFont) -> Result<Va
     let domain = [0., 1.];
     let inputs = Vec::new();
     let kind = match (request.kind.as_str(), request.expressions.as_slice()) {
-        ("plot", [s]) => Kind::Function {
+        ("function", [s]) => Kind::NamedFunction {
             expression: Expr::parse(s)?,
+            inputs,
+        },
+        ("plot", [s]) => Kind::Function {
+            expression: Expr::parse_with_calls(s)?,
             inputs,
             domain,
         },
         ("parametric", [x, y]) => Kind::Parametric {
-            x_expression: Expr::parse(x)?,
-            y_expression: Expr::parse(y)?,
+            x_expression: Expr::parse_with_calls(x)?,
+            y_expression: Expr::parse_with_calls(y)?,
             inputs,
             domain,
         },
         ("polar", [s]) => Kind::Polar {
-            expression: Expr::parse(s)?,
+            expression: Expr::parse_with_calls(s)?,
             inputs,
             domain,
         },

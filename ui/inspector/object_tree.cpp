@@ -23,7 +23,7 @@ using namespace InspectorDetail;
 
 namespace {
 QString groupKind(const QString &kind) {
-    if (kind == "point" || kind == "midpoint" || kind == "intersect" || kind == "foot")
+    if (kind == "point" || kind == "expressionpoint" || kind == "midpoint" || kind == "intersect" || kind == "foot")
         return "points";
     if (kind == "circle" || kind == "incircle" || kind == "circumcircle")
         return "circles";
@@ -38,7 +38,7 @@ QString groupKind(const QString &kind) {
         return "labels";
     if (kind == "axis" || kind == "legend")
         return "charts";
-    if (kind == "scalar" || kind == "slider" || kind == "coords" || kind == "plot" || kind == "parametric" || kind == "polar")
+    if (kind == "scalar" || kind == "slider" || kind == "geometryvalue" || kind == "function" || kind == "coords" || kind == "plot" || kind == "parametric" || kind == "polar")
         return "math";
     return "other";
 }
@@ -96,7 +96,7 @@ QSet<qint64> Inspector::motionAffected(const QList<qint64> &ids) const {
             continue;
         if (row->kind == "point") {
             roots.append(id);
-        } else if (row->kind == "legend") {
+        } else if ((row->kind == "legend" || row->kind == "curvelabel")) {
             if (!row->inputs.isEmpty())
                 upstream.append(row->inputs.front());
         } else {
@@ -165,6 +165,8 @@ QString Inspector::arrangementIssue(int minimum) const {
             continue;
         if (row->locked)
             return tr("Unlock the construction inputs before arranging.");
+        if (row->kind == "expressionpoint" || row->kind == "geometryvalue")
+            return tr("Expression-dependent geometry cannot be translated or arranged rigidly.");
         for (auto input : row->inputs)
             pending.append({input, target});
     }
@@ -186,9 +188,67 @@ bool Inspector::selectedCanMeasure() const {
 }
 
 bool Inspector::selectedHasRenderable() const {
-    return std::ranges::any_of(selectedIds(), [this](qint64 id) {
-        return byId.value(id).kind != "scalar" && byId.value(id).kind != "slider";
+    const auto ids = selectedIds();
+    return !ids.isEmpty() && std::ranges::all_of(ids, [this](qint64 id) {
+        return byId.value(id).renderable();
     });
+}
+
+QString Inspector::translationIssue(const QList<qint64> &ids) const {
+    // The engine authorizes translations. This preflight runs once on press,
+    // never per frame: arbitrary expression points are not rigidly movable.
+    QSet<qint64> seen;
+    QList<qint64> pending(ids);
+    while (!pending.isEmpty()) {
+        const auto id = pending.takeLast();
+        if (seen.contains(id)) continue;
+        seen.insert(id);
+        const auto row = byId.constFind(id);
+        if (row == byId.cend()) continue;
+        if (row->kind == "expressionpoint" || row->kind == "geometryvalue")
+            return tr("Expression-dependent geometry cannot be translated or arranged rigidly.");
+        if (row->kind == "legend" || row->kind == "curvelabel") {
+            if (!row->inputs.isEmpty()) pending.append(row->inputs.front());
+        } else pending.append(row->inputs);
+    }
+    return {};
+}
+
+QStringList Inspector::functionNames() const {
+    QStringList names;
+    for (auto it = byId.cbegin(); it != byId.cend(); ++it)
+        if (it->kind == "function") names.append(nameOf(it.key()));
+    names.sort();
+    return names;
+}
+
+QStringList Inspector::valueNames() const {
+    QStringList names;
+    for (auto it = byId.cbegin(); it != byId.cend(); ++it)
+        if (it->kind == "scalar" || it->kind == "slider" || it->kind == "geometryvalue")
+            names.append(nameOf(it.key()));
+    names.sort();
+    return names;
+}
+
+QMap<QString, QStringList> Inspector::geometryQueries() const {
+    QMap<QString, QStringList> result;
+    for (auto it = byId.cbegin(); it != byId.cend(); ++it) {
+        QStringList queries;
+        for (const auto &query : it->numerical["numericQueries"].toArray())
+            queries.append(query.toString());
+        if (!queries.isEmpty()) result.insert(nameOf(it.key()), queries);
+    }
+    return result;
+}
+
+QStringList Inspector::freePointNames() const {
+    QStringList names;
+    for (auto it = byId.cbegin(); it != byId.cend(); ++it)
+        if (it->kind == "point")
+            names.append(nameOf(it.key()));
+    names.sort();
+    return names;
 }
 
 QStringList Inspector::pointNames() const {
@@ -306,6 +366,7 @@ bool Inspector::eventFilter(QObject *watched, QEvent *event) {
                         if (!selectedIds().contains(eye))
                             select(eye);
                         const auto &row = *byId.constFind(eye);
+                        if (!row.renderable()) return true;
                         emit editRequested({{"op", "visibility"}, {"name", nameOf(eye)},
                                            {"visible", row.hidden}});
                     }
@@ -477,7 +538,7 @@ QHash<QString, QString> Inspector::kindLabels() {
         {"perpendicular", tr("Perpendicular line")}, {"bisector", tr("Angle bisector")}, {"linebisector", tr("Line angle bisector")},
         {"tangent", tr("Tangent")}, {"angle", tr("Angle")}, {"rightangle", tr("Right angle")},
         {"ticks", tr("Tick marks")}, {"parallelmark", tr("Parallel marks")},
-        {"scalar", tr("Scalar")}, {"coords", tr("Coordinate system")}, {"plot", tr("Function plot")}, {"slider", tr("Slider")},
+        {"scalar", tr("Scalar")}, {"geometryvalue", tr("Geometry value")}, {"expressionpoint", tr("Expression point")}, {"function", tr("Named function")}, {"coords", tr("Coordinate system")}, {"plot", tr("Function plot")}, {"slider", tr("Slider")},
         {"parametric", tr("Parametric curve")}, {"polar", tr("Polar curve")}, {"curvelabel", tr("Expression label")}
     };
 }
@@ -541,8 +602,12 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
             refs.append(reference);
             directDependents[reference].append(id);
         }
+        QJsonObject numerical;
+        for (const auto numericKey : {"value", "expression", "coord", "plot", "slider", "curveLabel",
+                               "geometryValue", "pointExpression", "function", "numericQueries"})
+            if (row.contains(numericKey)) numerical.insert(numericKey, row[numericKey]);
         auto object = byId.insert(id, Object{item, kind, refs, row["measure"], row["display"].toString(), line, {},
-            QJsonObject{{"value", row["value"]}, {"expression", row["expression"]}, {"coord", row["coord"]}, {"plot", row["plot"]}, {"slider", row["slider"]}, {"curveLabel", row["curveLabel"]}}});
+                                            std::move(numerical)});
         updateAppearance(*object, row);
         byLine.insert(line, id);
     }

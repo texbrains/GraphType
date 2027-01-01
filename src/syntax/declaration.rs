@@ -9,9 +9,71 @@ pub struct Declaration {
     pub line: usize,
 }
 
+/// A scalar projection of an evaluated geometric object, independent of
+/// annotation formatting, style, visibility and publication scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GeometryAccessor {
+    Length,
+    Radius,
+    Area,
+    AngleValue,
+    XCoord,
+    YCoord,
+}
+
+impl GeometryAccessor {
+    pub(super) fn parse(name: &str) -> Option<Self> {
+        Some(match name {
+            "length" => Self::Length,
+            "radius" => Self::Radius,
+            "area" => Self::Area,
+            "anglevalue" => Self::AngleValue,
+            "xcoord" => Self::XCoord,
+            "ycoord" => Self::YCoord,
+            _ => return None,
+        })
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Length => "length",
+            Self::Radius => "radius",
+            Self::Area => "area",
+            Self::AngleValue => "anglevalue",
+            Self::XCoord => "xcoord",
+            Self::YCoord => "ycoord",
+        }
+    }
+
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::Area => "world2",
+            Self::AngleValue => "rad",
+            _ => "world",
+        }
+    }
+
+    fn accepts(self, target: &Kind) -> bool {
+        target.numeric_queries().contains(&self.as_str())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     Point(f64, f64),
+    ExpressionPoint {
+        x_expression: crate::numeric::Expr,
+        y_expression: crate::numeric::Expr,
+        inputs: Vec<String>,
+    },
+    GeometryValue {
+        accessor: GeometryAccessor,
+        target: String,
+    },
+    NamedFunction {
+        expression: crate::numeric::Expr,
+        inputs: Vec<String>,
+    },
     Scalar {
         expression: crate::numeric::Expr,
         inputs: Vec<String>,
@@ -93,11 +155,14 @@ impl Kind {
             Self::Axis { ends, .. } => ends,
             Self::Legend { inputs, .. }
             | Self::Scalar { inputs, .. }
+            | Self::NamedFunction { inputs, .. }
+            | Self::ExpressionPoint { inputs, .. }
             | Self::Function { inputs, .. }
             | Self::Parametric { inputs, .. }
             | Self::Polar { inputs, .. } => inputs,
             Self::CurveLabel { inputs } => inputs,
             Self::Coordinates { origin, .. } => std::slice::from_ref(origin),
+            Self::GeometryValue { target, .. } => std::slice::from_ref(target),
             Self::Segment(p)
             | Self::Arrow(p)
             | Self::Midpoint(p)
@@ -128,7 +193,9 @@ impl Kind {
     pub fn curve_latex(&self, name: &str) -> Option<String> {
         let name = crate::numeric::latex_identifier(name);
         Some(match self {
-            Self::Function { expression, .. } => format!("{name}(x)={}", expression.latex()),
+            Self::Function { expression, .. } | Self::NamedFunction { expression, .. } => {
+                format!("{name}(x)={}", expression.latex())
+            }
             Self::Parametric {
                 x_expression,
                 y_expression,
@@ -149,11 +216,91 @@ impl Kind {
         matches!(
             self,
             Self::Point(..)
+                | Self::ExpressionPoint { .. }
                 | Self::Midpoint(_)
                 | Self::Intersect(..)
                 | Self::Common(_)
                 | Self::Foot(_)
         )
+    }
+
+    /// The getter tokens supported by this declaration's geometric type,
+    /// regardless of its current defined/undefined state.
+    pub fn numeric_queries(&self) -> &'static [&'static str] {
+        match self {
+            Self::Segment(_) | Self::Arrow(_) => &["length"],
+            Self::Circle(_) | Self::Incircle(_) | Self::Circumcircle(_) => &["radius"],
+            Self::Triangle(_) => &["area"],
+            Self::Angle(_) | Self::RightAngle(_) => &["anglevalue"],
+            _ if self.is_point() => &["xcoord", "ycoord"],
+            _ => &[],
+        }
+    }
+
+    pub fn is_scalar(&self) -> bool {
+        matches!(
+            self,
+            Self::Scalar { .. } | Self::Slider { .. } | Self::GeometryValue { .. }
+        )
+    }
+
+    /// Whether this lexical input slot is a call rather than a bare scalar.
+    /// Coordinate-system inputs have index zero and are not call references.
+    pub fn reference_is_function(&self, index: usize) -> bool {
+        let pair = |x: &crate::numeric::Expr, y: &crate::numeric::Expr, local, index| {
+            if x.call_references().is_empty() && y.call_references().is_empty() {
+                return false;
+            }
+            x.references(local)
+                .chain(y.references(local))
+                .nth(index)
+                .is_some_and(|(_, _, call)| call)
+        };
+        let one = |expression: &crate::numeric::Expr, local, index| {
+            !expression.call_references().is_empty()
+                && expression
+                    .references(local)
+                    .nth(index)
+                    .is_some_and(|(_, _, call)| call)
+        };
+        match self {
+            Self::Scalar { expression, .. } => one(expression, None, index),
+            Self::ExpressionPoint {
+                x_expression,
+                y_expression,
+                ..
+            } => pair(x_expression, y_expression, None, index),
+            Self::Function { expression, .. } if index > 0 => one(expression, Some("x"), index - 1),
+            Self::Polar { expression, .. } if index > 0 => {
+                one(expression, Some("theta"), index - 1)
+            }
+            Self::Parametric {
+                x_expression,
+                y_expression,
+                ..
+            } if index > 0 => pair(x_expression, y_expression, Some("t"), index - 1),
+            _ => false,
+        }
+    }
+
+    pub(super) fn numeric_expressions(&self) -> [Option<&crate::numeric::Expr>; 2] {
+        match self {
+            Self::Scalar { expression, .. }
+            | Self::NamedFunction { expression, .. }
+            | Self::Function { expression, .. }
+            | Self::Polar { expression, .. } => [Some(expression), None],
+            Self::ExpressionPoint {
+                x_expression,
+                y_expression,
+                ..
+            }
+            | Self::Parametric {
+                x_expression,
+                y_expression,
+                ..
+            } => [Some(x_expression), Some(y_expression)],
+            _ => [None, None],
+        }
     }
 
     pub(super) fn check_input(
@@ -162,6 +309,13 @@ impl Kind {
         name: &str,
         target: &Self,
     ) -> Result<(), String> {
+        if self.reference_is_function(index) {
+            return if matches!(target, Self::NamedFunction { .. }) {
+                Ok(())
+            } else {
+                Err(msg::not_named_function(name))
+            };
+        }
         let finite = matches!(target, Self::Segment(_) | Self::Arrow(_));
         let linear = finite
             || matches!(
@@ -189,10 +343,18 @@ impl Kind {
                     return Err(msg::not_coordinate_system(name));
                 }
             }
-            (Self::Scalar { .. }, _)
+            (
+                Self::Scalar { .. } | Self::NamedFunction { .. } | Self::ExpressionPoint { .. },
+                _,
+            )
             | (Self::Function { .. } | Self::Parametric { .. } | Self::Polar { .. }, 1..) => {
-                if !matches!(target, Self::Scalar { .. } | Self::Slider { .. }) {
+                if !target.is_scalar() {
                     return Err(msg::not_scalar(name));
+                }
+            }
+            (Self::GeometryValue { accessor, .. }, _) => {
+                if !accessor.accepts(target) {
+                    return Err(msg::geometry_value_target(accessor.as_str(), name));
                 }
             }
             (Self::CurveLabel { .. }, 1) => {

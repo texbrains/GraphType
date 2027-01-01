@@ -1,7 +1,7 @@
 //! Plot sampling/cache integrated with the same retained Paint::Mark paths as
 //! canvas, SVG, PDF, EMF and TikZ. No sampled point is a scene declaration.
 use super::{DisplayList, Graphic, Ink, InkKind};
-use crate::numeric::{polar_enclosure, Continuity, Expr};
+use crate::numeric::{polar_enclosure, BoundFunction, Continuity, Expr};
 use crate::plot::{sample, sample_curve, CoordinateSystem, CurveCost, PlotSamples, SampleBudget};
 use crate::{
     messages as msg,
@@ -17,8 +17,27 @@ pub(super) struct CachedPlot {
     coordinates: CoordinateSystem,
     domain: [f64; 2],
     expression: CurveExpression,
-    values: Vec<f64>,
+    values: Vec<CapturedInput>,
     pub samples: Arc<PlotSamples>,
+}
+
+// A function marker alone cannot key a retained plot. Include the immutable
+// bound body and its actual captured values, with identity as the cheap path
+// for unchanged closures. Scalar-only plots retain the same value comparison.
+#[derive(Clone)]
+enum CapturedInput {
+    Scalar(f64),
+    Function(Arc<BoundFunction>),
+}
+
+impl PartialEq for CapturedInput {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Scalar(a), Self::Scalar(b)) => a == b,
+            (Self::Function(a), Self::Function(b)) => Arc::ptr_eq(a, b) || a == b,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -83,13 +102,22 @@ pub(super) fn draw(
         return Err(msg::point_projection(&decl.name));
     };
     let mut resolve = BTreeMap::new();
+    let mut calls = BTreeMap::new();
     let mut values = Vec::with_capacity(inputs.len() - 1);
-    for name in &inputs[1..] {
-        let Some(Shape::Scalar(value)) = scene.shape(name) else {
-            return Err(msg::point_projection(&decl.name));
-        };
-        values.push(value);
-        resolve.insert(name.as_str(), value);
+    for (index, name) in inputs.iter().enumerate().skip(1) {
+        if decl.kind.reference_is_function(index) {
+            let closure = scene
+                .bound_function(name)
+                .ok_or_else(|| msg::point_projection(&decl.name))?;
+            values.push(CapturedInput::Function(closure.clone()));
+            calls.insert(name.as_str(), closure);
+        } else {
+            let Some(Shape::Scalar(value)) = scene.shape(name) else {
+                return Err(msg::point_projection(&decl.name));
+            };
+            values.push(CapturedInput::Scalar(value));
+            resolve.insert(name.as_str(), value);
+        }
     }
     let [p, q] = coordinates.corners().map(|p| frame.project(p));
     let (width, height) = (q.0 - p.0, p.1 - q.1);
@@ -110,65 +138,95 @@ pub(super) fn draw(
     } else {
         let projected = (width * quality, height * quality);
         let resolver = |name: &str| resolve.get(name).copied();
+        let function = |name: &str| calls.get(name).cloned();
+        // Count every syntactic invocation (including duplicates and lazy
+        // branches) for each exact probe AND interval enclosure. Preflight
+        // over-budget expanded expressions before sampling: Budget may not
+        // be mistaken for a mathematical domain gap by the adaptive sampler.
+        let cost = |expr: &Expr| expr.expanded_node_count(function);
+        let exhausted = || PlotSamples {
+            exhausted: true,
+            ..PlotSamples::default()
+        };
         let samples = match &expression {
-            CurveExpression::Explicit(expression) => sample(
-                coordinates,
-                *domain,
-                projected,
-                budget,
-                expression.node_count(),
-                |x| expression.eval(Some(x), resolver).ok(),
-                |range| expression.enclosure_on(range, resolver),
-            ),
-            CurveExpression::Parametric(x, y) => sample_curve(
-                coordinates,
-                *domain,
-                projected,
-                budget,
-                CurveCost {
-                    evaluations: 2,
-                    work: x.node_count().saturating_add(y.node_count()),
-                },
-                |t| {
-                    Some((
-                        x.eval_local("t", t, resolver).ok()?,
-                        y.eval_local("t", t, resolver).ok()?,
-                    ))
-                },
-                |range| {
-                    [
-                        x.enclosure_on_local("t", range, resolver),
-                        y.enclosure_on_local("t", range, resolver),
-                    ]
-                },
-            ),
-            CurveExpression::Polar(radius) => sample_curve(
-                coordinates,
-                *domain,
-                projected,
-                budget,
-                // Charge the radius AST and the two implicit trig/multiply
-                // operations on every point or interval evaluation.
-                CurveCost {
-                    evaluations: 1,
-                    work: radius.node_count().saturating_add(4),
-                },
-                |theta| {
-                    let r = radius.eval_local("theta", theta, resolver).ok()?;
-                    let (sin, cos) = theta.sin_cos();
-                    Some((r * cos, r * sin))
-                },
-                |range| {
-                    let (status, bounds) = radius.enclosure_on_local("theta", range, resolver);
-                    match bounds.and_then(|b| polar_enclosure(b, range)) {
-                        Some([x, y]) if status == Continuity::Continuous => {
-                            [(status, Some(x)), (status, Some(y))]
+            CurveExpression::Explicit(expression) => {
+                cost(expression).map_or_else(exhausted, |work| {
+                    sample(
+                        coordinates,
+                        *domain,
+                        projected,
+                        budget,
+                        work,
+                        |x| {
+                            expression
+                                .eval_with_functions(Some(x), resolver, function)
+                                .ok()
+                        },
+                        |range| expression.enclosure_with_functions("x", range, resolver, function),
+                    )
+                })
+            }
+            CurveExpression::Parametric(x, y) => cost(x)
+                .zip(cost(y))
+                .and_then(|(a, b)| a.checked_add(b))
+                .map_or_else(exhausted, |work| {
+                    sample_curve(
+                        coordinates,
+                        *domain,
+                        projected,
+                        budget,
+                        CurveCost {
+                            evaluations: 2,
+                            work,
+                        },
+                        |t| {
+                            Some((
+                                x.eval_local_with_functions("t", t, resolver, function)
+                                    .ok()?,
+                                y.eval_local_with_functions("t", t, resolver, function)
+                                    .ok()?,
+                            ))
+                        },
+                        |range| {
+                            [
+                                x.enclosure_with_functions("t", range, resolver, function),
+                                y.enclosure_with_functions("t", range, resolver, function),
+                            ]
+                        },
+                    )
+                }),
+            CurveExpression::Polar(radius) => cost(radius).map_or_else(exhausted, |work| {
+                sample_curve(
+                    coordinates,
+                    *domain,
+                    projected,
+                    budget,
+                    // Charge the radius including all named call work, plus the
+                    // two implicit trig/multiply operations on each visit.
+                    CurveCost {
+                        evaluations: 1,
+                        work: work.saturating_add(4),
+                    },
+                    |theta| {
+                        let r = radius
+                            .eval_local_with_functions("theta", theta, resolver, function)
+                            .ok()?;
+                        let (sin, cos) = theta.sin_cos();
+                        Some((r * cos, r * sin))
+                    },
+                    |range| {
+                        let (status, bounds) =
+                            radius.enclosure_with_functions("theta", range, resolver, function);
+                        match bounds.and_then(|b| polar_enclosure(b, range)) {
+                            Some([x, y]) if status == Continuity::Continuous => {
+                                [(status, Some(x)), (status, Some(y))]
+                            }
+                            _ if status == Continuity::Undefined => [(status, None); 2],
+                            _ => [(Continuity::Uncertain, None); 2],
                         }
-                        _ if status == Continuity::Undefined => [(status, None); 2],
-                        _ => [(Continuity::Uncertain, None); 2],
-                    }
-                },
-            ),
+                    },
+                )
+            }),
         };
         CachedPlot {
             coordinates,

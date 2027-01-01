@@ -1,6 +1,6 @@
 //! Transfer complete input closures and remap names and object metadata.
 use super::{Document, Item, Scene};
-use crate::messages as msg;
+use crate::{messages as msg, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -63,6 +63,38 @@ impl Scene {
             return Err(msg::inconsistent_objects().into());
         }
         Ok(scene)
+    }
+
+    /// Preserve the entire fragment's mathematical definition when position
+    /// expressions make a rigid translation impossible.
+    pub fn effective_paste_offset(
+        &self,
+        payload: &Clipboard,
+        offset: Point,
+    ) -> Result<Point, String> {
+        let source = Self::validated_clipboard(payload)?;
+        Ok(Self::clipboard_offset(&source, offset))
+    }
+
+    /// Validate once when both name allocation and the offset are needed.
+    pub fn paste_plan(
+        &self,
+        payload: &Clipboard,
+        offset: Point,
+    ) -> Result<(BTreeMap<String, String>, Point), String> {
+        let source = Self::validated_clipboard(payload)?;
+        Ok((
+            self.import_names(&source),
+            Self::clipboard_offset(&source, offset),
+        ))
+    }
+
+    fn clipboard_offset(source: &Scene, offset: Point) -> Point {
+        if source.decls.iter().any(|d| Self::non_rigid_kind(&d.kind)) {
+            (0., 0.)
+        } else {
+            offset
+        }
     }
 
     /// Keep unused originals, allocate collision-free ASCII names without exceeding the grammar limit.

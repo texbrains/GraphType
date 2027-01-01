@@ -88,17 +88,27 @@ fn captures_local(kind: &Kind, from: &str, to: &str) -> bool {
             | (Kind::Polar { .. }, "theta")
             | (Kind::Function { .. }, "x")
     );
-    matching_scope && from != to && kind.references().iter().skip(1).any(|name| name == from)
+    matching_scope
+        && from != to
+        && kind
+            .references()
+            .iter()
+            .enumerate()
+            .skip(1)
+            .any(|(index, name)| name == from && !kind.reference_is_function(index))
 }
 
 pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {
     let (lines, _) = read(source)?;
     let target_decl = &find(&lines, from)?.declaration;
     let target = target_decl.line;
-    if matches!(target_decl.kind, Kind::Scalar { .. } | Kind::Slider { .. })
-        && matches!(to, "x" | "pi" | "e")
-    {
+    if target_decl.kind.is_scalar() && matches!(to, "x" | "pi" | "e") {
         return Err(msg::line(target, msg::reserved_scalar_name()));
+    }
+    if matches!(target_decl.kind, Kind::NamedFunction { .. })
+        && (matches!(to, "x" | "pi" | "e") || crate::numeric::Expr::builtin_name(to))
+    {
+        return Err(msg::line(target, msg::reserved_function_name()));
     }
     identifier(to).map_err(|message| msg::line(target, message))?;
     if from != to && lines.iter().any(|line| line.declaration.name == to) {
@@ -137,6 +147,17 @@ pub(crate) fn instantiate(
     let (lines, _) = read(source)?;
     let mut patches = Vec::new();
     for line in lines {
+        if matches!(line.declaration.kind, Kind::NamedFunction { .. }) {
+            if let Some(to) = names.get(&line.declaration.name) {
+                if matches!(to.as_str(), "x" | "pi" | "e") || crate::numeric::Expr::builtin_name(to)
+                {
+                    return Err(msg::line(
+                        line.declaration.line,
+                        msg::reserved_function_name(),
+                    ));
+                }
+            }
+        }
         for from in line.declaration.kind.references().iter().skip(1) {
             if let Some(to) = names.get(from) {
                 if captures_local(&line.declaration.kind, from, to) {
@@ -198,6 +219,98 @@ pub fn set_slider(source: &str, name: &str, value: f64) -> Result<String, String
     Ok(result)
 }
 
+fn expression_text(text: &str, allow_calls: bool) -> Result<&str, String> {
+    if text.chars().any(|ch| {
+        (ch.is_control() && ch != '\t')
+            || matches!(ch, '\u{2028}' | '\u{2029}' | '\u{fdd0}' | '\u{fdd1}')
+    }) {
+        return Err(msg::curve_expression_line().into());
+    }
+    let text = text.trim();
+    let expression = crate::numeric::Expr::parse_with_calls(text)?;
+    if !allow_calls && !expression.call_references().is_empty() {
+        return Err(msg::function_body_calls().into());
+    }
+    Ok(text)
+}
+
+fn set_expressions(
+    source: &str,
+    line: &Line,
+    first: usize,
+    expressions: &[&str],
+    allow_calls: bool,
+) -> Result<String, String> {
+    let mut result = source.to_owned();
+    // Tokens in edit_fields are in lexical order. Replace in reverse so
+    // earlier source coordinates stay valid even when expression lengths change.
+    for (span, expression) in line.edit_fields.iter().skip(first).zip(expressions).rev() {
+        let expression = expression_text(expression, allow_calls)
+            .map_err(|reason| msg::line(line.declaration.line, reason))?;
+        if source[span.clone()] != *expression {
+            result.replace_range(span.clone(), expression);
+        }
+    }
+    check_source_budget(result.len())?;
+    Ok(result)
+}
+
+/// Replace only the body of an editable scalar declaration.
+pub fn set_scalar(source: &str, name: &str, expression: &str) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let line = find(&lines, name)?;
+    if !matches!(line.declaration.kind, Kind::Scalar { .. }) {
+        return Err(msg::line(
+            line.declaration.line,
+            msg::not_scalar_expression(name),
+        ));
+    }
+    set_expressions(source, line, 0, &[expression], true)
+}
+
+/// Replace the two coordinate expressions without converting the point into
+/// free coordinates. The model recompiles and validates the complete dependency DAG.
+pub fn set_expression_point(
+    source: &str,
+    name: &str,
+    expressions: &[String],
+) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let line = find(&lines, name)?;
+    if !matches!(line.declaration.kind, Kind::ExpressionPoint { .. }) {
+        return Err(msg::line(
+            line.declaration.line,
+            msg::not_expression_point(name),
+        ));
+    }
+    if expressions.len() != 2 {
+        return Err(msg::line(
+            line.declaration.line,
+            msg::expression_point_count(),
+        ));
+    }
+    set_expressions(
+        source,
+        line,
+        0,
+        &[expressions[0].as_str(), expressions[1].as_str()],
+        true,
+    )
+}
+
+/// Replace the body of a named function, retaining its fixed x parameter.
+pub fn set_function(source: &str, name: &str, expression: &str) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let line = find(&lines, name)?;
+    if !matches!(line.declaration.kind, Kind::NamedFunction { .. }) {
+        return Err(msg::line(
+            line.declaration.line,
+            msg::not_named_function(name),
+        ));
+    }
+    set_expressions(source, line, 1, &[expression], false)
+}
+
 /// Update only expression and domain argument spans. A fresh compile by the
 /// editor validates dependencies and lock rules before committing the draft.
 pub fn set_curve(
@@ -230,14 +343,7 @@ pub fn set_curve(
     }
     let mut patches = Vec::new();
     for (i, expression) in expressions.iter().enumerate() {
-        if expression.chars().any(|ch| {
-            (ch.is_control() && ch != '\t')
-                || matches!(ch, '\u{2028}' | '\u{2029}' | '\u{fdd0}' | '\u{fdd1}')
-        }) {
-            return Err(error(msg::curve_expression_line().into()));
-        }
-        let expression = expression.trim();
-        crate::numeric::Expr::parse(expression).map_err(error)?;
+        let expression = expression_text(expression, true).map_err(error)?;
         let span = line.edit_fields[i + 1].clone();
         if source[span.clone()] != *expression {
             patches.push((span, expression.to_owned()));

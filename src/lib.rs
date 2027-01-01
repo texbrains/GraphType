@@ -31,4 +31,4 @@ pub use model::{
 pub use publication::Format;
 pub use render::{render, DisplayList, Graphic, Handle, HiddenPoint, Picture};
 pub use style::{ArrowStyle, Dash, Style, StyleEdit};
-pub use syntax::{Declaration, Kind};
+pub use syntax::{Declaration, GeometryAccessor, Kind};

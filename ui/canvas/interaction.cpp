@@ -455,6 +455,10 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
         }
         if (!pureLabels || collected.size() != selection.size()) {
             dragLabels.clear();
+            if (translationValidator && !translationValidator(selection)) {
+                dragGroup.clear();
+                return;
+            }
             pixelsPerUnit *= scale;
             // Prefer the grabbed free control as the snap anchor. Otherwise
             // use the finite selected construction's bounds, never a line's

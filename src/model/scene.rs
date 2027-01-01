@@ -24,6 +24,14 @@ impl Scene {
         self.geometry.shape(name)
     }
 
+    /// Immutable evaluated function closure, with the current captured scalar values.
+    pub fn bound_function(
+        &self,
+        name: &str,
+    ) -> Option<std::sync::Arc<crate::numeric::BoundFunction>> {
+        self.geometry.bound_function(name)
+    }
+
     /// Stable diagnostic identifiers without source text or object names.
     /// A dependent whose input is undefined does not repeat its root warning.
     pub fn geometry_diagnostics(&self) -> Vec<(u32, usize, &'static str)> {
@@ -118,6 +126,26 @@ impl Scene {
             }
         }
         Ok(included)
+    }
+
+    /// An arbitrary expression need not transform equivariantly when free
+    /// points are moved. Never claim a rigid translation through that closure.
+    pub(super) fn non_rigid_kind(kind: &Kind) -> bool {
+        matches!(
+            kind,
+            Kind::ExpressionPoint { .. } | Kind::GeometryValue { .. }
+        )
+    }
+
+    pub(super) fn check_rigid_closure(&self, names: &HashSet<String>) -> Result<(), String> {
+        if let Some(d) = self
+            .decls
+            .iter()
+            .find(|d| names.contains(&d.name) && Self::non_rigid_kind(&d.kind))
+        {
+            return Err(msg::expression_point_movement(&d.name));
+        }
+        Ok(())
     }
 
     pub fn dependents_many(&self, names: &[String]) -> Result<Vec<String>, String> {

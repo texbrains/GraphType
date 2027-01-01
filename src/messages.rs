@@ -540,13 +540,13 @@ message!(
 );
 message!(
     not_scalar(name),
-    "“{name}” is not a scalar. Expressions can reference scalar or slider declarations only.",
-    "“{name}”不是标量。表达式只能引用 scalar 或 slider 声明。"
+    "“{name}” is not a scalar. Expressions can reference scalar, slider or geometric value declarations only.",
+    "“{name}”不是标量。表达式只能引用 scalar、slider 或几何取值声明。"
 );
 message!(
     numeric_arguments,
-    "Use scalar(expression), slider(value,min,max,step), coords(O,xmin,xmax,ymin,ymax,sx,sy), plot(cs,expression,xmin,xmax), parametric(cs,xexpr,yexpr,tmin,tmax), or polar(cs,expression,amin,amax).",
-    "请使用 scalar(表达式)、slider(值,最小值,最大值,步长)、coords(O,xmin,xmax,ymin,ymax,sx,sy)、plot(cs,表达式,xmin,xmax)、parametric(cs,x表达式,y表达式,tmin,tmax) 或 polar(cs,表达式,amin,amax)。"
+    "Use scalar(expression), function(x,expression), point(xexpr,yexpr), length(s), radius(c), area(T), anglevalue(a), xcoord(P), ycoord(P), slider(value,min,max,step), coords(O,xmin,xmax,ymin,ymax,sx,sy), plot(cs,expression,xmin,xmax), parametric(cs,xexpr,yexpr,tmin,tmax), or polar(cs,expression,amin,amax).",
+    "请使用 scalar(表达式)、function(x,表达式)、point(x表达式,y表达式)、length(s)、radius(c)、area(T)、anglevalue(a)、xcoord(P)、ycoord(P)、slider(值,最小值,最大值,步长)、coords(O,xmin,xmax,ymin,ymax,sx,sy)、plot(cs,表达式,xmin,xmax)、parametric(cs,x表达式,y表达式,tmin,tmax) 或 polar(cs,表达式,amin,amax)。"
 );
 message!(
     coordinate_system_range,
@@ -565,8 +565,8 @@ message!(
 );
 message!(
     local_plot_x,
-    "The variable x is local to a plot expression and cannot be used outside that scope.",
-    "变量 x 仅在 plot 表达式的局部作用域内有效。"
+    "The variable x is local to a plot or named function expression and cannot be used outside that scope.",
+    "变量 x 仅在 plot 或命名函数表达式的局部作用域内有效。"
 );
 
 message!(
@@ -720,4 +720,88 @@ message!(
     curve_expression_line,
     "Use one expression on a single source line, without forbidden control characters.",
     "请在单个源码行中填写表达式，不使用非法控制字符。"
+);
+
+message!(
+    geometry_value_target(accessor, name),
+    "Geometry query '{accessor}' cannot read '{name}': incompatible object kind.",
+    "几何取值 '{accessor}' 无法读取 '{name}'：对象类型不匹配。"
+);
+message!(
+    not_scalar_expression(name),
+    "'{name}' is not an editable scalar expression.",
+    "“{name}”不是可编辑的标量表达式。"
+);
+message!(
+    not_expression_point(name),
+    "'{name}' is not an expression-driven point.",
+    "“{name}”不是表达式驱动点。"
+);
+message!(
+    expression_point_count,
+    "An expression-driven point requires exactly two coordinate expressions.",
+    "表达式驱动点必须有两个坐标表达式。"
+);
+
+message!(
+    geometry_value_undefined,
+    "The geometric quantity is undefined or non-finite.",
+    "几何量无定义或非有限。"
+);
+message!(
+    expression_point_range,
+    "The coordinate expression result is outside the finite point coordinate range.",
+    "坐标表达式的结果超出有限点坐标范围。"
+);
+message!(
+    expression_point_movement(name),
+    "Cannot guarantee rigid movement for '{name}': its construction uses an expression-driven point or geometry-derived value. Edit the expressions or driving inputs.",
+    "无法保证“{name}”的刚性移动：其构造使用表达式驱动点或几何取值。请修改表达式或驱动输入。"
+);
+message!(
+    expression_point_offset,
+    "Cannot offset this clipboard fragment rigidly because it contains expression-driven points or geometry-derived values. Paste at the original position instead.",
+    "剪贴板片段含表达式驱动点或几何取值，无法保证刚性偏移。请改为原位粘贴。"
+);
+message!(
+    derived_geometry_undefined(name),
+    "Cannot publish '{name}': an expression-defined point required by this object is undefined.",
+    "无法出版“{name}”：该对象依赖的表达式驱动点无定义。"
+);
+
+message!(
+    expr_undefined_function(name),
+    "Undefined named function '{name}'.",
+    "未定义命名函数“{name}”。"
+);
+message!(
+    expr_undefined_function_generic,
+    "Expression has an undefined named function.",
+    "表达式存在未定义的命名函数。"
+);
+
+message!(
+    not_named_function(name),
+    "'{name}' is not a named function. A call requires a function(x,expression) declaration.",
+    "“{name}”不是命名函数。函数调用需要 function(x,表达式) 声明。"
+);
+message!(
+    reserved_function_name,
+    "Named function names cannot be x, pi, e or built-in function names.",
+    "命名函数名不能为 x、pi、e 或内建函数名称。"
+);
+message!(
+    function_parameter,
+    "Named functions require the fixed single parameter x: function(x,expression).",
+    "命名函数需要固定的单参数 x：function(x,表达式)。"
+);
+message!(
+    function_body_calls,
+    "Named function bodies may use built-in functions only; named calls belong in caller expressions.",
+    "命名函数体只能使用内建函数；命名函数调用仅用于调用方表达式。"
+);
+message!(
+    expanded_expr_budget(limit),
+    "Expression exceeds the expanded evaluation work budget of {limit} nodes.",
+    "表达式展开后的求值工作量超出 {limit} 个节点的预算。"
 );

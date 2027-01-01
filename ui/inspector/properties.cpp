@@ -2,6 +2,7 @@
 #include "tree_roles.h"
 #include "icons/icons.h"
 #include "style_editor.h"
+#include "expression_input.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -57,7 +58,7 @@ void Inspector::emitEdits(const QJsonArray &edits, bool batch) {
 }
 
 void Inspector::setSelectedVisibility(bool visible) {
-    if (draft || source->isReadOnly())
+    if (draft || source->isReadOnly() || !selectedHasRenderable())
         return;
     const auto ids = selectedIds();
     QJsonArray edits;
@@ -114,9 +115,11 @@ void Inspector::updateScene(const QJsonObject &reply, bool newDocument) {
     const auto numerical = reply["numericUpdates"].toObject();
     for (auto it = numerical.constBegin(); it != numerical.constEnd(); ++it) {
         auto row = byId.find(it.key().toLongLong());
-        if (row != byId.end())
-            for (auto fields = it.value().toObject(); auto key : fields.keys())
-                row->numerical.insert(key, fields[key]);
+        if (row != byId.end()) {
+            const auto fields = it.value().toObject();
+            for (auto field = fields.constBegin(); field != fields.constEnd(); ++field)
+                row->numerical.insert(field.key(), field.value());
+        }
     }
     if (reply.contains("itemUpdates")) {
         const auto updates = reply["itemUpdates"].toObject();
@@ -156,8 +159,9 @@ void Inspector::updateAppearance(Object &row, const QJsonObject &item) {
     row.item->setForeground(0, row.hidden ? QBrush(QColor("#858b98")) : QBrush());
     row.item->setForeground(1, QColor(row.hidden ? "#858b98" : "#656c79"));
     row.item->setIcon(1, row.locked ? lockIcon : QIcon());
-    row.item->setIcon(eyeColumn, row.hidden ? hiddenIcon : visibleIcon);
-    row.item->setData(eyeColumn, Qt::AccessibleTextRole, row.hidden ? tr("Show object") : tr("Hide object"));
+    row.item->setIcon(eyeColumn, row.renderable() ? (row.hidden ? hiddenIcon : visibleIcon) : QIcon());
+    row.item->setData(eyeColumn, Qt::AccessibleTextRole,
+                      row.renderable() ? (row.hidden ? tr("Show object") : tr("Hide object")) : QString());
 }
 
 void Inspector::showSelection() {
@@ -225,7 +229,7 @@ void Inspector::showSelection() {
     series->setVisible(legend);
     if (legend)
         series->setText(tr("Series (%1)").arg(row->inputs.size() - 1));
-    inputsLabel->setText(row->isLabel() ? tr("Anchor") :
+    inputsLabel->setText(row->kind == "geometryvalue" ? tr("Geometry object") : row->isLabel() ? tr("Anchor") :
                          row->kind == "segment" || row->kind == "arrow" || row->kind == "axis"
                              ? tr("Endpoints") : tr("Inputs"));
     const auto count = multi ? 0 : legend ? 1 : row->inputs.size();
@@ -242,11 +246,12 @@ void Inspector::showSelection() {
         link->setText(link->fontMetrics().elidedText(ref, Qt::ElideRight, link->width() - 10));
         link->setAccessibleName(tr("Select %1").arg(ref));
     }
-    measureLabel->setVisible(!multi);
-    measure->setVisible(!multi);
+    measureLabel->setVisible(!multi && row->kind != "function");
+    measure->setVisible(!multi && row->kind != "function");
     if (!multi)
         showMeasure(*row);
-    updateNumericalControls();
+    else
+        updateNumericalControls();
     locate->setText(tr("Locate source  ·  Line %1").arg(row->line));
     source->setDeclarationLine(draft ? 0 : row->line);
     // In a multi-selection, dependency handles would be ambiguous drag
@@ -263,9 +268,20 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
         return list.size() == 2 && list[0].isDouble() && list[1].isDouble()
             ? pattern.arg(number(list[0]), number(list[1])) : tr("Undefined");
     };
-    if (object.kind == "scalar" || object.kind == "slider") {
+    if (object.kind == "scalar" || object.kind == "slider" || object.kind == "geometryvalue") {
         const auto value = object.numerical["value"];
-        return {tr("Value"), value.isDouble() ? number(value) : tr("Undefined")};
+        QString caption = tr("Value");
+        if (object.kind == "geometryvalue") {
+            const auto unit = object.numerical["geometryValue"].toObject()["unit"].toString();
+            if (unit == "rad") caption = tr("Value (rad)");
+            else if (unit == "world2") caption = tr("Value (world units²)");
+            else if (unit == "world") caption = tr("Value (world units)");
+        }
+        return {caption, value.isDouble() ? number(value) : tr("Undefined")};
+    }
+    if (object.kind == "function") {
+        const auto definition = object.numerical["function"].toObject();
+        return {tr("Definition"), QString("%1(%2)").arg(object.item->text(0), definition["parameter"].toString())};
     }
     if (object.kind == "coords") {
         const auto coord = object.numerical["coord"].toObject();
@@ -320,7 +336,8 @@ void Inspector::showMeasure(const Object &object) {
     for (int i = 0; i < inputs.size() && i < object.inputs.size(); ++i)
         inputs[i]->setToolTip(objectTip(object.inputs[i]));
     updateNumericalControls();
-    measure->setToolTip(object.kind != "point" ? tr("Calculated from the construction.")
+    measure->setToolTip(object.kind == "expressionpoint" ? tr("Edit the expressions or move the input objects. This point cannot be dragged directly.")
+                       : object.kind != "point" ? tr("Calculated from the construction.")
                        : object.locked ? tr("Locked") : tr("Drag the point to move it."));
 }
 
@@ -342,7 +359,7 @@ void Inspector::rename() {
 void Inspector::changeColor(QColor color) {
     const auto ids = selectedIds();
     const auto primary = byId.constFind(selectedId());
-    if (ids.isEmpty() || primary == byId.cend() || draft || source->isReadOnly() ||
+    if (ids.isEmpty() || primary == byId.cend() || draft || source->isReadOnly() || !selectedHasRenderable() ||
         std::ranges::any_of(ids, [this](qint64 id) { return byId.constFind(id)->locked; }))
         return;
     QHash<QString, QColor> originals;
@@ -371,7 +388,7 @@ void Inspector::changeColor(QColor color) {
 void Inspector::editStyle() {
     const auto ids = selectedIds();
     const auto row = byId.constFind(selectedId());
-    if (ids.isEmpty() || row == byId.cend() || draft || source->isReadOnly() ||
+    if (ids.isEmpty() || row == byId.cend() || draft || source->isReadOnly() || !selectedHasRenderable() ||
         std::ranges::any_of(ids, [this](qint64 id) { return byId.constFind(id)->locked; }))
         return;
     const bool batch = ids.size() > 1;
@@ -496,6 +513,9 @@ void Inspector::buildNumericalControls(QVBoxLayout *side) {
     curveEditButton = new QPushButton;
     curveEditButton->setObjectName("curveEdit");
     layout->addWidget(curveEditButton);
+    expressionEditButton = new QPushButton;
+    expressionEditButton->setObjectName("expressionEdit");
+    layout->addWidget(expressionEditButton);
     numericalControls->hide();
     side->addWidget(numericalControls);
     retranslateNumerical();
@@ -521,6 +541,7 @@ void Inspector::buildNumericalControls(QVBoxLayout *side) {
     connect(sliderExact, &QLineEdit::returnPressed, this, applyExact);
     connect(sliderApply, &QPushButton::clicked, this, applyExact);
     connect(curveEditButton, &QPushButton::clicked, this, &Inspector::editCurve);
+    connect(expressionEditButton, &QPushButton::clicked, this, &Inspector::editExpression);
     connect(sliderThumb, &QSlider::sliderPressed, this, [this] {
         if (busy || draft || !sliderThumb->isEnabled() || selectedIds().size() != 1)
             return;
@@ -565,6 +586,7 @@ void Inspector::retranslateNumerical() {
     sliderExact->setAccessibleName(tr("Exact slider value"));
     sliderApply->setText(tr("Set value"));
     curveEditButton->setText(tr("Edit curve…"));
+    expressionEditButton->setText(tr("Edit expression…"));
 }
 
 double Inspector::sliderValueAt(int position) const {
@@ -591,6 +613,7 @@ void Inspector::updateNumericalEnabled() {
     sliderExact->setEnabled(editable && !busy && !sliderGesture);
     sliderApply->setEnabled(editable && !busy && !sliderGesture);
     curveEditButton->setEnabled(editable && !busy);
+    expressionEditButton->setEnabled(editable && !busy);
 }
 
 void Inspector::updateNumericalControls() {
@@ -601,12 +624,16 @@ void Inspector::updateNumericalControls() {
     const bool curve = single && curveKind(row->kind);
     const bool linked = single && row->kind == "curvelabel";
     const bool scalar = single && row->kind == "scalar" && row->numerical["expression"].isString();
+    const bool point = single && row->kind == "expressionpoint";
+    const bool getter = single && row->kind == "geometryvalue";
+    const bool function = single && row->kind == "function";
     if (sliderGesture && !slider)
         cancelSliderDrag();
     sliderControls->setVisible(slider);
-    curveExpression->setVisible(curve || linked || scalar);
+    curveExpression->setVisible(curve || linked || scalar || point || getter || function);
     curveEditButton->setVisible(curve);
-    numericalControls->setVisible(slider || curve || linked || scalar);
+    expressionEditButton->setVisible(scalar || point || function);
+    numericalControls->setVisible(slider || curve || linked || scalar || point || getter || function);
     if (slider && !sliderGesture) {
         const auto limits = row->numerical["slider"].toObject();
         sliderMinimum = limits["min"].toDouble();
@@ -651,8 +678,21 @@ void Inspector::updateNumericalControls() {
         curveExpression->setText(text.size() > 220 ? text.left(220) + QStringLiteral("…") : text);
         curveExpression->setToolTip(text + (latex.isEmpty() ? QString() : "\n" + latex));
     }
-    if (scalar) {
-        const auto text = row->numerical["expression"].toString();
+    if (scalar || point || getter || function) {
+        QString text;
+        if (point) {
+            const auto expressions = row->numerical["pointExpression"].toObject()["expressions"].toArray();
+            if (expressions.size() == 2)
+                text = QString("x = %1\ny = %2").arg(expressions[0].toString(), expressions[1].toString());
+        } else if (getter) {
+            const auto info = row->numerical["geometryValue"].toObject();
+            text = QString("%1(%2)").arg(info["accessor"].toString(), nameOf(info["target"].toInteger()));
+        } else if (function) {
+            const auto definition = row->numerical["function"].toObject();
+            text = QString("%1(%2) = %3").arg(nameOf(selectedId()), definition["parameter"].toString(),
+                                              definition["expression"].toString());
+            if (!definition["defined"].toBool(true)) text += "\n" + tr("Undefined inputs");
+        } else text = row->numerical["expression"].toString();
         curveExpression->setText(text.size() > 220 ? text.left(220) + QStringLiteral("…") : text);
         curveExpression->setToolTip(text);
     }
@@ -711,7 +751,7 @@ void Inspector::editCurve() {
         auto *field = new QLineEdit(expressions[i].toString());
         field->setObjectName(QString("curveExpression%1").arg(i));
         form->addRow(kind == "parametric" ? (i == 0 ? tr("x(t)") : tr("y(t)"))
-                      : kind == "polar" ? tr("r(theta)") : tr("Function of x"), field);
+                      : kind == "polar" ? tr("r(theta)") : tr("Function of x"), ExpressionInput::withValues(field, valueNames(), functionNames(), kind == "parametric" ? "t" : kind == "polar" ? "theta" : "x"));
         fields.append(field);
     }
     auto *minimum = new QLineEdit(exactNumber(domain[0].toDouble()));
@@ -763,7 +803,7 @@ void Inspector::editCurve() {
         }
         buttons->setEnabled(false);
         const QPointer<QDialog> guard(dialog);
-        emit curveEditRequested({{"op", "setCurve"}, {"name", target}, {"expressions", values()},
+        emit expressionEditRequested({{"op", "setCurve"}, {"name", target}, {"expressions", values()},
                                  {"domain", QJsonArray{lo, hi}}},
                                 [guard, error, buttons](bool ok) {
             if (!guard) return;
@@ -773,5 +813,93 @@ void Inspector::editCurve() {
         });
     });
     dialog->resize(460, 300);
+    openInput(dialog);
+}
+
+
+void Inspector::editExpression() {
+    const auto row = byId.constFind(selectedId());
+    if (busy || draft || selectedIds().size() != 1 || row == byId.cend() ||
+        row->locked || (row->kind != "scalar" && row->kind != "expressionpoint" && row->kind != "function"))
+        return;
+    const auto target = nameOf(selectedId());
+    const bool point = row->kind == "expressionpoint";
+    const bool function = row->kind == "function";
+    const auto expressions = point ? row->numerical["pointExpression"].toObject()["expressions"].toArray()
+                                   : function ? QJsonArray{row->numerical["function"].toObject()["expression"]}
+                                              : QJsonArray{row->numerical["expression"]};
+    if (expressions.size() != (point ? 2 : 1)) return;
+    auto references = valueNames();
+    references.removeAll(target);
+    auto functions = functionNames();
+    if (function) functions.clear(); // Named calls belong in caller expressions.
+    auto *dialog = new QDialog(this);
+    dialog->setObjectName("expressionEditDialog");
+    dialog->setWindowTitle(tr("Edit expression…"));
+    auto *layout = new QVBoxLayout(dialog);
+    auto *form = new QFormLayout;
+    QList<QLineEdit *> fields;
+    for (int i = 0; i < expressions.size(); ++i) {
+        auto *field = new QLineEdit(expressions[i].toString());
+        field->setObjectName(QString("numericExpression%1").arg(i));
+        form->addRow(point ? (i == 0 ? tr("x expression") : tr("y expression")) : tr("Expression"),
+                     ExpressionInput::withValues(field, references, functions, function ? "x" : "0"));
+        fields.append(field);
+    }
+    layout->addLayout(form);
+    if (function) {
+        auto *preview = new QLabel;
+        preview->setObjectName("functionEditMathPreview");
+        preview->setAlignment(Qt::AlignCenter);
+        preview->setTextFormat(Qt::PlainText);
+        preview->setWordWrap(true);
+        auto *button = new QPushButton(tr("Preview expression"));
+        button->setObjectName("functionEditPreview");
+        layout->addWidget(button);
+        layout->addWidget(preview);
+        auto *field = fields.first();
+        connect(button, &QPushButton::clicked, this, [this, target, field, preview] {
+            if (!busy)
+                emit curvePreviewRequested({{"op", "curvePreview"}, {"kind", "function"}, {"name", target},
+                                            {"expressions", QJsonArray{field->text().trimmed()}}}, preview);
+        });
+        connect(field, &QLineEdit::textChanged, preview, [preview] {
+            preview->setProperty("curvePreviewRequest", preview->property("curvePreviewRequest").toULongLong() + 1);
+            preview->clear();
+        });
+    }
+    auto *error = new QLabel;
+    error->setObjectName("expressionError");
+    error->setWordWrap(true);
+    error->setStyleSheet("color: #a3381d");
+    layout->addWidget(error);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName("expressionApply");
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, this, [this, dialog, buttons, target, point, function, fields, error] {
+        if (busy) return;
+        QJsonArray values;
+        for (auto *field : fields) {
+            const auto text = field->text().trimmed();
+            if (text.isEmpty() || !SourceEditor::losslessInput(text) || text.contains('\n') || text.contains('\r')) {
+                error->setText(tr("Enter a nonempty expression on one line."));
+                return;
+            }
+            values.append(text);
+        }
+        buttons->setEnabled(false);
+        const QPointer<QDialog> guard(dialog);
+        const auto command = point
+            ? QJsonObject{{"op", "setExpressionPoint"}, {"name", target}, {"expressions", values}}
+            : QJsonObject{{"op", function ? "setFunction" : "setScalar"}, {"name", target}, {"expression", values.first()}};
+        emit expressionEditRequested(command, [guard, error, buttons](bool ok) {
+            if (!guard) return;
+            buttons->setEnabled(true);
+            if (ok) guard->accept();
+            else error->setText(tr("The expression was rejected. Correct it and try again."));
+        });
+    });
+    dialog->resize(490, 180);
     openInput(dialog);
 }

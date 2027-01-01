@@ -8,7 +8,7 @@ mod interval;
 mod latex;
 mod parser;
 
-pub use ast::Expr;
+pub use ast::{BoundFunction, Expr};
 use ast::{Node, NodeKind};
 pub use eval::EvalError;
 use functions::{Binary, Function};
@@ -19,7 +19,7 @@ pub(crate) use latex::latex_identifier;
 const MAX_BYTES: usize = 16 * 1024;
 const MAX_NODES: usize = 1024;
 const MAX_DEPTH: usize = 64;
-const MAX_EVAL_STEPS: usize = 2048;
+pub const MAX_EVAL_STEPS: usize = 2048;
 
 #[cfg(test)]
 mod tests;

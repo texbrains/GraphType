@@ -159,7 +159,7 @@ pub(super) fn project_mark(
     };
     let (layer, bounds, body) = match shape {
         Shape::Formula(_) => unreachable!("a formula has only a label"),
-        Shape::Scalar(_) | Shape::Coordinates(_) | Shape::Function => {
+        Shape::Scalar(_) | Shape::Coordinates(_) | Shape::Function | Shape::FunctionDefinition => {
             unreachable!("handled by numerical display")
         }
         Shape::Angle(..) | Shape::Ticks(..) => {

@@ -221,10 +221,14 @@ impl Session {
             }
             "paste" => {
                 let edit: Edit = decode(request)?;
-                let Edit::Paste { ref payload, .. } = edit else {
+                let Edit::Paste {
+                    ref payload,
+                    offset,
+                } = edit
+                else {
                     unreachable!()
                 };
-                let names = editor.current().paste_names(payload)?;
+                let (names, effective) = editor.current().paste_plan(payload, offset)?;
                 let selected: std::collections::BTreeSet<_> =
                     payload.selected.iter().cloned().collect();
                 let pasted: Vec<_> = selected.iter().map(|name| names[name].clone()).collect();
@@ -236,6 +240,10 @@ impl Session {
                         .collect();
                     result["pasted"] = json!(pasted);
                     result["pastedIds"] = json!(ids);
+                    if effective != offset {
+                        result["pasteInPlace"] = true.into();
+                        result["appliedOffset"] = json!(effective);
+                    }
                     Ok((list, result))
                 })?
             }

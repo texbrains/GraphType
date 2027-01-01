@@ -146,7 +146,14 @@ impl Kind {
 
 impl Style {
     pub(crate) fn validate(&self, kind: &Kind, measured: Option<Quantity>) -> Result<(), String> {
-        if matches!(kind, Kind::Scalar { .. } | Kind::Slider { .. }) && self != &Self::default() {
+        if matches!(
+            kind,
+            Kind::Scalar { .. }
+                | Kind::Slider { .. }
+                | Kind::GeometryValue { .. }
+                | Kind::NamedFunction { .. }
+        ) && self != &Self::default()
+        {
             return Err(msg::unsupported_style(kind.appearance().0));
         }
         let label = kind.default_font_size().is_some();
