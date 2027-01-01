@@ -513,7 +513,8 @@ bool Studio::write(const QString &filename, const QByteArray &bytes) {
 QString Studio::savePath(bool copy) {
     if (!copy && !path.isEmpty())
         return path;
-    const auto name = recoveredFrom ? "recovered.gtype" : "figure.gtype";
+    const auto name = recoveredFrom ? QStringLiteral("recovered.gtype")
+                                    : tr("Untitled") + QStringLiteral(".gtype");
     QFileDialog dialog(this, tr("Save drawing"), {}, drawingFilter);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setDefaultSuffix("gtype");

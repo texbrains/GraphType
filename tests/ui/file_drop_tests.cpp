@@ -4,6 +4,7 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QMessageBox>
@@ -80,6 +81,27 @@ void checkFileDrop() {
     const auto redo = studio.findChild<QAction *>("redo");
     const auto appendAction = studio.findChild<QAction *>("appendDrawing");
     check(undo && redo && appendAction, "Missing drawing history or append action");
+
+    // The save dialog uses the same localized untitled name as the window.
+    bool sawSave = false;
+    QTimer saveDriver;
+    saveDriver.setInterval(10);
+    QObject::connect(&saveDriver, &QTimer::timeout, &studio, [&] {
+        auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+        if (!dialog)
+            return;
+        const auto expected = qgetenv("GRAPHTYPE_LANGUAGE") == "zh_CN"
+            ? QStringLiteral("未命名.gtype") : QStringLiteral("Untitled.gtype");
+        check(QFileInfo(dialog->selectedFiles().value(0)).fileName() == expected,
+              "Save dialog did not suggest the localized untitled file name");
+        sawSave = true;
+        dialog->reject();
+    });
+    saveDriver.start();
+    studio.findChild<QAction *>("save")->trigger();
+    waitIdle(studio);
+    saveDriver.stop();
+    check(sawSave && !studio.isWindowModified(), "Cancelling initial save changed the blank document");
 
     // Empty unsaved canvas opens directly, including a file with whitespace.
     drop(canvas, {QUrl::fromLocalFile(targetFile)});

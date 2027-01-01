@@ -68,7 +68,7 @@ if(WIN32)
     enable_language(RC)
     target_sources(GraphTypeStudio PRIVATE ui/windows_resources.rc)
     set_property(SOURCE ui/windows_resources.rc APPEND PROPERTY OBJECT_DEPENDS
-        "${CMAKE_CURRENT_SOURCE_DIR}/ui/icons/graphtype-app.ico;${CMAKE_CURRENT_SOURCE_DIR}/ui/icons/gtype-document.ico")
+        "${CMAKE_CURRENT_SOURCE_DIR}/ui/icons/graphtype-app.ico")
     target_include_directories(GraphTypeStudio PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/ui")
     target_link_libraries(GraphTypeUi PUBLIC advapi32 shell32)
 endif()
