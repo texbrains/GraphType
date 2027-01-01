@@ -1,5 +1,7 @@
 #pragma once
 
+#include "label_paths.h"
+
 #include "snapping.h"
 #include "profile.h"
 #include <QJsonObject>
@@ -112,11 +114,6 @@ private:
 
 
     struct Ink {
-        struct FilledPath {
-            QPainterPath path;
-            QColor color;
-        };
-
         QPen pen;
         QBrush fill;
         QPolygonF vertices;
@@ -124,7 +121,7 @@ private:
         QPolygonF tail;
         bool openHead = false;
         double radius = 0;
-        std::vector<FilledPath> paths;
+        LabelPaths paths;
         QPixmap label;
         double labelZoom = 0;
 

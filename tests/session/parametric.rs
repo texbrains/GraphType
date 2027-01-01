@@ -88,6 +88,35 @@ fn catenoid_slider_preview_commit_undo_and_reopen_share_one_transaction() {
     app.finish();
 }
 
+fn assert_native_preview(reply: &Value) {
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert!(reply.get("svg").is_none(), "preview must not serialize SVG");
+    let bounds = reply["bounds"].as_array().unwrap();
+    assert_eq!(bounds.len(), 4);
+    let bounds: Vec<_> = bounds.iter().map(|n| n.as_f64().unwrap()).collect();
+    assert!(bounds.iter().all(|v| v.is_finite()) && bounds[0] < bounds[2] && bounds[1] < bounds[3]);
+    let paths = reply["body"]["paths"].as_array().unwrap();
+    assert!(!paths.is_empty());
+    for path in paths {
+        assert!(path["fill"].as_str().is_some_and(|c| c.starts_with('#')));
+        let numbers = path["d"].as_array().unwrap();
+        let numbers: Vec<_> = numbers.iter().map(|n| n.as_f64().unwrap()).collect();
+        assert!(numbers.iter().all(|v| v.is_finite()));
+        assert_eq!(numbers.first(), Some(&0.));
+        let mut i = 0;
+        while i < numbers.len() {
+            i += match numbers[i] {
+                0. | 1. => 3,
+                2. => 5,
+                3. => 7,
+                4. => 1,
+                code => panic!("Unexpected path opcode {code}"),
+            };
+        }
+        assert_eq!(i, numbers.len());
+    }
+}
+
 #[test]
 fn curve_editor_metadata_linked_label_and_preview_are_consistent() {
     let mut app = Client::start("--session", None);
@@ -108,9 +137,18 @@ fn curve_editor_metadata_linked_label_and_preview_are_consistent() {
     assert_eq!(row(&start, "L")["curveLabel"]["curveId"], cid);
     let before = app.export();
     let generated=app.request(json!({"op":"curvePreview","kind":"parametric","name":"c","expressions":["a*cos(t)","sin(t)"]}));
-    assert_eq!(generated["ok"], true, "{generated}");
+    assert_native_preview(&generated);
     assert_eq!(generated["latex"], row(&start, "c")["plot"]["latex"]);
-    assert!(generated["svg"].as_str().unwrap().contains("<path"));
+    let linked = start["upsert"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|part| part["id"] == lid && part["layer"] == 3)
+        .unwrap();
+    assert_eq!(
+        generated["body"], linked["body"],
+        "native preview must exactly equal canvas paths"
+    );
     assert_eq!(generated["revision"], start["revision"]);
     let bad_preview = app.request(
         json!({"op":"curvePreview","kind":"parametric","name":"c","expressions":["cos(","1"]}),
@@ -119,6 +157,12 @@ fn curve_editor_metadata_linked_label_and_preview_are_consistent() {
     let inspect = app.request(json!({"op":"inspect"}));
     assert_eq!(inspect["document"], start["document"]);
     assert_eq!(inspect["revision"], start["revision"]);
+    assert_eq!(
+        inspect["serial"].as_u64().unwrap(),
+        start["serial"].as_u64().unwrap() + 1
+    );
+    assert_eq!(inspect["canUndo"], start["canUndo"]);
+    assert_eq!(inspect["canRedo"], start["canRedo"]);
     let update=app.request(json!({"op":"setCurve","name":"c","expressions":["a*cos(t)","2*sin(t)"],"domain":[0,std::f64::consts::TAU]}));
     assert_eq!(update["ok"], true, "{update}");
     assert_eq!(
@@ -204,5 +248,53 @@ fn mcp_slider_and_curve_edits_expose_the_same_state() {
         json!(["h+0.01"])
     );
     assert!(applied["revision"].as_u64().unwrap() > revision.as_u64().unwrap());
+    app.finish();
+}
+
+#[test]
+fn named_function_native_preview_obeys_font_and_never_mutates_history() {
+    let mut app = Client::start("--session", None);
+    let start = app
+        .request(json!({"op":"new","source":"A=(0,0)\na=scalar(2)\nf=function(x,a*x^2+sqrt(x))"}));
+    assert_eq!(start["ok"], true, "{start}");
+    let request =
+        json!({"op":"curvePreview","kind":"function","name":"f","expressions":["a*x^2+sqrt(x)"]});
+    let cm = app.request(&request);
+    assert_native_preview(&cm);
+    assert_eq!(cm["latex"], row(&start, "f")["function"]["latex"]);
+    for invalid in [
+        json!({"op":"curvePreview","kind":"function","name":"sin","expressions":["x"]}),
+        json!({"op":"curvePreview","kind":"function","name":"f","expressions":["g(x)"]}),
+        json!({"op":"curvePreview","kind":"polar","name":"r","expressions":["x"]}),
+        json!({"op":"curvePreview","kind":"function","name":"f","expressions":[format!("{}x{}","sqrt(".repeat(40),")".repeat(40))]}),
+    ] {
+        let bad = app.request(invalid);
+        assert_eq!(bad["ok"], false, "{bad}");
+        assert!(bad.get("body").is_none());
+    }
+    // Preview requests do not advance the retained display-list serial.
+    let switched = app.request(json!({"op":"mathFont","font":"times"}));
+    assert_eq!(switched["ok"], true, "{switched}");
+    assert_eq!(switched["base"], start["serial"]);
+    let times = app.request(&request);
+    assert_native_preview(&times);
+    assert_eq!(times["latex"], cm["latex"]);
+    assert_ne!(
+        times["body"], cm["body"],
+        "document math font must affect native outlines"
+    );
+    for field in ["revision", "canUndo", "canRedo"] {
+        assert_eq!(times[field], switched[field]);
+    }
+    let undo = app.request(json!({"op":"undo"}));
+    assert_eq!(undo["ok"], true);
+    assert_eq!(undo["base"], switched["serial"]);
+    let restored = app.request(&request);
+    assert_native_preview(&restored);
+    assert_eq!(restored["body"], cm["body"]);
+    let inspect = app.request(json!({"op":"inspect"}));
+    assert_eq!(inspect["document"], start["document"]);
+    assert_eq!(inspect["canRedo"], true);
+    assert_eq!(inspect["revision"], undo["revision"]);
     app.finish();
 }

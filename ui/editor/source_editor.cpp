@@ -14,14 +14,18 @@
 #include <QPainter>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
+#include <QScrollBar>
+#include <QSettings>
 #include <QSyntaxHighlighter>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QToolTip>
 #include <utility>
 
 namespace {
 const QColor lineHighlight("#ecf2ff");
 constexpr int foldWidth = 16;
+constexpr auto wrapSetting = "workspace/sourceWrap";
 
 
 class DrawingHighlighter final : public QSyntaxHighlighter {
@@ -57,6 +61,17 @@ private:
         return QRect(0, qRound(geometry.top()), width(), qRound(geometry.height()));
     }
 
+    QRect firstRowFor(const QTextBlock &block, const QRect &row) const {
+        // A wrapped block owns one source line number and one fold control.
+        // Anchor both to the first visual row, not the middle of the block.
+        const auto *layout = block.layout();
+        if (layout && layout->lineCount()) {
+            const auto line = layout->lineAt(0);
+            return QRect(row.left(), row.top() + qRound(line.y()), row.width(), qMax(1, qRound(line.height())));
+        }
+        return QRect(row.left(), row.top(), row.width(), qMax(1, source->fontMetrics().lineSpacing()));
+    }
+
     int foldAt(QPoint position) const {
         if (position.x() < width() - foldWidth)
             return -1;
@@ -67,7 +82,7 @@ private:
             if (row.top() >= height())
                 break;
             const int start = block.blockNumber();
-            if (row.contains(position) && source->folds.contains(start))
+            if (firstRowFor(block, row).contains(position) && source->folds.contains(start))
                 return start;
         }
         return -1;
@@ -91,11 +106,12 @@ private:
                 painter.fillRect(row, lineHighlight);
                 painter.fillRect(0, row.top(), 2, row.height(), QColor("#3265ed"));
             }
+            const auto first = firstRowFor(block, row);
             painter.setPen(QColor(selected ? "#2354ca" : "#787f8c"));
-            painter.drawText(row.adjusted(0, 0, -foldWidth - 5, 0), Qt::AlignRight | Qt::AlignVCenter,
+            painter.drawText(first.adjusted(0, 0, -foldWidth - 5, 0), Qt::AlignRight | Qt::AlignVCenter,
                              QString::number(number));
             if (source->folds.contains(start)) {
-                const QPointF center(width() - foldWidth / 2., row.center().y());
+                const QPointF center(width() - foldWidth / 2., first.center().y());
                 const QPolygonF triangle = source->folded(start)
                     ? QPolygonF{center + QPointF(-2.5, -4), center + QPointF(3, 0), center + QPointF(-2.5, 4)}
                     : QPolygonF{center + QPointF(-4, -2.5), center + QPointF(4, -2.5), center + QPointF(0, 3)};
@@ -164,7 +180,7 @@ SourceEditor::SourceEditor(QWidget *parent) : QPlainTextEdit(parent), gutter(new
     auto mono = QFontDatabase::systemFont(QFontDatabase::FixedFont);
     mono.setFamilies({"Cascadia Mono", "Menlo", "DejaVu Sans Mono", "Consolas", mono.family()});
     setFont(mono);
-    setLineWrapMode(NoWrap);
+    applyVisualWrap(QSettings().value(wrapSetting, true).toBool());
     new DrawingHighlighter(document());
 
     // Studio blocks editor signals when applying a patch from the engine. Observe
@@ -181,6 +197,29 @@ SourceEditor::SourceEditor(QWidget *parent) : QPlainTextEdit(parent), gutter(new
             emit lineActivated(textCursor().blockNumber() + 1);
     });
     layoutGutter();
+}
+
+bool SourceEditor::visualWrap() const {
+    return lineWrapMode() == WidgetWidth;
+}
+
+void SourceEditor::applyVisualWrap(bool enabled) {
+    const QScopedValueRollback guard(updatingFolds, true);
+    setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    setLineWrapMode(enabled ? WidgetWidth : NoWrap);
+    setHorizontalScrollBarPolicy(enabled ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
+    if (enabled)
+        horizontalScrollBar()->setValue(0);
+    applyFolds();
+    setDeclarationLine(declarationLine);
+    layoutGutter();
+}
+
+void SourceEditor::setVisualWrap(bool enabled) {
+    if (visualWrap() == enabled)
+        return;
+    applyVisualWrap(enabled);
+    QSettings().setValue(wrapSetting, enabled);
 }
 
 bool SourceEditor::folded(int start) const {
@@ -230,7 +269,14 @@ void SourceEditor::applyFolds(bool moveCursor) {
         const bool visible = number > hiddenThrough;
         if (block.isVisible() != visible) {
             block.setVisible(visible);
-            block.setLineCount(visible ? 1 : 0);
+            // Seed the restored visual count; marking the contents dirty
+            // lets Qt recalculate it for the current viewport and wrap mode.
+            const auto *textLayout = block.layout();
+            block.setLineCount(visible && textLayout ? qMax(1, textLayout->lineCount()) : (visible ? 1 : 0));
+            changed = true;
+        } else if (!visible && block.lineCount()) {
+            // A wrap/width relayout must not restore scrollable hidden rows.
+            block.setLineCount(0);
             changed = true;
         }
         if (visible && folds.contains(number) && folded(number))
@@ -452,6 +498,8 @@ void SourceEditor::layoutGutter() {
 
 void SourceEditor::resizeEvent(QResizeEvent *event) {
     QPlainTextEdit::resizeEvent(event);
+    if (!updatingFolds && !collapsed.isEmpty())
+        applyFolds();
     layoutGutter();
 }
 
@@ -468,6 +516,8 @@ void SourceEditor::setDeclarationLine(int line) {
     if (declarationLine) {
         QTextEdit::ExtraSelection highlight;
         highlight.cursor = QTextCursor(document()->findBlockByNumber(line - 1));
+        if (visualWrap())
+            highlight.cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
         highlight.format.setProperty(QTextFormat::FullWidthSelection, true);
         highlight.format.setBackground(lineHighlight);
         setExtraSelections({highlight});

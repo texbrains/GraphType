@@ -3,6 +3,7 @@
 #include "icons/icons.h"
 #include "style_editor.h"
 #include "expression_input.h"
+#include "math_preview.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -761,15 +762,9 @@ void Inspector::editCurve() {
     form->addRow(tr("Domain minimum"), minimum);
     form->addRow(tr("Domain maximum"), maximum);
     layout->addLayout(form);
-    auto *preview = new QLabel;
+    auto *preview = new MathPreview;
     preview->setObjectName("curveMathPreview");
-    preview->setWordWrap(true);
-    preview->setTextFormat(Qt::PlainText);
-    preview->setAlignment(Qt::AlignCenter);
     layout->addWidget(preview);
-    auto *previewButton = new QPushButton(tr("Preview expression"));
-    previewButton->setObjectName("curvePreview");
-    layout->addWidget(previewButton);
     auto *error = new QLabel;
     error->setObjectName("curveError");
     error->setWordWrap(true);
@@ -783,33 +778,32 @@ void Inspector::editCurve() {
         for (auto *field : fields) result.append(field->text().trimmed());
         return result;
     };
-    connect(previewButton, &QPushButton::clicked, this, [this, kind, target, values, preview] {
-        if (!busy)
-            emit curvePreviewRequested({{"op", "curvePreview"}, {"kind", kind}, {"name", target},
-                                        {"expressions", values()}}, preview);
+    preview->observe(fields, [kind, target, values] {
+        return QJsonObject{{"op", "curvePreview"}, {"kind", kind}, {"name", target},
+                           {"expressions", values()}};
+    }, [this](const QJsonObject &command, QLabel *target) {
+        emit curvePreviewRequested(command, target);
     });
-    for (auto *field : fields)
-        connect(field, &QLineEdit::textChanged, preview, [preview] {
-            preview->setProperty("curvePreviewRequest", preview->property("curvePreviewRequest").toULongLong() + 1);
-            preview->clear();
-        });
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, this, [this, dialog, buttons, minimum, maximum, target, values, error] {
-        if (busy) return;
+    connect(buttons, &QDialogButtonBox::accepted, this, [this, dialog, minimum, maximum, target, values, error, preview] {
         double lo = 0., hi = 0.;
         if (!decimal(minimum->text(), lo) || !decimal(maximum->text(), hi) || !(lo < hi)) {
             error->setText(tr("Enter a finite, increasing domain."));
             return;
         }
-        buttons->setEnabled(false);
+        preview->cancel();
+        dialog->setEnabled(false);
         const QPointer<QDialog> guard(dialog);
         emit expressionEditRequested({{"op", "setCurve"}, {"name", target}, {"expressions", values()},
                                  {"domain", QJsonArray{lo, hi}}},
-                                [guard, error, buttons](bool ok) {
+                                [guard, error, preview](bool ok) {
             if (!guard) return;
-            buttons->setEnabled(true);
+            guard->setEnabled(true);
             if (ok) guard->accept();
-            else error->setText(tr("The expression was rejected. Correct it and try again."));
+            else {
+                error->setText(tr("The expression was rejected. Correct it and try again."));
+                preview->schedule();
+            }
         });
     });
     dialog->resize(460, 300);
@@ -847,25 +841,17 @@ void Inspector::editExpression() {
         fields.append(field);
     }
     layout->addLayout(form);
+    MathPreview *preview = nullptr;
     if (function) {
-        auto *preview = new QLabel;
+        preview = new MathPreview;
         preview->setObjectName("functionEditMathPreview");
-        preview->setAlignment(Qt::AlignCenter);
-        preview->setTextFormat(Qt::PlainText);
-        preview->setWordWrap(true);
-        auto *button = new QPushButton(tr("Preview expression"));
-        button->setObjectName("functionEditPreview");
-        layout->addWidget(button);
         layout->addWidget(preview);
         auto *field = fields.first();
-        connect(button, &QPushButton::clicked, this, [this, target, field, preview] {
-            if (!busy)
-                emit curvePreviewRequested({{"op", "curvePreview"}, {"kind", "function"}, {"name", target},
-                                            {"expressions", QJsonArray{field->text().trimmed()}}}, preview);
-        });
-        connect(field, &QLineEdit::textChanged, preview, [preview] {
-            preview->setProperty("curvePreviewRequest", preview->property("curvePreviewRequest").toULongLong() + 1);
-            preview->clear();
+        preview->observe({field}, [target, field] {
+            return QJsonObject{{"op", "curvePreview"}, {"kind", "function"}, {"name", target},
+                               {"expressions", QJsonArray{field->text().trimmed()}}};
+        }, [this](const QJsonObject &command, QLabel *target) {
+            emit curvePreviewRequested(command, target);
         });
     }
     auto *error = new QLabel;
@@ -877,8 +863,7 @@ void Inspector::editExpression() {
     buttons->button(QDialogButtonBox::Ok)->setObjectName("expressionApply");
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, this, [this, dialog, buttons, target, point, function, fields, error] {
-        if (busy) return;
+    connect(buttons, &QDialogButtonBox::accepted, this, [this, dialog, target, point, function, fields, error, preview] {
         QJsonArray values;
         for (auto *field : fields) {
             const auto text = field->text().trimmed();
@@ -888,16 +873,20 @@ void Inspector::editExpression() {
             }
             values.append(text);
         }
-        buttons->setEnabled(false);
+        if (preview) preview->cancel();
+        dialog->setEnabled(false);
         const QPointer<QDialog> guard(dialog);
         const auto command = point
             ? QJsonObject{{"op", "setExpressionPoint"}, {"name", target}, {"expressions", values}}
             : QJsonObject{{"op", function ? "setFunction" : "setScalar"}, {"name", target}, {"expression", values.first()}};
-        emit expressionEditRequested(command, [guard, error, buttons](bool ok) {
+        emit expressionEditRequested(command, [guard, error, preview](bool ok) {
             if (!guard) return;
-            buttons->setEnabled(true);
+            guard->setEnabled(true);
             if (ok) guard->accept();
-            else error->setText(tr("The expression was rejected. Correct it and try again."));
+            else {
+                error->setText(tr("The expression was rejected. Correct it and try again."));
+                if (preview) preview->schedule();
+            }
         });
     });
     dialog->resize(490, 180);

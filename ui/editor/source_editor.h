@@ -17,6 +17,8 @@ public:
     void syncFromEngine(const QString &text, bool reset);
     void foldAll();
     void unfoldAll();
+    bool visualWrap() const;
+    void setVisualWrap(bool enabled);
 
 signals:
     void lineActivated(int line);
@@ -32,6 +34,7 @@ private:
     void resizeEvent(QResizeEvent *event) override;
     void changeEvent(QEvent *event) override;
     void layoutGutter();
+    void applyVisualWrap(bool enabled);
     void refreshFolds();
     void applyFolds(bool moveCursor = false);
     bool folded(int start) const;

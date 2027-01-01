@@ -159,6 +159,12 @@ void Session::accept(const QJsonObject &command, const QJsonObject &reply, Reply
     const bool preview = command["preview"].toBool();
     const bool ok = reply["ok"].toBool();
     automaticRetry = true;
+    // A live expression may be incomplete while the user types. Its validation
+    // failure belongs to that dialog, never to the accepted drawing notice.
+    if (op == "curvePreview") {
+        done(reply);
+        return;
+    }
     if (!ok) {
         if (!preview)
             Diagnostics::event("engine.request_rejected", "warning", logSession, generation, ticket, logRevision);
@@ -175,7 +181,7 @@ void Session::accept(const QJsonObject &command, const QJsonObject &reply, Reply
             return;
         }
         emit problem(reply["error"].toString());
-    } else if (op != "dependencies" && op != "export" && op != "language" && op != "copy" && op != "curvePreview") {
+    } else if (op != "dependencies" && op != "export" && op != "language" && op != "copy") {
         const auto change = op == "open" || op == "new" ? Change::Replace : Change::Edit;
         if (!applyFrame(reply, preview, change)) {
             // A missing base invalidates both the display patch and the document

@@ -105,39 +105,7 @@ bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
 }
 
 bool Canvas::Ink::readLabel(const QJsonArray &entries) {
-    paths.reserve(entries.size());
-    for (const auto entry : entries) {
-        const auto object = entry.toObject();
-        const auto commands = object["d"_L1].toArray();
-        const auto color = QColor::fromString(object["fill"_L1].toString());
-        if (!color.isValid() || commands.isEmpty() || commands.first().toInt(-1) != 0)
-            return false;
-
-        QPainterPath path;
-        path.setFillRule(Qt::WindingFill);
-        for (qsizetype i = 0; i < commands.size();) {
-            const int op = commands[i++].toInt(-1);
-            // Move, line, quadratic, cubic, close. Coordinates are already in page units.
-            constexpr int counts[] = {2, 2, 4, 6, 0};
-            if (op < 0 || op > 4 || commands.size() - i < counts[op])
-                return false;
-            double p[6];
-            for (int j = 0; j < counts[op]; ++j) {
-                if (!commands[i].isDouble())
-                    return false;
-                p[j] = commands[i++].toDouble();
-            }
-            switch (op) {
-            case 0: path.moveTo(p[0], p[1]); break;
-            case 1: path.lineTo(p[0], p[1]); break;
-            case 2: path.quadTo(p[0], p[1], p[2], p[3]); break;
-            case 3: path.cubicTo(p[0], p[1], p[2], p[3], p[4], p[5]); break;
-            case 4: path.closeSubpath(); break;
-            }
-        }
-        paths.push_back({std::move(path), color});
-    }
-    return !paths.empty();
+    return readLabelPaths(entries, paths);
 }
 
 bool Canvas::Fragment::read(const QJsonObject &item) {

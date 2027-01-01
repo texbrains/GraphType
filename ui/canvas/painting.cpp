@@ -97,13 +97,7 @@ void Canvas::Ink::draw(QPainter &painter, bool infinite, const QRectF &clip) con
 }
 
 void Canvas::Ink::drawLabel(QPainter &painter, QPointF origin, double zoom) const {
-    painter.save();
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.translate(origin);
-    painter.scale(zoom, zoom);
-    for (const auto &[path, color] : paths)
-        painter.fillPath(path, color);
-    painter.restore();
+    drawLabelPaths(painter, paths, origin, zoom);
 }
 
 void Canvas::Fragment::drawStyled(QPainter &painter, const QRectF &clip) const {

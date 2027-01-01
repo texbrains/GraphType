@@ -1,6 +1,7 @@
 #include "test_helpers.h"
 #include "editor/source_editor.h"
 
+#include <QCheckBox>
 #include <QFile>
 #include <QJsonDocument>
 #include <QTemporaryDir>
@@ -9,7 +10,8 @@ void checkSourcePolicy() {
     QTemporaryDir temp;
     check(temp.isValid(), "Source policy fixture directory is unavailable");
     Session reference;
-    const auto raw = QString::fromUtf8("# x\xc2\xa0" "y \xf0\x9f\x98\x80\r\nA=(0,0)\r\nB=(4,0)\r\ns=segment(A,B)\r\n");
+    const auto raw = QString::fromUtf8("# x\xc2\xa0" "y \xf0\x9f\x98\x80\r\nA=(0,0) # ")
+        + QString("longsource").repeated(30) + "\r\nB=(4,0)\r\ns=segment(A,B)\r\n";
     const auto frame = request(reference, {{"op", "new"}, {"source", raw}});
     check(frame["ok"].toBool(), "Engine refused valid CRLF/NBSP fixture");
     auto write = [&](QString file, QJsonObject document) {
@@ -49,6 +51,21 @@ void checkSourcePolicy() {
     check(open(originalFile), "Could not open CRLF/NBSP drawing");
     check(source->sourceText() == SourceEditor::editorText(raw) && canvas->isEnabled()
               && !studio.isWindowModified(), "Opening CRLF/NBSP created a phantom draft");
+    auto *wrap = studio.findChild<QCheckBox *>("wrapSource");
+    check(wrap && wrap->isChecked() && source->visualWrap(), "Source toolbar lacks the default visual-wrap preference");
+    wrap->click();
+    check(!wrap->isChecked() && !source->visualWrap() && !studio.isWindowModified(),
+          "Visual wrap toggle created a new native document or draft revision");
+    wrap->click();
+    check(wrap->isChecked() && source->visualWrap() && source->sourceText() == SourceEditor::editorText(raw)
+              && !studio.isWindowModified() && canvas->isEnabled(),
+          "Source wrap changed native CRLF or NBSP, or disabled the canvas");
+    const auto wrapFile = temp.filePath("visual-wrap.gtype");
+    check(save(wrapFile) && read(wrapFile)["source"].toString() == raw,
+          "Saving after visual wrap changed native source bytes");
+    check(open(wrapFile) && source->sourceText() == SourceEditor::editorText(raw) && !studio.isWindowModified(),
+          "Reopening a wrapped native drawing changed its logical source");
+
     const auto start = location(*canvas, points(frame)["A"]);
     mouse(canvas, QEvent::MouseButtonPress, start);
     mouse(canvas, QEvent::MouseMove, start + QPoint(25, 12));

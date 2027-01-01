@@ -17,9 +17,9 @@ inline void configureApplication(QApplication &app) {
     app.setStyleSheet(R"(
         QWidget { color: #232631; font-size: 14px; }
         QToolTip { background: #262d40; color: #fff; border: 0; padding: 6px 8px; font-size: 13px; }
-        QDialog#shortcutGuide { background: white; }
-        QLabel#shortcutHeading { font-weight: 600; color: #2454ce; padding: 4px 0; }
-        QLabel#keycap { background: #f1f4fa; color: #353f56; border-radius: 5px; padding: 3px 8px; }
+        QDialog#shortcutGuide, QScrollArea#shortcutScroll, QWidget#shortcutColumns, QWidget#shortcutSection { background: white; }
+        QLabel#shortcutHeading { font-weight: 600; color: #2454ce; padding: 2px 0; }
+        QLabel#keycap { background: #f1f4fa; color: #353f56; border-radius: 4px; padding: 1px 6px; }
         QDialog#shortcutGuide QPushButton { background: #3265ed; color: white; padding: 6px 18px; }
         QDialog#shortcutGuide QPushButton:hover { background: #2454d5; }
         QWidget#studio, QWidget#header, QWidget#footer, QWidget#tools, Inspector { background: #fff; }

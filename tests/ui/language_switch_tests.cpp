@@ -1,5 +1,6 @@
 #include "test_helpers.h"
 #include "editor/source_editor.h"
+#include <QCheckBox>
 
 #include <QAction>
 #include <QLabel>
@@ -35,6 +36,10 @@ void checkLanguageSwitch() {
     tabs->setCurrentIndex(1);
     editor->foldAll();
     const auto source = editor->toPlainText();
+    auto *wrap = studio.findChild<QCheckBox *>("wrapSource");
+    check(wrap != nullptr, "Visual-wrap checkbox missing");
+    wrap->setChecked(false);
+
     auto switchTo = [&](const QString &code) {
         for (auto *action : menu->actions())
             if (action->data().toString() == code) {
@@ -53,6 +58,9 @@ void checkLanguageSwitch() {
     check(studio.findChild<QAction *>("new")->text() == "新建" && tabs->tabText(1) == "源码",
           "Persistent Qt commands and tabs did not switch");
     check(notice->text().contains("两点重合"), "Existing warning did not switch");
+    check(wrap->text() == "自动换行" && !wrap->isChecked() && !editor->visualWrap(),
+          "Chinese wrap preference label or checked state was lost");
+
     check(editor->toPlainText() == source && !editor->document()->findBlockByNumber(1).isVisible()
               && undo->isEnabled(), "Language switch changed source, fold or history");
     editor->appendPlainText("X=invalid");
@@ -60,6 +68,9 @@ void checkLanguageSwitch() {
     switchTo("en");
     check(studio.findChild<QAction *>("new")->text() == "New" && tabs->tabText(1) == "Source",
           "Switch back to English failed");
+    check(wrap->text() == "Wrap" && !wrap->isChecked() && !editor->visualWrap(),
+          "English wrap preference label or checked state was lost");
+
     check(editor->toPlainText() == draft && studio.isWindowModified(),
           "Unapplied source was lost or committed");
     ctrlEnter(editor);
@@ -68,6 +79,7 @@ void checkLanguageSwitch() {
     studio.findChild<QAction *>("restore")->trigger();
     waitIdle(studio);
     check(editor->toPlainText() == source && undo->isEnabled(), "Undo history lost after language switch");
+    wrap->setChecked(true);
     switchTo(original);
     qApp->setOrganizationName(oldOrganization);
     QSettings::setDefaultFormat(oldFormat);

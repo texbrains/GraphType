@@ -162,7 +162,14 @@ Inspector::Inspector(QWidget *parent)
     unfold->setObjectName("unfoldSource");
     foldActions->addWidget(fold);
     foldActions->addWidget(unfold);
+    auto *wrap = new QCheckBox(tr("Wrap"));
+    wrap->setObjectName("wrapSource");
+    wrap->setAccessibleName(tr("Wrap lines"));
+    wrap->setToolTip(tr("Wrap long source lines visually without changing the source."));
+    wrap->setChecked(source->visualWrap());
+    foldActions->addWidget(wrap);
     foldActions->addStretch();
+    connect(wrap, &QCheckBox::toggled, source, &SourceEditor::setVisualWrap);
     editor->addLayout(foldActions);
     connect(fold, &QPushButton::clicked, source, &SourceEditor::foldAll);
     connect(unfold, &QPushButton::clicked, source, &SourceEditor::unfoldAll);
@@ -361,6 +368,10 @@ void Inspector::retranslate() {
     findChild<QPushButton *>("collapseObjectGroups")->setText(tr("Collapse all"));
     findChild<QPushButton *>("foldSource")->setText(tr("Fold all"));
     findChild<QPushButton *>("unfoldSource")->setText(tr("Unfold all"));
+    auto *wrap = findChild<QCheckBox *>("wrapSource");
+    wrap->setText(tr("Wrap"));
+    wrap->setAccessibleName(tr("Wrap lines"));
+    wrap->setToolTip(tr("Wrap long source lines visually without changing the source."));
 
     editName->setAccessibleName(tr("Rename object"));
     editName->setToolTip(tr("Update all references and keep the object's style."));

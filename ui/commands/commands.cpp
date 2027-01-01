@@ -5,6 +5,7 @@
 #include "file_association.h"
 #include "diagnostics.h"
 #include "publication_destination.h"
+#include "window_placement.h"
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
@@ -17,6 +18,12 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QGridLayout>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QScreen>
+#include <QResizeEvent>
+#include <QStyle>
+#include <QWindow>
 #include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
@@ -29,6 +36,181 @@ namespace {
 QString shortcutText(const QAction *action) {
     return action->shortcut().toString(QKeySequence::NativeText);
 }
+
+// Each column owns its own sections and rows. The old single shared grid
+// accidentally placed later headings onto rows occupied by another section.
+class ShortcutGuide final : public QDialog {
+public:
+    ShortcutGuide(QWidget *parent, const QString &title, const QString &note, const QString &closeText)
+        : QDialog(parent) {
+        setObjectName("shortcutGuide");
+        setWindowTitle(title);
+        setAttribute(Qt::WA_DeleteOnClose);
+        auto *body = new QVBoxLayout(this);
+        body->setContentsMargins(14, 14, 14, 12);
+        body->setSpacing(10);
+        scroll = new QScrollArea;
+        scroll->setObjectName("shortcutScroll");
+        scroll->setAccessibleName(title);
+        scroll->setFocusPolicy(Qt::StrongFocus);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        content = new QWidget;
+        content->setObjectName("shortcutColumns");
+        columns = new QBoxLayout(QBoxLayout::LeftToRight, content);
+        columns->setContentsMargins(0, 0, 8, 0);
+        columns->setSpacing(18);
+        for (int i = 0; i < 2; ++i) {
+            auto *column = new QWidget;
+            auto *stack = new QVBoxLayout(column);
+            stack->setContentsMargins(0, 0, 0, 0);
+            stack->setSpacing(12);
+            stacks[i] = stack;
+            columns->addWidget(column, 1);
+        }
+        scroll->setWidget(content);
+        body->addWidget(scroll, 1);
+
+        auto *footer = new QHBoxLayout;
+        footer->setSpacing(12);
+        auto *message = new QLabel(note);
+        message->setTextFormat(Qt::PlainText);
+        message->setWordWrap(true);
+        message->setObjectName("key");
+        message->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        footer->addWidget(message, 1);
+        auto *close = new QPushButton(closeText);
+        close->setObjectName("shortcutClose");
+        close->setDefault(true);
+        connect(close, &QPushButton::clicked, this, &QDialog::accept);
+        footer->addWidget(close, 0, Qt::AlignBottom);
+        body->addLayout(footer);
+    }
+
+    // Store all aliases as shown by the actual registered QAction, including
+    // native platform key text. Commands without shortcuts are omitted.
+    void section(int column, const QString &heading, const QList<QAction *> &actions,
+                 const QList<QPair<QString, QString>> &gestures = {}) {
+        auto *group = new QWidget;
+        group->setObjectName("shortcutSection");
+        group->setAccessibleName(heading);
+        auto *grid = new QGridLayout(group);
+        grid->setContentsMargins(2, 0, 2, 0);
+        grid->setHorizontalSpacing(10);
+        grid->setVerticalSpacing(3);
+        grid->setColumnStretch(0, 1);
+        auto *title = new QLabel(heading);
+        title->setObjectName("shortcutHeading");
+        title->setTextFormat(Qt::PlainText);
+        title->setWordWrap(true);
+        grid->addWidget(title, 0, 0, 1, 2);
+        int row = 1;
+        auto add = [&](const QString &description, const QString &keys, const QString &id) {
+            auto *name = new QLabel(description);
+            name->setObjectName("shortcutDescription");
+            name->setTextFormat(Qt::PlainText);
+            name->setWordWrap(true);
+            name->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+            auto *key = new QLabel(keys);
+            key->setObjectName("keycap");
+            key->setTextFormat(Qt::PlainText);
+            key->setWordWrap(true);
+            key->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            key->setTextInteractionFlags(Qt::TextSelectableByMouse);
+            key->setProperty("shortcutAction", id);
+            grid->addWidget(name, row, 0, Qt::AlignVCenter);
+            grid->addWidget(key, row++, 1, Qt::AlignRight | Qt::AlignVCenter);
+        };
+        for (const auto *action : actions) {
+            if (!action || !action->isVisible() || listed.contains(action)) continue;
+            QStringList keys;
+            for (const auto &shortcut : action->shortcuts()) {
+                const auto text = shortcut.toString(QKeySequence::NativeText);
+                if (!text.isEmpty() && !keys.contains(text)) keys.append(text);
+            }
+            if (keys.isEmpty()) continue;
+            listed.insert(action);
+            add(action->text(), keys.join('\n'), action->objectName());
+        }
+        for (const auto &[description, keys] : gestures)
+            add(description, keys, {});
+        if (row == 1) {
+            delete group;
+            return;
+        }
+        stacks[column]->addWidget(group);
+    }
+
+    void remaining(const QList<QAction *> &actions, const QString &heading) {
+        section(1, heading, actions);
+    }
+
+    void present() {
+        for (auto *stack : stacks) stack->addStretch();
+        // Set the transient window's screen before showing, then use its
+        // realized decoration margins to center its client area safely.
+        (void)winId();
+        if (auto *screen = parentWidget()->screen(); screen && windowHandle())
+            windowHandle()->setScreen(screen);
+        if (windowHandle()) {
+            connect(windowHandle(), &QWindow::screenChanged, this, [this](QScreen *screen) {
+                watch(screen);
+                fit(false);
+            });
+        }
+        watch(screen());
+        fit(true);
+        open();
+        fit(true);
+        scroll->setFocus(Qt::OtherFocusReason);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QDialog::resizeEvent(event);
+        if (!columns) return;
+        // Using the dialog width (rather than fluctuating scrollbar width)
+        // avoids oscillating between layouts when a scrollbar appears.
+        columns->setDirection(width() >= 720 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+    }
+
+private:
+    void watch(QScreen *screen) {
+        QObject::disconnect(screenConnection);
+        if (screen)
+            screenConnection = connect(screen, &QScreen::availableGeometryChanged, this,
+                                       [this](const QRect &) { fit(false); });
+    }
+
+    void fit(bool center) {
+        auto *display = windowHandle() ? windowHandle()->screen() : parentWidget()->screen();
+        if (!display) display = QGuiApplication::primaryScreen();
+        if (!display) return;
+        const auto available = display->availableGeometry();
+        if (!available.isValid()) return;
+        auto frame = windowHandle() ? windowHandle()->frameMargins() : QMargins();
+        // Some platforms report zero frame margins before the window is mapped.
+        if (frame.top() == 0)
+            frame.setTop(std::max(24, style()->pixelMetric(QStyle::PM_TitleBarHeight)));
+        frame += QMargins(8, 8, 8, 8);
+        auto space = available.marginsRemoved(frame);
+        if (!space.isValid()) { frame = {}; space = available; }
+        setMinimumSize(0, 0);
+        setMaximumSize(space.size());
+        setMinimumSize(QSize(280, 160).boundedTo(space.size()));
+        const auto desired = center ? QSize(820, 620) : size();
+        setGeometry(WindowPlacement::geometry(available, frame, desired, center ? QRect() : geometry()));
+    }
+
+    QScrollArea *scroll = nullptr;
+    QWidget *content = nullptr;
+    QBoxLayout *columns = nullptr;
+    QVBoxLayout *stacks[2]{};
+    QSet<const QAction *> listed;
+    QMetaObject::Connection screenConnection;
+};
 
 QString hint(const QAction *action, const QString &detail = {}) {
     QString text = action->text();
@@ -537,40 +719,29 @@ void Studio::showContextMenu(qint64 id, QPoint globalPosition) {
 }
 
 void Studio::showShortcuts() {
-    auto *dialog = new QDialog(this);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setObjectName("shortcutGuide");
-    dialog->setWindowTitle(commands.shortcuts->text());
-    auto *body = new QVBoxLayout(dialog);
-    body->setContentsMargins(24, 20, 24, 18);
-    auto *grid = new QGridLayout;
-    grid->setHorizontalSpacing(20);
-    grid->setVerticalSpacing(9);
-    body->addLayout(grid);
-    auto section = [&](int row, int column, const QString &heading, const QList<QAction *> &items) {
-        auto *title = new QLabel(heading);
-        title->setObjectName("shortcutHeading");
-        grid->addWidget(title, row++, column, 1, 2);
-        for (const auto *item : items) {
-            auto *key = new QLabel(shortcutText(item));
-            key->setObjectName("keycap");
-            grid->addWidget(new QLabel(item->text()), row, column);
-            grid->addWidget(key, row++, column + 1, Qt::AlignRight);
-        }
-    };
+    auto *dialog = new ShortcutGuide(this, commands.shortcuts->text(),
+        tr("Use single-letter shortcuts on the canvas. Scroll to zoom. Drag with Space or the middle button to pan."),
+        tr("Close"));
     const auto &c = commands;
-    section(0, 0, tr("Document"), {c.newFile, c.open, c.save, c.saveAs, c.exportDrawing, c.print, c.undo, c.redo});
-    section(0, 2, tr("Canvas"), c.tools + QList<QAction *>{c.math, c.fit, c.cancel});
-    const auto next = grid->rowCount();
-    section(next, 0, tr("Object and source"), {c.rename, c.locate, c.selectAll, c.copy, c.paste, c.deleteObject, c.apply});
-    section(next, 2, tr("Workspace"), {c.sidebar, c.palette, c.examples, c.shortcuts});
-    section(next + 5, 0, tr("View"), {c.zoomIn, c.zoomOut, c.resetView, c.fitView, c.paperPreview});
-    auto *note = new QLabel(tr("Use single-letter shortcuts on the canvas. Scroll to zoom. Drag with Space or the middle button to pan."));
-    note->setWordWrap(true);
-    note->setObjectName("key");
-    body->addWidget(note);
-    auto *close = new QPushButton(tr("Close"));
-    connect(close, &QPushButton::clicked, dialog, &QDialog::accept);
-    body->addWidget(close, 0, Qt::AlignRight);
-    dialog->open();
+    auto native = [](QKeySequence key) { return key.toString(QKeySequence::NativeText); };
+    auto alt = native(Qt::ALT | Qt::Key_0);
+    alt.chop(1);
+    if (alt.endsWith('+')) alt.chop(1);
+    QStringList enterKeys{native(Qt::Key_Return), native(Qt::Key_Enter)};
+    enterKeys.removeDuplicates();
+    dialog->section(0, tr("Document"), {c.newFile, c.open, c.save, c.saveAs, c.exportDrawing, c.print, c.undo, c.redo});
+    dialog->section(0, tr("Object and source"), {c.rename, c.locate, c.selectAll, c.copy, c.paste, c.deleteObject, c.apply},
+                    {{tr("Clear object search"), native(Qt::Key_Escape)},
+                     {tr("Select first search result"), enterKeys.join('\n')}});
+    dialog->section(0, tr("Workspace"), {c.sidebar, c.palette, c.examples, c.shortcuts});
+    dialog->section(1, tr("Canvas"), c.tools + c.constructions->actions() + c.marks->actions()
+                    + QList<QAction *>{c.math, c.cancel},
+                    {{tr("Pan (hold and drag)"), native(Qt::Key_Space)},
+                     {tr("Cancel active drag"), native(Qt::Key_Escape)}});
+    dialog->section(1, tr("View"), {c.zoomIn, c.zoomOut, c.resetView, c.fitView, c.fit, c.paperPreview,
+                    findChild<QAction *>("gridVisible"), findChild<QAction *>("snapEnabled")},
+                    {{tr("Temporarily bypass snapping"), alt}});
+    // Keep this guide honest if a new command receives a shortcut later.
+    dialog->remaining(findChildren<QAction *>(QString(), Qt::FindDirectChildrenOnly), tr("Other shortcuts"));
+    dialog->present();
 }

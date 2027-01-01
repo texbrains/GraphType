@@ -1,6 +1,6 @@
-//! Read-only formula preview from parsed math, using the normal publication renderer.
+//! Read-only formula preview from parsed math, using the native canvas label paths.
 use super::decode;
-use graphtype::{messages as msg, numeric::Expr, DisplayList, Edit, Editor, Format, Kind};
+use graphtype::{messages as msg, numeric::Expr, DisplayList, Edit, Editor, Kind};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -29,24 +29,43 @@ pub(super) fn request(value: Value, math_font: graphtype::MathFont) -> Result<Va
     }
     let domain = [0., 1.];
     let inputs = Vec::new();
+    // Draft references need not exist in the scene yet. Still reject the
+    // same local-parameter and named-definition syntax a committed curve uses.
+    let expression = |source: &str, local: &str| -> Result<Expr, String> {
+        let expression = Expr::parse_with_calls(source)?;
+        if local != "x" && expression.variables().iter().any(|(name, _)| name == "x") {
+            return Err(msg::local_plot_x().into());
+        }
+        Ok(expression)
+    };
     let kind = match (request.kind.as_str(), request.expressions.as_slice()) {
-        ("function", [s]) => Kind::NamedFunction {
-            expression: Expr::parse(s)?,
-            inputs,
-        },
+        ("function", [s]) => {
+            // A one-argument call of an unused identifier parses as a named
+            // reference. Built-ins either parse without one or reject arity.
+            let callable = Expr::parse_with_calls(&format!("{}(x)", request.name))
+                .is_ok_and(|expr| !expr.call_references().is_empty());
+            if matches!(request.name.as_str(), "x" | "pi" | "e") || !callable {
+                return Err(msg::reserved_function_name().into());
+            }
+            let expression = expression(s, "x")?;
+            if !expression.call_references().is_empty() {
+                return Err(msg::function_body_calls().into());
+            }
+            Kind::NamedFunction { expression, inputs }
+        }
         ("plot", [s]) => Kind::Function {
-            expression: Expr::parse_with_calls(s)?,
+            expression: expression(s, "x")?,
             inputs,
             domain,
         },
         ("parametric", [x, y]) => Kind::Parametric {
-            x_expression: Expr::parse_with_calls(x)?,
-            y_expression: Expr::parse_with_calls(y)?,
+            x_expression: expression(x, "t")?,
+            y_expression: expression(y, "t")?,
             inputs,
             domain,
         },
         ("polar", [s]) => Kind::Polar {
-            expression: Expr::parse_with_calls(s)?,
+            expression: expression(s, "theta")?,
             inputs,
             domain,
         },
@@ -54,7 +73,7 @@ pub(super) fn request(value: Value, math_font: graphtype::MathFont) -> Result<Va
     };
     let latex = kind.curve_latex(&request.name).expect("constructed curve");
     // A disposable editor checks the existing formula length/nesting limits
-    // and goes through precisely the same typesetter and vector writer as a
+    // and goes through precisely the same typesetter and retained graphic as a
     // normal standalone label. The open drawing, revision and frame stay untouched.
     let source = format!("P=(0,0)\nL=formula(P,{})", json!(latex));
     let mut editor = Editor::default();
@@ -70,6 +89,15 @@ pub(super) fn request(value: Value, math_font: graphtype::MathFont) -> Result<Va
         true,
         |draft, _| DisplayList::build_workspace(draft, None),
     )?;
-    let svg = list.export_region(Format::Svg, list.automatic_region(), None)?;
-    Ok(json!({"svg":svg,"latex":latex}))
+    let graphic = list
+        .nodes
+        .values()
+        .find(|node| node.name() == "L" && node.layer == 3)
+        .ok_or_else(|| msg::empty_formula().to_owned())?;
+    let [left, top, right, bottom] = graphic.paint_bounds();
+    let (x, y) = graphic.offset;
+    // Paint::Label already serializes numerical M/L/Q/C/Z opcodes and colors
+    // relative to the graphic origin, exactly as the canvas consumes them.
+    let bounds = [left - x, top - y, right - x, bottom - y];
+    Ok(json!({"body":graphic.body(),"bounds":bounds,"latex":latex}))
 }

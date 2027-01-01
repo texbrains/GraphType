@@ -568,10 +568,6 @@
         <translation>定义域最大值</translation>
     </message>
     <message>
-        <source>Preview expression</source>
-        <translation>预览表达式</translation>
-    </message>
-    <message>
         <source>Enter a finite, increasing domain.</source>
         <translation>请输入有限且递增的定义域。</translation>
     </message>
@@ -750,6 +746,18 @@
     <message>
         <source>Unlock the construction inputs before arranging.</source>
         <translation>请先解锁构造输入对象。</translation>
+    </message>
+    <message>
+        <source>Wrap</source>
+        <translation>自动换行</translation>
+    </message>
+    <message>
+        <source>Wrap lines</source>
+        <translation>自动换行</translation>
+    </message>
+    <message>
+        <source>Wrap long source lines visually without changing the source.</source>
+        <translation>仅在视觉上折行显示过长的源码行，不改变源码。</translation>
     </message>
 </context>
 <context>
@@ -2529,10 +2537,6 @@
         <translation>函数图像</translation>
     </message>
     <message>
-        <source>Preview expression</source>
-        <translation>预览表达式</translation>
-    </message>
-    <message>
         <source>x(t)</source>
         <translation>x(t)</translation>
     </message>
@@ -2623,6 +2627,38 @@
     <message>
         <source>Times (newtx)</source>
         <translation>Times（newtx）</translation>
+    </message>
+    <message>
+        <source>Clear object search</source>
+        <translation>清空对象搜索</translation>
+    </message>
+    <message>
+        <source>Select first search result</source>
+        <translation>选择首个搜索结果</translation>
+    </message>
+    <message>
+        <source>Pan (hold and drag)</source>
+        <translation>平移（按住并拖动）</translation>
+    </message>
+    <message>
+        <source>Cancel active drag</source>
+        <translation>取消当前拖动</translation>
+    </message>
+    <message>
+        <source>Temporarily bypass snapping</source>
+        <translation>暂时停用吸附</translation>
+    </message>
+    <message>
+        <source>Other shortcuts</source>
+        <translation>其他快捷键</translation>
+    </message>
+    <message>
+        <source>Could not display expression preview.</source>
+        <translation>无法显示表达式预览。</translation>
+    </message>
+    <message>
+        <source>Expression preview unavailable.</source>
+        <translation>表达式预览不可用。</translation>
     </message>
 </context>
 <context>

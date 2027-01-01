@@ -2,6 +2,7 @@
 #include "inspector.h"
 #include "editor/source_editor.h"
 #include "expression_input.h"
+#include "math_preview.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -16,8 +17,6 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
-#include <QSvgRenderer>
-#include <QPainter>
 #include <QPointer>
 #include <utility>
 #include <functional>
@@ -259,16 +258,10 @@ public:
         connect(plotCoordinates.xMax, &QLineEdit::textChanged, this, [this](const QString &value) {
             if (curveType->currentData().toString() == "plot") domainMax->setText(value);
         });
-        auto *previewTarget = new QLabel;
+        auto *previewTarget = new MathPreview;
         previewTarget->setObjectName("mathCurvePreview");
-        previewTarget->setTextFormat(Qt::PlainText);
-        previewTarget->setWordWrap(true);
-        previewTarget->setAlignment(Qt::AlignCenter);
-        auto *preview = new QPushButton(Studio::tr("Preview expression"));
-        preview->setObjectName("mathPreview");
-        plotForm->addRow(preview);
         plotForm->addRow(previewTarget);
-        auto typeChanged = [this, systemChanged, used, previewTarget, secondExpressionRow] {
+        auto typeChanged = [this, systemChanged, used, secondExpressionRow] {
             const auto kind = curveType->currentData().toString();
             const bool parametric = kind == "parametric";
             const bool polar = kind == "polar";
@@ -286,22 +279,16 @@ public:
                 domainMin->setText("0");
                 domainMax->setText("6.283185307179586");
             }
-            previewTarget->clear();
-            previewTarget->setProperty("curvePreviewRequest", previewTarget->property("curvePreviewRequest").toULongLong() + 1);
         };
         connect(curveType, &QComboBox::currentIndexChanged, this, typeChanged);
-        connect(preview, &QPushButton::clicked, this, [this, previewRequest, previewTarget] {
+        previewTarget->observe({plotExpression, secondExpression, plotName}, [this] {
             QJsonArray expressions{plotExpression->text().trimmed()};
             if (curveType->currentData().toString() == "parametric")
                 expressions.append(secondExpression->text().trimmed());
-            previewRequest({{"op", "curvePreview"}, {"kind", curveType->currentData().toString()},
-                            {"name", plotName->text().trimmed()}, {"expressions", expressions}}, previewTarget);
-        });
-        for (auto *edit : {plotExpression, secondExpression, plotName})
-            connect(edit, &QLineEdit::textChanged, previewTarget, [previewTarget] {
-                previewTarget->setProperty("curvePreviewRequest", previewTarget->property("curvePreviewRequest").toULongLong() + 1);
-                previewTarget->clear();
-            });
+            return QJsonObject{{"op", "curvePreview"}, {"kind", curveType->currentData().toString()},
+                               {"name", plotName->text().trimmed()}, {"expressions", expressions}};
+        }, previewRequest);
+        connect(curveType, &QComboBox::currentIndexChanged, previewTarget, &MathPreview::schedule);
         typeChanged();
         auto *plotScroll = new QScrollArea;
         plotScroll->setWidgetResizable(true);
@@ -393,27 +380,14 @@ public:
         auto *functionHint = new QLabel(Studio::tr("A named function is a reusable definition, not a curve. Its body may use built-in functions and named values. Call it in a scalar, point or curve expression, for example F(x)."));
         functionHint->setWordWrap(true);
         functionForm->addRow(functionHint);
-        auto *functionPreviewTarget = new QLabel;
+        auto *functionPreviewTarget = new MathPreview;
         functionPreviewTarget->setObjectName("functionMathPreview");
-        functionPreviewTarget->setAlignment(Qt::AlignCenter);
-        functionPreviewTarget->setTextFormat(Qt::PlainText);
-        functionPreviewTarget->setWordWrap(true);
-        auto *functionPreview = new QPushButton(Studio::tr("Preview expression"));
-        functionPreview->setObjectName("functionPreview");
-        functionForm->addRow(functionPreview);
         functionForm->addRow(functionPreviewTarget);
-        connect(functionPreview, &QPushButton::clicked, this, [this, previewRequest, functionPreviewTarget] {
-            previewRequest({{"op", "curvePreview"}, {"kind", "function"},
-                            {"name", functionName->text().trimmed()},
-                            {"expressions", QJsonArray{functionExpression->text().trimmed()}}},
-                           functionPreviewTarget);
-        });
-        for (auto *edit : {functionName, functionExpression})
-            connect(edit, &QLineEdit::textChanged, functionPreviewTarget, [functionPreviewTarget] {
-                functionPreviewTarget->setProperty("curvePreviewRequest",
-                    functionPreviewTarget->property("curvePreviewRequest").toULongLong() + 1);
-                functionPreviewTarget->clear();
-            });
+        functionPreviewTarget->observe({functionName, functionExpression}, [this] {
+            return QJsonObject{{"op", "curvePreview"}, {"kind", "function"},
+                               {"name", functionName->text().trimmed()},
+                               {"expressions", QJsonArray{functionExpression->text().trimmed()}}};
+        }, previewRequest);
         tabs->addTab(functionPage, Studio::tr("Named function"));
         systemChanged();
         layout->addWidget(tabs);
@@ -575,39 +549,35 @@ void Studio::showMathDialog() {
 
 
 void Studio::previewCurve(const QJsonObject &command, QLabel *target) {
-    if (!idle() || pending() || session.busy()) return;
-    const QPointer<QLabel> guard(target);
-    const auto token = target->property("curvePreviewRequest").toULongLong() + 1;
-    target->setProperty("curvePreviewRequest", token);
-    target->setText(tr("Rendering expression…"));
+    auto *preview = dynamic_cast<MathPreview *>(target);
+    if (!preview) return;
+    const QPointer<MathPreview> guard(preview);
+    const auto token = preview->token();
+    if (!preview->current(token)) return;
+    if (pending()) {
+        preview->fail(tr("Apply your source changes to update the canvas."));
+        return;
+    }
+    // Serialize with the ordinary session queue. A newer edit invalidates a
+    // queued or in-flight preview immediately; a stale queued request never
+    // reaches the engine, and a stale reply never changes the current widget.
     session.enqueue([command, guard, token](Step step) {
+        if (!guard || !guard->current(token)) {
+            step.finish(true);
+            return;
+        }
         step.request(command, [step, guard, token](const QJsonObject &reply) {
             const bool ok = reply["ok"].toBool();
-            if (guard && guard->property("curvePreviewRequest").toULongLong() == token) {
-                if (!ok) {
-                    guard->setText(reply["error"].toString());
-                } else {
-                    const auto latex = reply["latex"].toString();
-                    QSvgRenderer renderer(reply["svg"].toString().toUtf8());
-                    const auto size = renderer.defaultSize();
-                    if (renderer.isValid() && !size.isEmpty()) {
-                        QSize display = size;
-                        display.scale(QSize(340, 90), Qt::KeepAspectRatio);
-                        QPixmap pixmap(QSize(display.width() * 2, display.height() * 2));
-                        pixmap.fill(Qt::transparent);
-                        QPainter painter(&pixmap);
-                        renderer.render(&painter);
-                        painter.end();
-                        pixmap.setDevicePixelRatio(2.);
-                        guard->setPixmap(pixmap);
-                        guard->setToolTip(latex);
-                        guard->setAccessibleName(latex);
-                    } else {
-                        guard->setText(latex);
-                    }
-                }
+            if (guard && guard->current(token)) {
+                if (!ok)
+                    guard->fail(reply["error"].toString());
+                else if (!guard->showPreview(reply))
+                    guard->fail(tr("Could not display expression preview."));
             }
             step.finish(ok);
         });
+    }, [guard, token](bool ok) {
+        if (!ok && guard && guard->awaiting(token))
+            guard->fail(tr("Expression preview unavailable."));
     });
 }

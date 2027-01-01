@@ -1,6 +1,7 @@
 #include "test_helpers.h"
 #include "editor/source_editor.h"
 #include "inspector.h"
+#include "math_preview.h"
 
 #include <QAction>
 #include <QComboBox>
@@ -59,6 +60,153 @@ bool fileAction(Studio &studio, void (Studio::*action)(const QString &, Studio::
     (studio.*action)(filename, [&](bool ok) { done = ok; });
     waitFor([&] { return done.has_value(); }, "Numerical fixture file operation did not finish");
     return *done;
+}
+
+MathPreview *nativePreview(QDialog *dialog, const char *id) {
+    auto *preview = dynamic_cast<MathPreview *>(dialog->findChild<QLabel *>(id));
+    check(preview != nullptr, "Native math preview missing");
+    return preview;
+}
+
+void waitNativePreview(QDialog *dialog, const char *id) {
+    auto *preview = nativePreview(dialog, id);
+    waitFor([&] { return preview->pathCount() > 0; }, "Automatic native math preview did not arrive");
+    check(preview->pixmap().isNull() && !preview->toolTip().isEmpty()
+          && preview->accessibleName() == preview->toolTip(),
+          "Expression preview used a pixmap or lost accessibility");
+}
+
+// Delay actual engine replies, not fake math, to force an in-flight request
+// to overlap with typing, a modal close and an accepted edit.
+class PreviewDelayEngine final : public Engine {
+public:
+    struct Response {
+        quint64 generation, ticket;
+        QJsonObject object;
+    };
+
+    PreviewDelayEngine() : backend(makeEngine()) {
+        connect(backend.get(), &Engine::reply, this, [this](quint64 generation, quint64 ticket, const QJsonObject &object) {
+            if (ticket == previewTicket) held = Response{generation, ticket, object};
+            else emit reply(generation, ticket, object);
+        });
+        connect(backend.get(), &Engine::lost, this, &Engine::lost);
+    }
+
+    void send(quint64 generation, quint64 ticket, const QJsonObject &command) override {
+        if (command["op"] == "curvePreview") {
+            previewTicket = ticket;
+            commands.append(command);
+        }
+        backend->send(generation, ticket, command);
+    }
+
+    void release() {
+        check(held.has_value(), "No delayed engine preview");
+        const auto result = std::exchange(held, std::nullopt).value();
+        emit reply(result.generation, result.ticket, result.object);
+    }
+
+    QList<QJsonObject> commands;
+    std::optional<Response> held;
+
+private:
+    std::unique_ptr<Engine> backend;
+    quint64 previewTicket = 0;
+};
+
+void checkLiveNativePreview() {
+    auto backend = std::make_unique<PreviewDelayEngine>();
+    auto *engine = backend.get();
+    Studio studio(std::move(backend));
+    studio.setAttribute(Qt::WA_DontShowOnScreen, QApplication::platformName() != "offscreen");
+    studio.show();
+    waitIdle(studio);
+    auto *panel = studio.findChild<Inspector *>();
+    auto *source = panel->source;
+    auto *notice = studio.findChild<QLabel *>("notice");
+    const auto before = source->sourceText();
+    auto *dialog = openMath(studio, 7);
+    auto *preview = nativePreview(dialog, "functionMathPreview");
+    check(!dialog->findChild<QPushButton *>("functionPreview"), "Manual function preview button remains");
+    waitFor([&] { return engine->held.has_value(); }, "Initial expression preview did not start automatically");
+    const auto first = engine->held->object;
+    check(first["ok"].toBool() && !first.contains("svg")
+          && first["bounds"].toArray().size() == 4
+          && !first["body"].toObject()["paths"].toArray().isEmpty(),
+          "Preview engine did not return native filled path data");
+
+    // Debounce rapid edits and replace a stale in-flight result. A full
+    // timeout while the engine is busy must still deliver the final value.
+    enter(dialog, "functionExpression", "sin(");
+    enter(dialog, "functionName", "Live");
+    enter(dialog, "functionExpression", "x^3+17");
+    QDeadlineTimer debounce(360);
+    waitFor([&] { return debounce.hasExpired(); }, "Debounce wait failed");
+    check(engine->commands.size() == 1 && preview->pathCount() == 0,
+          "Live preview was not coalesced while a request was in flight");
+    engine->release();
+    waitFor([&] { return engine->held.has_value() && engine->commands.size() == 2; },
+            "Latest preview was dropped while the session was busy");
+    check(engine->commands.last()["name"] == "Live"
+          && engine->commands.last()["expressions"].toArray().first() == "x^3+17"
+          && preview->pathCount() == 0,
+          "A stale preview overwrote the latest expression");
+    const auto expectedLatex = engine->held->object["latex"].toString();
+    engine->release();
+    waitNativePreview(dialog, "functionMathPreview");
+    check(preview->toolTip() == expectedLatex && source->sourceText() == before,
+          "Latest native preview did not match engine output or changed source");
+    // The displayed preview is vector ink, not just a populated response.
+    const auto image = preview->grab().toImage();
+    int darkInk = 0;
+    for (int y = 5; y + 5 < image.height(); ++y)
+        for (int x = 5; x + 5 < image.width(); ++x) {
+            const auto pixel = image.pixelColor(x, y);
+            if (pixel.red() < 100 && pixel.green() < 100 && pixel.blue() < 150)
+                ++darkInk;
+        }
+    check(darkInk > 5, "Native preview did not paint visible math ink");
+
+    const auto acceptedNotice = notice->text();
+    enter(dialog, "functionExpression", "sin(");
+    waitFor([&] { return engine->held.has_value(); }, "Invalid preview was not requested");
+    const auto error = engine->held->object["error"].toString();
+    check(!error.isEmpty() && !engine->held->object["ok"].toBool(), "Invalid preview was accepted");
+    engine->release();
+    waitIdle(studio);
+    check(preview->pathCount() == 0 && preview->text() == error
+          && preview->toolTip().isEmpty() && notice->text() == acceptedNotice
+          && source->sourceText() == before,
+          "Invalid live preview leaked into the accepted drawing or retained stale ink");
+
+    enter(dialog, "functionExpression", "x+1");
+    waitFor([&] { return engine->held.has_value(); }, "Closing-dialog preview did not start");
+    dialog->reject();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    engine->release();
+    waitIdle(studio);
+    check(source->sourceText() == before, "Closing an in-flight preview modified source");
+
+    dialog = openMath(studio, 7);
+    enter(dialog, "functionName", "F");
+    enter(dialog, "functionExpression", "x");
+    insert(dialog, studio); // close before the debounce timer can fire
+    check(source->sourceText().contains("F = function(x, x)"), "Could not insert test function");
+    panel->findChild<QPushButton *>("expressionEdit")->click();
+    auto *editor = panel->findChild<QDialog *>("expressionEditDialog");
+    check(editor && editor->isVisible(), "Could not open delayed function editor");
+    waitFor([&] { return engine->held.has_value(); }, "Function editor initial preview did not start");
+    enter(editor, "numericExpression0", "x+3");
+    editor->findChild<QPushButton *>("expressionApply")->click();
+    engine->release();
+    waitIdle(studio);
+    check(source->sourceText().contains("F = function(x, x+3)")
+          && studio.findChild<QAction *>("undo")->isEnabled(),
+          "Clicking OK during a preview lost the actual edit");
+    studio.findChild<QAction *>("undo")->trigger();
+    waitIdle(studio);
+    check(source->sourceText().contains("F = function(x, x)"), "Live preview introduced an extra undo entry");
 }
 
 void checkGeometryNumericalLinks() {
@@ -277,10 +425,8 @@ void checkGeometryNumericalLinks() {
     enter(dialog, "functionName", "F");
     enter(dialog, "functionExpression", "L*x");
     const auto beforeFunction = source->sourceText();
-    dialog->findChild<QPushButton *>("functionPreview")->click();
-    waitIdle(studio);
-    check(!dialog->findChild<QLabel *>("functionMathPreview")->pixmap().isNull() &&
-          source->sourceText() == beforeFunction, "Named function preview is missing or mutated source");
+    waitNativePreview(dialog, "functionMathPreview");
+    check(source->sourceText() == beforeFunction, "Named function preview mutated source");
     insert(dialog, studio);
     check(source->sourceText().contains("F = function(x, L*x)") &&
           objectItem(objects, "F")->text(1) == (chinese ? "命名函数" : "Named function") &&
@@ -354,10 +500,8 @@ void checkGeometryNumericalLinks() {
     check(editor->isVisible() && !editor->findChild<QLabel *>("expressionError")->text().isEmpty() &&
           source->sourceText() == beforeFunctionEdit, "Invalid function edit changed accepted definition");
     enter(editor, "numericExpression0", "L*x+1");
-    editor->findChild<QPushButton *>("functionEditPreview")->click();
-    waitIdle(studio);
-    check(!editor->findChild<QLabel *>("functionEditMathPreview")->pixmap().isNull() &&
-          source->sourceText() == beforeFunctionEdit, "Function edit preview is not read-only");
+    waitNativePreview(editor, "functionEditMathPreview");
+    check(source->sourceText() == beforeFunctionEdit, "Function edit preview is not read-only");
     editor->findChild<QPushButton *>("expressionApply")->click();
     waitIdle(studio);
     select("v");
@@ -682,11 +826,9 @@ void checkNumericalDialogs() {
     enter(dialog, "plotName", "curveC");
     enter(dialog, "plotExpression", "aSlider*cos(t)");
     enter(dialog, "curveSecondExpression", "sin(t)");
-    auto *mathPreview = dialog->findChild<QLabel *>("mathCurvePreview");
-    dialog->findChild<QPushButton *>("mathPreview")->click();
-    waitIdle(studio);
-    check(!mathPreview->pixmap().isNull() && !mathPreview->toolTip().isEmpty() &&
-          source->sourceText() == sliderSource, "Math curve preview not typeset or mutated source");
+    waitNativePreview(dialog, "mathCurvePreview");
+    check(source->sourceText() == sliderSource && !dialog->findChild<QPushButton *>("mathPreview"),
+          "Math curve preview mutated source or retained manual button");
     insert(dialog, studio);
     check(source->sourceText().contains("curveC = parametric(") &&
           source->sourceText().contains("aSlider*cos(t), sin(t), 0, 6.283185307179586)") &&
@@ -698,6 +840,9 @@ void checkNumericalDialogs() {
     curveType = dialog->findChild<QComboBox *>("curveType");
     curveType->setCurrentIndex(curveType->findData("polar"));
     enter(dialog, "plotName", "curveR");
+    waitNativePreview(dialog, "mathCurvePreview");
+    check(nativePreview(dialog, "mathCurvePreview")->toolTip().contains("curveR"),
+          "Polar preview retained the previous curve kind or name");
     insert(dialog, studio);
     check(source->sourceText().contains("curveR = polar(") && objectCount(objects) == 9,
           "Polar curve creation failed");
@@ -724,10 +869,8 @@ void checkNumericalDialogs() {
           !editor->findChild<QLabel *>("curveError")->text().isEmpty(),
           "Invalid curve edit altered accepted source or lost editable input");
     enter(editor, "curveExpression0", "2*aSlider*cos(t)");
-    editor->findChild<QPushButton *>("curvePreview")->click();
-    waitIdle(studio);
-    check(!editor->findChild<QLabel *>("curveMathPreview")->pixmap().isNull() &&
-          source->sourceText() == beforeEdit, "Curve edit preview not read-only");
+    waitNativePreview(editor, "curveMathPreview");
+    check(source->sourceText() == beforeEdit, "Curve edit preview not read-only");
     editor->findChild<QPushButton *>("curveApply")->click();
     waitIdle(studio);
     check(source->sourceText().contains("2*aSlider*cos(t)") && curveText->text().contains("2*aSlider*cos(t)"),
@@ -800,6 +943,7 @@ void checkNumericalDialogs() {
           "Runtime language switching lost parametric state");
     switchTo(originalLanguage);
     checkGeometryNumericalLinks();
+    checkLiveNativePreview();
     qApp->setOrganizationName(oldOrganization);
     QSettings::setDefaultFormat(oldFormat);
 }

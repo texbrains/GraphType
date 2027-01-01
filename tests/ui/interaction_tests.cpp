@@ -3,6 +3,11 @@
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDialog>
+#include <QBoxLayout>
+#include <QLabel>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QScreen>
 #include <QFile>
 #include <QFileDialog>
 #include <QInputDialog>
@@ -21,6 +26,85 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QWheelEvent>
+
+namespace {
+void verifyShortcutGuide(Studio &studio, QDialog *guide) {
+    QApplication::processEvents();
+    auto *scroll = guide->findChild<QScrollArea *>("shortcutScroll");
+    auto *close = guide->findChild<QPushButton *>("shortcutClose");
+    auto *content = guide->findChild<QWidget *>("shortcutColumns");
+    check(scroll && close && content && scroll->widget() == content, "Shortcut guide has no scrolling body or close footer");
+    auto *columns = qobject_cast<QBoxLayout *>(content->layout());
+    check(columns, "Shortcut guide columns do not use a responsive layout");
+    const auto area = guide->screen()->availableGeometry();
+    check(area.contains(guide->frameGeometry()) &&
+          guide->maximumWidth() <= area.width() && guide->maximumHeight() <= area.height(),
+          "Opening shortcuts extends beyond the available screen");
+
+    // Every actual registered command binding (including alternate shortcuts,
+    // grid and snap toggles) appears once; no empty decorative keycaps.
+    QHash<QString, QStringList> displayed;
+    for (auto *key : guide->findChildren<QLabel *>("keycap")) {
+        check(!key->text().trimmed().isEmpty(), "Shortcut guide contains a fake empty binding");
+        const auto id = key->property("shortcutAction").toString();
+        if (!id.isEmpty()) {
+            check(!displayed.contains(id), "Shortcut guide repeats a registered command");
+            displayed.insert(id, key->text().split('\n'));
+        }
+    }
+    int expected = 0;
+    for (auto *command : studio.findChildren<QAction *>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (!command->isVisible() || command->shortcuts().isEmpty()) continue;
+        ++expected;
+        const auto id = command->objectName();
+        check(!id.isEmpty() && displayed.contains(id), "Registered shortcut missing from guide");
+        for (const auto &key : command->shortcuts())
+            if (!key.isEmpty())
+                check(displayed.value(id).contains(key.toString(QKeySequence::NativeText)),
+                      "Shortcut alias missing from guide");
+    }
+    check(expected == displayed.size() && displayed.contains("gridVisible") && displayed.contains("snapEnabled"),
+          "Shortcut guide does not match actual registered bindings");
+
+    auto nonOverlapping = [&] {
+        QApplication::processEvents();
+        QList<QRect> boxes;
+        for (const auto &role : {"shortcutHeading", "shortcutDescription", "keycap"}) {
+            for (auto *label : content->findChildren<QLabel *>(role)) {
+                const QRect box(label->mapTo(content, QPoint()), label->size());
+                check(box.isValid() && content->rect().contains(box), "A shortcut row is clipped by its content layout");
+                for (const auto &previous : boxes)
+                    check(!box.intersects(previous), "Shortcut guide headings or rows overlap");
+                boxes.append(box);
+            }
+        }
+        check(boxes.size() > 40, "Shortcut guide lost its categorized rows");
+        check(close->isVisible() && guide->rect().contains(QRect(close->mapTo(guide, QPoint()), close->size())),
+              "Shortcut close footer is offscreen");
+    };
+    nonOverlapping();
+
+    // Exercise the small-window path regardless of the test machine's screen.
+    guide->resize(QSize(350, 270).boundedTo(guide->maximumSize()));
+    QApplication::processEvents();
+    check(columns->direction() == QBoxLayout::TopToBottom, "Narrow shortcut window did not switch to one column");
+    nonOverlapping();
+    check(scroll->verticalScrollBar()->maximum() > 0, "Small shortcut window cannot scroll to all rows");
+    scroll->verticalScrollBar()->setValue(0);
+    scroll->setFocus();
+    QTest::keyClick(scroll, Qt::Key_PageDown);
+    QApplication::processEvents();
+    check(scroll->verticalScrollBar()->value() > 0, "Shortcut guide is not keyboard scrollable");
+
+    if (guide->maximumWidth() >= 740) {
+        guide->resize(QSize(780, 520).boundedTo(guide->maximumSize()));
+        QApplication::processEvents();
+        check(columns->direction() == QBoxLayout::LeftToRight, "Wide shortcut window did not restore its independent columns");
+        nonOverlapping();
+    }
+    close->click();
+}
+}
 
 void checkInteractions(Studio &studio, const QJsonObject &scene) {
     auto *canvas = studio.findChild<Canvas *>();
@@ -121,7 +205,7 @@ void checkInteractions(Studio &studio, const QJsonObject &scene) {
     action("shortcuts")->trigger();
     auto *guide = studio.findChild<QDialog *>("shortcutGuide");
     check(guide && guide->isVisible(), "Cannot open the shortcut guide");
-    guide->close();
+    verifyShortcutGuide(studio, guide);
     tabs->setCurrentIndex(1);
     mouse(canvas, QEvent::MouseButtonPress, p);
     mouse(canvas, QEvent::MouseButtonRelease, p);

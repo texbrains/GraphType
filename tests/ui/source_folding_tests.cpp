@@ -4,7 +4,10 @@
 #include <QClipboard>
 #include <QSignalBlocker>
 #include <QScrollBar>
+#include <QSettings>
+#include <QSignalSpy>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QTest>
 
 void checkSourceFolding() {
@@ -147,5 +150,77 @@ void checkSourceFolding() {
     source.paste();
     check(source.sourceText() == beforePaste + QString::fromUtf8("# x\xc2\xa0" "y\n# next"),
           "Normal CRLF clipboard text or NBSP was not preserved logically");
+    // Narrow source pane: a long logical declaration may span many visual
+    // rows, but its fold control, line number, and source identity are singular.
+    const QString statement = "a=scalar(" + QString("sin(1)+").repeated(20) + "1)";
+    const QString wrapped = statement + "\nB=(0,0)\nC=(1,0)\n\nD=(2,0)";
+    source.resize(265, 300);
+    source.setPlainText(wrapped);
+    source.setVisualWrap(true);
+    QApplication::processEvents();
+    check(source.visualWrap() && source.horizontalScrollBar()->maximum() == 0
+              && !source.horizontalScrollBar()->isVisible()
+              && block(1).layout()->lineCount() > 2 && source.blockCount() == 5,
+          "Visual wrap did not fit a long logical line to a narrow source viewport");
+    auto continuation = QTextCursor(block(1));
+    continuation.setPosition(block(1).position() + block(1).layout()->lineAt(1).textStart() + 1);
+    source.setTextCursor(continuation);
+    source.ensureCursorVisible();
+    QSignalSpy activated(&source, &SourceEditor::lineActivated);
+    QTest::mouseClick(source.viewport(), Qt::LeftButton, Qt::NoModifier, source.cursorRect().center());
+    check(!activated.isEmpty() && activated.last().first().toInt() == 1,
+          "A continuation row reported a different logical source line");
+    const auto continuationY = gutter->mapFromGlobal(source.viewport()->mapToGlobal(source.cursorRect(continuation).center())).y();
+    QTest::mouseClick(gutter, Qt::LeftButton, Qt::NoModifier, {gutter->width() - 8, continuationY});
+    check(visible(2) && visible(3), "A wrapped continuation duplicated the gutter fold target");
+    source.locateDeclaration(1);
+    check(source.extraSelections().first().cursor.selectedText() == statement,
+          "A wrapped declaration highlight omitted its continuation rows");
+    clickFold(1);
+    check(visible(1) && !visible(2) && !visible(3) && block(2).lineCount() == 0,
+          "Fold control was not anchored to the first visual row");
+    const auto foldedPosition = source.textCursor().position();
+    source.setVisualWrap(false);
+    QApplication::processEvents();
+    check(!source.visualWrap() && source.horizontalScrollBar()->maximum() > 0
+              && source.horizontalScrollBar()->isVisible() && !visible(2) && block(2).lineCount() == 0
+              && source.textCursor().position() == foldedPosition && source.sourceText() == wrapped,
+          "Turning wrap off changed a folded document or failed to restore horizontal scrolling");
+    {
+        SourceEditor another;
+        check(!another.visualWrap(), "Wrap preference was not persisted for another editor");
+    }
+    source.setVisualWrap(true);
+    source.resize(215, 250);
+    QApplication::processEvents();
+    check(!visible(2) && !visible(3) && block(2).lineCount() == 0
+              && source.horizontalScrollBar()->maximum() == 0 && source.sourceText() == wrapped,
+          "Wrapping or resizing restored hidden fold rows");
+    source.locateDeclaration(3);
+    QApplication::processEvents();
+    check(visible(2) && visible(3) && source.textCursor().blockNumber() == 2
+              && source.viewport()->rect().contains(source.cursorRect().center())
+              && block(1).layout()->lineCount() > 2,
+          "Locate after a wrap change failed to reveal and scroll to the logical declaration");
+    source.locateDeclaration(1);
+    auto selection = QTextCursor(block(1));
+    selection.setPosition(block(1).position() + 10);
+    selection.setPosition(block(1).position() + 80, QTextCursor::KeepAnchor);
+    source.setTextCursor(selection);
+    source.setVisualWrap(false);
+    source.setVisualWrap(true);
+    check(source.textCursor().position() == selection.position() && source.textCursor().anchor() == selection.anchor()
+              && source.textCursor().selectedText() == selection.selectedText() && source.sourceText() == wrapped
+              && !source.document()->isUndoAvailable(),
+          "Visual wrap changed a source selection or created a text undo command");
+    source.moveCursor(QTextCursor::End);
+    source.insertPlainText("\n# draft");
+    const auto draft = source.sourceText();
+    source.setVisualWrap(false);
+    source.setVisualWrap(true);
+    check(source.sourceText() == draft && source.document()->isUndoAvailable(),
+          "Visual wrap changed the unfinished draft or cleared its text history");
+    source.undo();
+    check(source.sourceText() == wrapped, "Text undo after wrap change did not restore the exact draft");
     source.close();
 }

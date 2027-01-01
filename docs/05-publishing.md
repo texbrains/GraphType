@@ -58,7 +58,7 @@
 
 [子集化](../src/subset.rs)只接受独立 TTF 或 OTF，要求能读取 OS/2 表且 `fsType` 为 `0`。字体集合、禁止子集化或其他受限标志、缺少信息及子集生成错误都会阻止嵌入。程序不会改为嵌入整份字体。当前随程序分发的 [Noto Sans SC](development.md#bundled-font) 附有 [SIL OFL 1.1 许可](../resources/fonts/OFL.txt)。请核对实际字体的授权条款，参考[字体许可说明](https://learn.microsoft.com/en-us/typography/fonts/font-faq)及 [OpenType 嵌入标志](https://learn.microsoft.com/en-us/typography/opentype/spec/os2#fstype)。单凭标志无法确认再分发许可。
 
-优先保证画面一致时选固定轮廓。重开 JSON 使用随程序提供的字体排版。更换字体资源或升级排版引擎后，需复核换行和碰撞。验收样例见[共享排版验证](07-validation.md#共享排版验证)。
+高质量打印与文字可检索、语义可编辑及出版标准合规是不同维度。固定物理尺寸、矢量几何、字体轮廓和真实 PDF 原生文字已可用于常规科研图稿；完整公式结构检索、任意自定义字体以及 Qt 打印路径的可检索文字仍为后续功能，不能因此误解为公式或打印图像是低分辨率位图。当前并没有宣称通过所有 PDF/A、PDF/X、指定出版社色彩及纸面出血规范的认证；正式投稿应按目标期刊的尺寸、字体、格式与色彩要求复核。优先保证画面一致时选固定轮廓。重开 JSON 使用随程序提供的字体排版。更换字体资源或升级排版引擎后，需复核换行和碰撞。验收样例见[共享排版验证](07-validation.md#共享排版验证)。
 
 ### 字体预设与自定义字体
 
