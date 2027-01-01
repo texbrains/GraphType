@@ -1,12 +1,14 @@
 //! Plot sampling/cache integrated with the same retained Paint::Mark paths as
 //! canvas, SVG, PDF, EMF and TikZ. No sampled point is a scene declaration.
-use super::{
-    DisplayList, Frame, Graphic, Ink, InkKind, Kind, Obstacle, Obstacles, Paint, Point, Scene,
-    Shape,
-};
-use crate::messages as msg;
+use super::{DisplayList, Graphic, Ink, InkKind};
 use crate::numeric::Expr;
 use crate::plot::{sample, CoordinateSystem, PlotSamples, SampleBudget};
+use crate::{
+    messages as msg,
+    paint::Paint,
+    placement::{Obstacle, Obstacles},
+    Frame, Kind, Point, Scene, Shape,
+};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -204,4 +206,98 @@ pub(super) fn draw(
         }
     }
     Ok((cache, Some(graphic)))
+}
+
+// Only unresolved intervals with material projected width are publication
+// blockers. A subpixel gap at an isolated piecewise boundary remains a warning.
+pub(super) fn plot_issue(
+    name: &str,
+    cache: &CachedPlot,
+    visible: bool,
+) -> Option<(&'static str, String, bool)> {
+    let samples = &cache.samples;
+    if samples.exhausted {
+        Some(("plot_budget", msg::plot_budget(name), true))
+    } else if !cache.has_domain() {
+        Some(("plot_outside_domain", msg::plot_outside_domain(name), false))
+    } else if !samples.defined {
+        Some(("plot_undefined", msg::plot_undefined(name), true))
+    } else if samples.uncertain {
+        Some((
+            "plot_unresolved",
+            msg::plot_unresolved(name),
+            !visible || samples.uncertain_width > 1.,
+        ))
+    } else if !visible {
+        Some(("plot_empty", msg::plot_empty(name), false))
+    } else {
+        None
+    }
+}
+
+impl DisplayList {
+    /// Refine plotted strokes for enlarged vector publication without
+    /// changing canonical placement, document geometry or the interactive view.
+    /// Finite positive quality is capped at 32; budgets still bound evaluation.
+    pub fn publication_quality(&self, scene: &Scene, quality: f64) -> Result<Self, String> {
+        if !quality.is_finite() || quality <= 0. {
+            return Err(msg::export_region().into());
+        }
+        let quality = quality.clamp(1., 32.);
+        if quality == self.quality || self.plot_cache.is_empty() || self.publication_error.is_some()
+        {
+            return Ok(self.clone());
+        }
+        if quality == 1. {
+            return Self::build_mode(scene, None, self.unbounded);
+        }
+        let mut output = self.clone();
+        output.quality = quality;
+        let mut budget = crate::plot::SampleBudget::new();
+        let mut obstacles = Obstacles::new();
+        let mut obstacle_limit = 0;
+        let mut blocked = Vec::new();
+        output.plot_cache.clear();
+        output
+            .plot_diagnostics
+            .retain(|(_, _, code)| !code.starts_with("plot_"));
+        for (order, decl) in scene.decls.iter().enumerate() {
+            if !matches!(scene.shape(&decl.name), Some(Shape::Function)) {
+                continue;
+            }
+            let item = &scene.doc.objects[&decl.name];
+            if item.hidden {
+                continue;
+            }
+            let key = u64::from(item.id) * 2;
+            let (cache, mark) = draw(
+                scene,
+                order,
+                (self.frame, quality),
+                None,
+                &mut budget,
+                &mut obstacles,
+                &mut obstacle_limit,
+            )?;
+            if let Some((code, warning, block)) = plot_issue(&decl.name, &cache, mark.is_some()) {
+                output.plot_diagnostics.push((item.id, decl.line, code));
+                let text = msg::line(decl.line, warning);
+                if block {
+                    blocked.push(text.clone());
+                }
+                if !output.warnings.contains(&text) {
+                    output.warnings.push(text);
+                }
+            }
+            output.nodes.remove(&key);
+            if let Some(mark) = mark {
+                output.nodes.insert(key, mark);
+            }
+            output.plot_cache.insert(item.id, cache);
+        }
+        if !blocked.is_empty() {
+            output.publication_error = Some(msg::publication_error(blocked.join(" ")));
+        }
+        Ok(output)
+    }
 }

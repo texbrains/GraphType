@@ -1,10 +1,14 @@
 //! Scientific annotations share the regular label cache and page primitives.
 //! Every part carries the owner's identity and a stable local slot for IPC.
-use super::{
-    label_position, typeset, Bounds, Content, DisplayList, Frame, Graphic, Ink, InkKind, Kind,
-    Obstacle, Obstacles, Paint, Placement, Point, Scene, Shape, Style,
+use super::{label_layout::typeset, DisplayList, Graphic, Ink, InkKind, Placement};
+use crate::{
+    labels::Content,
+    messages as msg,
+    paint::Paint,
+    placement::{label_position, overlaps, Bounds, Obstacle, Obstacles},
+    text::Block,
+    Declaration, Frame, Item, Kind, Point, Scene, Shape, Style,
 };
-use crate::{messages as msg, text::Block, Declaration, Item};
 use std::sync::Arc;
 
 // The lower 33 bits still hold the u32 owner and the mark/label bit.
@@ -341,9 +345,7 @@ impl Chart<'_> {
             let (tw, th) = size(&ink);
             let center = (left - 8. - tw / 2., y);
             let bounds = rectangle(center, (tw / 2., th / 2.));
-            if at * h - th / 2. >= last + 4.
-                && !label_bounds.iter().any(|&b| super::overlaps(b, bounds))
-            {
+            if at * h - th / 2. >= last + 4. && !label_bounds.iter().any(|&b| overlaps(b, bounds)) {
                 last = at * h + th / 2.;
                 self.label(i + 34, ink, center, (left, y));
             }

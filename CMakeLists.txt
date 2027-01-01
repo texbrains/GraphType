@@ -21,26 +21,42 @@ add_custom_target(GraphTypeEngine
     COMMAND_EXPAND_LISTS VERBATIM
 )
 
+# The process/session, document I/O and diagnostics layer depends only on Qt Core.
 add_library(GraphTypeSession STATIC
-    ui/engine.cpp ui/engine.h ui/session.cpp ui/session.h ui/snapshot.cpp
-    ui/profile.cpp ui/profile.h
-    ui/diagnostics.cpp ui/diagnostics.h
-    ui/document_io.cpp ui/document_io.h ui/source_policy.h
-    ui/recovery.cpp ui/recovery.h)
+    ui/session/engine.cpp ui/session/engine.h
+    ui/session/session.cpp ui/session/session.h ui/session/snapshot.cpp
+    ui/support/profile.cpp ui/support/profile.h
+    ui/support/diagnostics.cpp ui/support/diagnostics.h
+    ui/document/document_io.cpp ui/document/document_io.h ui/document/source_policy.h
+    ui/document/recovery.cpp ui/document/recovery.h
+)
 target_compile_features(GraphTypeSession PUBLIC cxx_std_23)
-target_include_directories(GraphTypeSession PUBLIC ui)
+target_include_directories(GraphTypeSession PUBLIC ui ui/session ui/support ui/document)
 target_link_libraries(GraphTypeSession PUBLIC Qt6::Core)
 
+# The desktop workspace, editor and publication controls share one session.
+# Public include directories preserve the existing flat header interface used
+# by the desktop executable, tests and drag benchmark.
 add_library(GraphTypeUi STATIC
-    ui/layout.cpp ui/commands.cpp ui/palette.cpp ui/files.cpp ui/theme.h ui/translations.h
-    ui/icons/icons.cpp ui/icons/icons.h ui/inspector.cpp ui/inspector.h
-    ui/style_editor.cpp ui/style_editor.h
+    ui/workspace/studio.cpp ui/workspace/studio.h ui/workspace/layout.cpp
+    ui/workspace/theme.h ui/workspace/translations.h ui/workspace/window_placement.h
+    ui/commands/commands.cpp ui/commands/palette.cpp ui/commands/deletion.cpp
+    ui/commands/clipboard.cpp ui/commands/snap_controls.cpp
+    ui/inspector/inspector.cpp ui/inspector/inspector.h ui/inspector/tree_roles.h
+    ui/inspector/object_tree.cpp ui/inspector/properties.cpp
     ui/editor/source_editor.cpp ui/editor/source_editor.h
     ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp
     ui/canvas/snapping.cpp ui/canvas/snapping.h ui/canvas/snap_interaction.cpp
-    ui/snap_controls.cpp ui/print_preview.cpp ui/print_preview.h ui/publication_destination.h
-    ui/studio.cpp ui/studio.h ui/deletion.cpp ui/recover_drawings.cpp ui/clipboard.cpp ui/math_dialog.cpp
-    ui/file_association.cpp ui/file_association.h
+    ui/dialogs/style_editor.cpp ui/dialogs/style_editor.h ui/dialogs/math_dialog.cpp
+    ui/document/native_files.cpp ui/document/native_file.h
+    ui/document/file_drop.cpp ui/document/recover_drawings.cpp
+    ui/publication/publication_files.cpp ui/publication/print_preview.cpp
+    ui/publication/print_preview.h ui/publication/publication_destination.h
+    ui/platform/file_association.cpp ui/platform/file_association.h
+    ui/icons/icons.cpp ui/icons/icons.h
+)
+target_include_directories(GraphTypeUi PUBLIC
+    ui/workspace ui/inspector ui/dialogs ui/publication ui/platform
 )
 qt_add_translations(GraphTypeUi
     SOURCE_TARGETS GraphTypeUi GraphTypeSession

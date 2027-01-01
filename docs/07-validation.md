@@ -128,7 +128,7 @@ S = formula(B, "\\textcolor{LightSkyBlue}{A}")
 
 - 固定轮廓应保留中文与浅蓝字形。检查每个 `<use>` 都指向本页唯一的定义，在无原字体的环境放大核对轮廓。
 - 可编辑文字应保留中文、字号和字体族。内置数学字形仍由路径绘制。
-- 嵌入版每个字面只出现一份字体子集。解码后用独立字体库重新整形，比较字宽、位置和轮廓。[回归测试](../src/publication.rs)另含常规与粗体同字、连字和重音。Windows 上用[内置字体](development.md#bundled-font)实测上述图稿，轮廓版 11,163 字节，可编辑版 4,585 字节，嵌入版 14,371 字节，其中字体解码后 7,284 字节、14 个字形。检查禁止子集化的标志会阻止嵌入。
+- 嵌入版每个字面只出现一份字体子集。解码后用独立字体库重新整形，比较字宽、位置和轮廓。[回归测试](../src/publication/svg.rs)另含常规与粗体同字、连字和重音。Windows 上用[内置字体](development.md#bundled-font)实测上述图稿，轮廓版 11,163 字节，可编辑版 4,585 字节，嵌入版 14,371 字节，其中字体解码后 7,284 字节、14 个字形。检查禁止子集化的标志会阻止嵌入。
 - 用 `xelatex -no-shell-escape -halt-on-error drawing.tex` 编译 TikZ。检查编译日志中的缺字提示、两行旋转文字的相对位置和浅蓝配色。此例中的颜色应写为 `\textcolor[HTML]{87CEFA}{A}`。
 - 用[速度与时间图](08-language.md#带刻度的坐标轴与图例)检查 PDF 与 EMF。隐藏辅助点，设置不同颜色、线宽和虚线，再核对旋转标题、中文、箭头及线样。Windows 上，`pdfinfo` 读出一页 675 × 480 点，`pdfimages -list` 未列出位图，GDI+ 读回 EMF+ Dual 为 3600 × 2560 像素、384 dpi（物理尺寸不变），并通过 GDI+ 和经典 GDI 的真实回放测试。给线条设置部分透明度后应能导出 PDF，EMF 应给出改用其他格式的提示。
 - [桌面测试](../tests/ui/interaction_tests.cpp)用 `QPrinter` 的 PDF 输出模式验证打印路径。实机复查时选择不同纸张和方向，确认图面居中、比例不变、边缘完整且不出现选框或手柄。
@@ -200,7 +200,7 @@ S = formula(B, "\\textcolor{LightSkyBlue}{A}")
 
 ## 生产稳定性与交付顺序
 
-当前已支持动态测量、精度和单位样式、失效时拦截出版，以及[可恢复的桌面会话](02-scene.md#引擎重启与会话恢复)。[保存](../ui/files.cpp)使用临时文件提交。`.gtype` 原生图稿和自动保存、应用崩溃后的恢复入口已接入；最终验收仍要核对真实窗口中的读写失败、原文件保护和草稿恢复。
+当前已支持动态测量、精度和单位样式、失效时拦截出版，以及[可恢复的桌面会话](02-scene.md#引擎重启与会话恢复)。[保存](../ui/document/native_files.cpp)使用临时文件提交。`.gtype` 原生图稿和自动保存、应用崩溃后的恢复入口已接入；最终验收仍要核对真实窗口中的读写失败、原文件保护和草稿恢复。
 
 ### 引擎恢复验收
 
@@ -215,7 +215,7 @@ S = formula(B, "\\textcolor{LightSkyBlue}{A}")
 
 ### 后续阶段
 
-自动保存与崩溃恢复、自由画布与独立出版区域已接入。P0 桌面编辑能力、临时智能吸附与网格、几何安全的对齐和等距分布、固定世界单位比例以及应用内打印预览均已接入。函数计算与可搜索 PDF 仍是后续计划。先保护作者已经完成的工作，再让耗时计算进入编辑流程。
+自动保存与崩溃恢复、自由画布与独立出版区域已接入。P0 桌面编辑能力、临时智能吸附与网格、几何安全的对齐和等距分布、固定世界单位比例以及应用内打印预览均已接入。实数表达式、独立直角坐标系和显函数已接入；参数滑块、参数曲线、极坐标、高级数值计算与可搜索 PDF 仍是后续计划。先保护作者已经完成的工作，再让耗时计算进入编辑流程。
 
 | 顺序 | 交付范围 | 进入下一步前的验收 |
 | --- | --- | --- |
@@ -255,7 +255,7 @@ S = formula(B, "\\textcolor{LightSkyBlue}{A}")
 | 7. Qt 画布绘制 | 变更边界与脏区合并、遍历和相交测试、QPainter 矢量路径、文字缓存命中/重建、绘制耗时、paintEvent 数 | 固定同一 Frame 重放、绘制独立计时；改变缩放、DPR、视口和脏区大小；不跳过遮挡物 |
 | 8. 整体体验 | 输入→有效预览应用→对应绘制、末帧延迟、提交→idle、打开/合并/撤销、真实窗口呈现 | 记录输入/发送/应用/绘制四种计数，末帧一致；独立实窗测量事件循环响应性和显示呈现，离屏数据不能代替 |
 
-现有代码切入点：Qt 侧 [engine.cpp](../ui/engine.cpp) 负责 QProcess 及 JSON 行接收，[session.cpp](../ui/session.cpp) 负责队列、响应和确认帧，[canvas.cpp](../ui/canvas/canvas.cpp) 接收画面及图元，[painting.cpp](../ui/canvas/painting.cpp) 绘制，[snap_interaction.cpp](../ui/canvas/snap_interaction.cpp) 处理吸附。Rust 侧通过 [session.rs](../src/session.rs)、[construction.rs](../src/construction.rs)、[render.rs](../src/render.rs)、[placement.rs](../src/placement.rs) 分别定位协议、求值、布局、避让。维持 [无头场景基准](../benchmarks/scene.py) 与 [Qt 拖动基准](../benchmarks/drag.cpp)，扩展统一输入轨迹和只重放数据的诊断入口，而非用不同路径相减。
+现有代码切入点：Qt 侧 [engine.cpp](../ui/session/engine.cpp) 负责 QProcess 及 JSON 行接收，[session.cpp](../ui/session/session.cpp) 负责队列、响应和确认帧，[canvas.cpp](../ui/canvas/canvas.cpp) 接收画面及图元，[painting.cpp](../ui/canvas/painting.cpp) 绘制，[snap_interaction.cpp](../ui/canvas/snap_interaction.cpp) 处理吸附。Rust 侧通过 [session.rs](../src/session.rs)、[construction.rs](../src/construction.rs)、[render.rs](../src/render.rs)、[placement.rs](../src/placement.rs) 分别定位协议、求值、布局、避让。维持 [无头场景基准](../benchmarks/scene.py) 与 [Qt 拖动基准](../benchmarks/drag.cpp)，扩展统一输入轨迹和只重放数据的诊断入口，而非用不同路径相减。
 
 ### 可扩展的对象容量
 
@@ -293,6 +293,10 @@ S = formula(B, "\\textcolor{LightSkyBlue}{A}")
 | 4 · 三维绘图 | 曲面、流形、隐式曲面和矢量场 | 采样与投影。参考 GeoGebra 3D 与 MATLAB |
 | 5 · 工程分析 | 三工况温度场、悬臂梁四联图、CAD 剖视 | 网格与数据范围。参考 ParaView |
 | 6 · 计算仿真 | 符号运算、动力系统、数值仿真和参数扫描 | 参考解与收敛。参考 Mathematica 与 MATLAB |
+
+### 架构整理后的近期实施顺序
+
+以 P1-A/B 已交付的实数表达式、独立直角坐标系和显函数为基线，先完成 P1-R 模块化及无行为回归的验收。接下来 P1-C 优先完成可编辑参数滑块、参数曲线及极坐标；P1-D 再处理插值拟合及二维线性/仿射变换。工作区、标签页、图层和编组、标尺网格及分类图形库按统一文档模型逐步接入。高级复分析与积分变换、三维、工程软件数据互操作和动态出版仍按代表性科研工作流验证，不等同于近期已实现的能力。可搜索 PDF 以独立出版任务推进。每个阶段都遵守文档可重开、计算可诊断、结果可复现及实际窗口验收原则。
 
 ### 近期需要决定的事
 
@@ -469,3 +473,19 @@ Windows Qt 6.12.1/MSVC Release：171 项 Rust 测试、`cargo fmt --check`、严
 - 真实 Release 头部进程四面板打开 21.4 ms（单次），50 帧移动无关标题锚点预览 P95 0.24 ms，移动坐标系原点重算预览 P95 1.343 ms；64 独立坐标系 + 64 函数 + 64 自由点共 192 声明打开 24.75 ms，零警告。此为本机 Rust/JSON IPC 观察，不是 Qt 帧率或硬件保证。原 511 对象混合图 Qt 100 帧回归 P95 29.56 ms；100/100 应用及实际绘制、流水线 56.5 painted/s，未做严格交错 A/B，不宣称性能提升。
 
 当前边界：坐标系方向固定 x 向右、y 向上，可独立缩放平移；用户指定网格样式、极坐标/参数曲线、参数滑块、通用函数调用、复数、矩阵、插值/拟合为后续工作。视图局部 zoom 和打印由 Qt 复用高精度保留矢量，放大导出的曲线按目标质量有界重采样，不伪称视图缩放时实时重采样。重要数值/采样原因进入既有结构化诊断日志，含对象 ID 与源行号而非用户源文本。
+
+## P1-R 模块化与架构验收
+
+P1-R 仅整理职责与目录，保留单 Rust crate、Qt Core-only 会话库与 Widgets 界面库；无新增运行依赖、原生字段、声明语法、MCP 工具或 GUI 功能。模块边界和后续落点见[当前代码分层](02-scene.md#当前代码分层与扩展边界)、[开发目录](development.md#source-layout)及 AGENTS.md。将原 1077 行 syntax、971 行 render、844 行 model、836 行 numeric 拆分为各自的入口与职责明确的子模块；最大的 Rust 实现文件现为样式/诊断或布局等本身内聚的文件（消息目录 686 行）。Qt 原 1380 行 inspector 拆为布局状态、对象树与选择、属性及编辑三部分（441/544/423 行）；原 855 行 files 拆为原生图稿、拖放与关联、出版导出（358/155/364 行）。大型 session 集成测试按五类保留所有原断言。测试与实现的移动不是缩减验收范围。
+
+Windows Qt 6.12.1/MSVC Release：171 项 Rust 测试、格式检查、严格 Clippy、6 项 CTest（包括实际英中桌面）、588 条译文且零未完成；完整构建含 GraphTypeStudio 与 GraphTypeBenchmark。原生图稿与 P0 文档安全回归保留。用基准提交 ac34738 的实际旧 Release 引擎和重构后的 Release 运行[差分验收](../benchmarks/compare_sessions.py)，13 个示例逐一打开、重开和导出；完全四边形跨退化，数值标量编辑、预览、提交、撤销/重做、非法源码、复制粘贴及双语 MCP 共 204 个成功/拒绝响应的解析结果一致，其中 116 个 SVG/PDF/EMF/TikZ 出版响应的实际内容一致。文档相对文件链接已核对并修复原先缺失的费尔巴哈 SVG。
+
+以同一 511 对象混合图在相同机器、相同 Qt、固定离屏窗口、关闭分段诊断的条件下交错运行各三轮，重放 100 帧真实 Qt 世界坐标轨迹：
+
+| 指标 | 基准 ac34738 三轮中位 | P1-R 三轮中位 |
+| --- | ---: | ---: |
+| Qt 串行输入至绘制 P95 | 39.86 ms | 39.01 ms |
+| Qt 流水线吞吐 | 42.7 painted/s | 45.7 painted/s |
+| Rust/JSON IPC 无头重放 P95 | 22.309 ms | 21.992 ms |
+
+六轮 Qt 每轮 100/100 应用且绘制，100 次爆发首末两帧及撤销正确；轨迹 JSON、最终画布 PNG 均逐字节一致。无头重放各帧和 SVG 摘要、P95 响应 202242 字节及 498 个 upsert 一致。Qt P95 单轮范围旧 39.36–41.31 ms、新 38.93–40.51 ms，体现本机环境波动，不将小差异宣传为性能优化，也不是显示器实时刷新率。相关本地日志在 build/dot-qa-p1/p1r-*；旧二进制保留于忽略的 build/dot-p1r-baseline。远端 Windows、macOS、Ubuntu 验收以对应提交的 CI 为准。

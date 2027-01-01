@@ -1,7 +1,7 @@
 #pragma once
 
 #include "snapping.h"
-#include "../profile.h"
+#include "profile.h"
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QSet>

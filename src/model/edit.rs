@@ -1,0 +1,316 @@
+//! Apply one document operation to an isolated scene draft.
+use super::{ArrangeMode, Clipboard, Document, Item, PublicationScale, Scene};
+use crate::construction::Construction;
+use crate::syntax::{self, Program};
+use crate::{messages as msg, Kind, Point, Style, StyleEdit};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Edit {
+    Apply {
+        source: String,
+    },
+    Append {
+        source: String,
+    },
+    #[serde(rename = "appendDocument")]
+    AppendDocument {
+        document: Document,
+    },
+    Fit,
+    #[serde(rename = "publicationScale")]
+    PublicationScale {
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        publication: Option<PublicationScale>,
+    },
+    Paste {
+        payload: Clipboard,
+        offset: Point,
+    },
+    Translate {
+        names: Vec<String>,
+        delta: Point,
+    },
+    Arrange {
+        names: Vec<String>,
+        mode: ArrangeMode,
+    },
+    #[serde(rename = "deleteMany")]
+    DeleteMany {
+        names: Vec<String>,
+        #[serde(default)]
+        cascade: bool,
+    },
+    Move {
+        name: String,
+        x: f64,
+        y: f64,
+    },
+    Label {
+        name: String,
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        offset: Option<Point>,
+    },
+    Rename {
+        name: String,
+        to: String,
+    },
+    Style(StyleEdit),
+    ResetStyle {
+        name: String,
+    },
+    Visibility {
+        name: String,
+        visible: bool,
+    },
+    PointLabel {
+        name: String,
+        visible: bool,
+    },
+    Lock {
+        name: String,
+        locked: bool,
+    },
+    Delete {
+        name: String,
+        #[serde(default)]
+        cascade: bool,
+    },
+}
+
+impl Scene {
+    pub(super) fn update(&mut self, edit: Edit, last_id: &mut u32) -> Result<(), String> {
+        let replacing = matches!(edit, Edit::Apply { .. });
+        let source = match edit {
+            Edit::Apply { source } => source,
+            Edit::PublicationScale { publication } => {
+                if let Some(scale) = &publication {
+                    scale.validate()?;
+                }
+                self.doc.publication = publication.filter(|s| *s != PublicationScale::default());
+                return Ok(());
+            }
+
+            Edit::Append { source } => {
+                if source.is_empty() {
+                    return Ok(());
+                }
+                self.doc.frame = Some(self.frame());
+                let mut text = self.doc.source.clone();
+                if !text.is_empty() && !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push_str(&source);
+                text
+            }
+            Edit::AppendDocument { document } => {
+                let donor = Self::open(document)?;
+                let names = self.import_names(&donor);
+                let mut source = syntax::instantiate(&donor.doc.source, &names, (0., 0.))?;
+                if source.is_empty() {
+                    return Ok(());
+                }
+                // Separate the two source sections while retaining every donor
+                // comment, blank line and unaffected token verbatim.
+                if !self.doc.source.is_empty()
+                    && !self.doc.source.ends_with("\n\n")
+                    && !source.starts_with('\n')
+                {
+                    source.insert(0, '\n');
+                }
+                let fit_empty = self.decls.is_empty() && self.doc.frame.is_none();
+                self.update(Edit::Append { source }, last_id)?;
+                if fit_empty {
+                    self.doc.frame = None;
+                }
+                self.import_items(&donor.doc.objects, names);
+                return Ok(());
+            }
+            Edit::Paste { payload, offset } => {
+                let names = self.paste_names(&payload)?;
+                let source = syntax::instantiate(&payload.source, &names, offset)?;
+                self.update(Edit::Append { source }, last_id)?;
+                self.import_items(&payload.objects, names);
+                return Ok(());
+            }
+            Edit::Translate {
+                names,
+                delta: (dx, dy),
+            } => {
+                for name in &names {
+                    self.editable(name)?;
+                }
+                let included = self.closure(&names, true)?;
+                let points: Vec<_> = self
+                    .decls
+                    .iter()
+                    .filter_map(|d| {
+                        if !included.contains(&d.name) {
+                            return None;
+                        }
+                        match d.kind {
+                            Kind::Point(x, y) => Some((d.name.clone(), x + dx, y + dy)),
+                            _ => None,
+                        }
+                    })
+                    .collect();
+                for (name, _, _) in &points {
+                    self.editable(name)?;
+                }
+                let frame = self.frame();
+                let mut changed = Vec::new();
+                for (name, x, y) in points {
+                    let index = self.index(&name)?;
+                    if syntax::move_point(
+                        &mut self.doc.source,
+                        &mut self.locations,
+                        index,
+                        &mut self.decls[index],
+                        (x, y),
+                    )? {
+                        changed.push(index);
+                    }
+                }
+                if !changed.is_empty() {
+                    self.doc.frame = Some(frame);
+                    self.geometry.move_points(&changed, &self.decls);
+                }
+                return Ok(());
+            }
+            Edit::Arrange { names, mode } => {
+                self.arrange(names, mode)?;
+                return Ok(());
+            }
+            Edit::DeleteMany { names, cascade } => {
+                let text = self.delete_many_source(&names, cascade)?;
+                self.doc.frame = Some(self.frame());
+                text
+            }
+            Edit::Fit => {
+                self.doc.frame = None;
+                return Ok(());
+            }
+            Edit::Visibility { name, visible } => {
+                self.item_mut(&name)?.hidden = !visible;
+                return Ok(());
+            }
+            Edit::PointLabel { name, visible } => {
+                self.decls[self.index(&name)?].check_point()?;
+                self.item_mut(&name)?.label_hidden = !visible;
+                return Ok(());
+            }
+            Edit::Lock { name, locked } => {
+                self.item_mut(&name)?.locked = locked;
+                return Ok(());
+            }
+            Edit::Delete { name, cascade } => {
+                let text = self.delete_source(&name, cascade)?;
+                self.doc.frame = Some(self.frame());
+                text
+            }
+            Edit::Label { name, offset } => {
+                let index = self.editable(&name)?;
+                self.decls[index].check_label(offset)?;
+                self.item_mut(&name)?.offset = offset;
+                return Ok(());
+            }
+            Edit::Move { name, x, y } => {
+                let index = self.editable(&name)?;
+                let frame = self.frame();
+                if syntax::move_point(
+                    &mut self.doc.source,
+                    &mut self.locations,
+                    index,
+                    &mut self.decls[index],
+                    (x, y),
+                )? {
+                    self.doc.frame = Some(frame);
+                    self.geometry.move_point(index, &self.decls);
+                }
+                return Ok(());
+            }
+            Edit::Rename { name, to } => {
+                let index = self.editable(&name)?;
+                let text = syntax::rename(&self.doc.source, &name, &to)?;
+                let item = self
+                    .doc
+                    .objects
+                    .remove(&name)
+                    .expect("renamed declaration exists");
+                self.doc.objects.insert(to.clone(), item);
+                self.decls[index].name = to;
+                text
+            }
+            Edit::Style(edit) => {
+                let index = self.editable(&edit.name)?;
+                let decl = &self.decls[index];
+                let item = self.doc.objects.get_mut(&edit.name).expect("editable item");
+                edit.apply(item, &decl.kind, decl.measured(&self.decls, &self.geometry))?;
+                return Ok(());
+            }
+            Edit::ResetStyle { name } => {
+                let index = self.editable(&name)?;
+                let color = self.decls[index].kind.appearance().1;
+                let item = self.item_mut(&name)?;
+                item.color = color.into();
+                item.style = Style::default();
+                return Ok(());
+            }
+        };
+        let Program {
+            decls,
+            order,
+            locations,
+        } = syntax::compile(&source)?;
+        let geometry = Construction::evaluate(&decls, order, Some(self));
+        // Compare parsed definitions so comments, formatting and line order stay editable.
+        if replacing {
+            for previous in &self.decls {
+                if self.doc.objects[&previous.name].locked
+                    && geometry
+                        .index(&previous.name)
+                        .is_none_or(|i| decls[i].kind != previous.kind)
+                {
+                    return Err(msg::locked(&previous.name));
+                }
+            }
+        }
+        let old: BTreeMap<_, _> = self
+            .decls
+            .iter()
+            .map(|d| (&d.name, std::mem::discriminant(&d.kind)))
+            .collect();
+        let mut objects = BTreeMap::new();
+        for d in &decls {
+            let item = if old.get(&d.name) == Some(&std::mem::discriminant(&d.kind)) {
+                self.doc.objects[&d.name].clone()
+            } else {
+                *last_id = last_id.checked_add(1).ok_or_else(msg::no_ids)?;
+                Item {
+                    id: *last_id,
+                    color: d.kind.appearance().1.into(),
+                    style: Style::default(),
+                    offset: None,
+                    hidden: false,
+                    label_hidden: false,
+                    locked: false,
+                }
+            };
+            // A source edit can rebind an existing label to a different kind of value.
+            if item.style.unit.is_some() {
+                item.style
+                    .validate(&d.kind, d.measured(&decls, &geometry))
+                    .map_err(|e| msg::line(d.line, e))?;
+            }
+            objects.insert(d.name.clone(), item);
+        }
+        self.geometry = geometry;
+        self.doc.source = source;
+        self.doc.objects = objects;
+        self.decls = decls;
+        self.locations = locations;
+        Ok(())
+    }
+}

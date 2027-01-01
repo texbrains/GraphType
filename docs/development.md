@@ -20,16 +20,39 @@ Run `GraphTypeStudio` from `build/rust/release/`. On Windows the filename ends i
 
 ### Source layout
 
-- [src](../src/) contains the Rust editor, renderer, session and MCP tools. [tests](../tests/) contains Rust integration tests.
-- `GraphTypeSession` links only Qt Core. The [engine interface](../ui/engine.h) supplies a process backend or a test double. The [session](../ui/session.cpp) serializes operations and owns the [confirmed drawing](../ui/snapshot.cpp).
-- [ui](../ui/) contains the desktop application. [canvas](../ui/canvas/) separates scene updates, painting and input handling. [editor](../ui/editor/) contains the source editor and [icons](../ui/icons/) holds the artwork and icon drawing code.
-- [tests/ui](../tests/ui/) builds the process, queue and desktop tests when `BUILD_TESTING` is enabled. The [drag benchmark](../benchmarks/drag.cpp) builds on request as a separate executable.
+The Rust library stays in one crate. Facades in `src/lib.rs` preserve the existing public paths; implementation modules are organized by responsibility:
+
+| Module | Responsibility |
+| --- | --- |
+| [model](../src/model.rs) | Native document, validated scene, edit operations, editor transactions/history, clipboard and arrangement |
+| [syntax](../src/syntax.rs) | Declaration types, parser, source budget/reference compilation, span-preserving edits |
+| [geometry](../src/geometry.rs), [construction](../src/construction.rs), [numeric](../src/numeric.rs) | Geometric primitives, dependency plan/evaluation, real expression AST/parser/evaluation/functions/interval checks |
+| [plot](../src/plot.rs) | Coordinate mapping, adaptive sampling, clipping and sampling budgets |
+| [render](../src/render.rs), [publication](../src/publication.rs) | Graphics and ink cache, display-list build, label layout, chart/plot output, publication sheet and SVG; vector/TikZ writers remain separate |
+| [session](../src/session.rs), [MCP](../src/mcp.rs) | Session operations, object rows, committed document deltas, frame deltas, export requests and MCP schema |
+
+The desktop keeps two build targets:
+
+- `GraphTypeSession` links only Qt Core: [session](../ui/session/) manages the restartable process, request queue and confirmed snapshot; [document](../ui/document/) provides native I/O, recovery and input policy; [support](../ui/support/) handles profiling and diagnostics.
+- `GraphTypeUi` links the session and Qt Widgets: [workspace](../ui/workspace/) coordinates the window, [canvas](../ui/canvas/) handles scene painting and pointer interactions, [editor](../ui/editor/) handles source editing, [inspector](../ui/inspector/) separates object tree/selection and property display/editing, [commands](../ui/commands/) groups actions, [dialogs](../ui/dialogs/) contains specialized input dialogs, [document](../ui/document/) owns file workflows, [publication](../ui/publication/) owns export/print UI and destination validation, and [platform](../ui/platform/) holds OS-specific file association. Icons and translations remain separate.
+
+The CMake sources are explicit; update source lists and direct includes when relocating files. The engine, session, native I/O and recovery code must not depend on Widgets. Rendering and mathematical evaluation must not depend on the desktop or transport. The desktop and MCP share one edit implementation. Avoid creating empty subsystems or a new crate until a concrete dependency or deployment need justifies it.
+
+Rust integration tests remain Cargo test targets in [tests](../tests/); the process [session tests](../tests/session/) share a single test client and are grouped into desktop, editing, numerical, publication and MCP coverage. [tests/ui](../tests/ui/) builds the process, queue and desktop tests when `BUILD_TESTING` is enabled. [benchmarks](../benchmarks/) contains the Qt drag benchmark, headless IPC benchmark and differential engine comparison.
+
+For behavior-preserving refactors, retain the old release engine and run:
+
+```sh
+python benchmarks/compare_sessions.py path/to/baseline/graphtype path/to/candidate/graphtype
+```
+
+Run both engines on the same machine with the same fonts and locale environment. The comparison examines JSON replies, native reopen, export content, edits, rejected inputs, and two-language MCP/desktop protocol responses. Also run the normal Rust and CTest suites and compare the Qt mixed-scene benchmark under matched conditions; byte-identical engine output is not a substitute for testing desktop I/O or mathematics.
 
 ### Engine recovery
 
 Use **File → Restart drawing engine…** to restart an idle session. GraphType asks for confirmation if drawing undo or redo history would be lost. It keeps the last confirmed drawing, unsaved state, view, selection, source draft and local text undo history in the desktop process. If the engine exits or stops responding, the editor attempts recovery automatically. An immediate repeat failure leaves the engine offline. Use **Retry engine** or **Save confirmed copy…**. The copy excludes unapplied source changes. Closing the entire application still requires saving your work.
 
-The [process backend](../ui/engine.cpp) gives each child its own buffers and timers. Startup has a three-second deadline. Five seconds without progress on a response ends the connection. The session matches callbacks by process generation and request number. A job can contain several dependent steps, such as applying a draft before writing the file. A disconnect fails the active job and cancels pending work. Check the drawing before repeating an interrupted operation. A regular edit diagnostic leaves the process running.
+The [process backend](../ui/session/engine.cpp) gives each child its own buffers and timers. Startup has a three-second deadline. Five seconds without progress on a response ends the connection. The session matches callbacks by process generation and request number. A job can contain several dependent steps, such as applying a draft before writing the file. A disconnect fails the active job and cancels pending work. Check the drawing before repeating an interrupted operation. A regular edit diagnostic leaves the process running.
 
 Recovery sends `open` with the last confirmed editable inputs. Initial startup without a drawing uses `inspect`. Editing resumes after the returned document matches and the canvas accepts the full frame. Preview frames never replace the saved inputs. CTest runs `engine` against real child processes, `session` with controlled replies and `desktop` and `desktop_zh` with the Rust backend and simulated interruptions.
 
@@ -215,7 +238,7 @@ Use `tr()` for Qt text. Qt's `qt_add_translations` uses the same kit as the edit
 cmake --build build --config Release --target update_translations
 ```
 
-For another locale, register its catalog in [CMake](../CMakeLists.txt), add its language code to [the loader](../ui/translations.h) and the toolbar, and translate [engine messages](../src/messages.rs). Exercise the same drawing and file operations in each locale. The [README translations](readme/) have their own language list.
+For another locale, register its catalog in [CMake](../CMakeLists.txt), add its language code to [the loader](../ui/workspace/translations.h) and the toolbar, and translate [engine messages](../src/messages.rs). Exercise the same drawing and file operations in each locale. The [README translations](readme/) have their own language list.
 
 ## License
 

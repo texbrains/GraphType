@@ -1,7 +1,7 @@
 //! Build clipped lines, annotation strokes and arrowheads in paper coordinates.
 use super::{Graphic, Handle, Ink, InkKind};
 use crate::paint::Paint;
-use crate::placement::{around, Obstacle};
+use crate::placement::{around, Bounds, Obstacle};
 use crate::{messages as msg, Scene, Shape};
 use crate::{ArrowStyle, Frame, Point};
 use std::sync::Arc;
@@ -9,7 +9,7 @@ use std::sync::Arc;
 /// Intersect the infinite line with the page, independent of its defining points' distance.
 pub(super) fn clipped(
     [a, b]: [Point; 2],
-    [left, top, right, bottom]: super::Bounds,
+    [left, top, right, bottom]: Bounds,
 ) -> Option<[Point; 2]> {
     let (x, y) = a;
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);

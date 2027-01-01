@@ -1,0 +1,373 @@
+//! Parse one source declaration and retain its editable token spans.
+use super::{Declaration, Kind, MAX_LEGEND_ROWS};
+use crate::messages as msg;
+use std::ops::Range;
+
+pub(super) struct Line {
+    pub(super) declaration: Declaration,
+    pub(super) name: Range<usize>,
+    pub(super) arguments: Vec<Range<usize>>,
+}
+
+pub(super) fn identifier(text: &str) -> Result<(), String> {
+    if !(1..=64).contains(&text.len()) {
+        return Err(msg::name_length().into());
+    }
+    let mut bytes = text.bytes();
+    if matches!(bytes.next(), Some(b'a'..=b'z' | b'A'..=b'Z' | b'_'))
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        Ok(())
+    } else {
+        Err(msg::invalid_name(text))
+    }
+}
+
+pub(super) fn coordinate(value: f64) -> Result<f64, String> {
+    if value.abs() <= 10_000.0 {
+        Ok(value)
+    } else {
+        Err(msg::coordinate_range().into())
+    }
+}
+
+// Quoted JSON strings can contain commas, parentheses and '#'.
+pub(super) fn delimiter_at(text: &str, delimiter: char) -> Option<usize> {
+    let mut chars = text.char_indices();
+    let mut quoted = false;
+    while let Some((i, ch)) = chars.next() {
+        match ch {
+            '\\' if quoted => {
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            _ if !quoted && ch == delimiter => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
+pub(super) fn formula_text(token: &str) -> Result<String, String> {
+    let latex: String = serde_json::from_str(token).map_err(|_| msg::formula_string())?;
+    validate_formula(&latex)?;
+    Ok(latex)
+}
+
+// The typesetter also accepts partial editor input. Both inline and standalone
+// formulas need complete groups and bounded nesting before recursive layout.
+pub(crate) fn validate_formula(latex: &str) -> Result<(), String> {
+    if latex.trim().is_empty() || latex.len() > 1024 || latex.chars().any(char::is_control) {
+        return Err(msg::formula_length().into());
+    }
+    let mut chars = latex.chars();
+    let mut depth = 0;
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => {
+                chars.next();
+            }
+            '{' if depth == 32 => return Err(msg::formula_depth().into()),
+            '{' => depth += 1,
+            '}' if depth == 0 => return Err(msg::formula_groups().into()),
+            '}' => depth -= 1,
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return Err(msg::formula_groups().into());
+    }
+    Ok(())
+}
+
+// Only retain source spans of actual references. A quoted legend entry may
+// contain commas, a reference's name, or a literal '#'.
+fn legend(source: &str, arguments: &mut Vec<Range<usize>>) -> Result<Kind, String> {
+    let mut rest = arguments.pop().expect("legend entries");
+    let mut rows = Vec::new();
+    loop {
+        if rows.len() == MAX_LEGEND_ROWS {
+            return Err(msg::legend_budget(MAX_LEGEND_ROWS));
+        }
+        let comma = delimiter_at(&source[rest.clone()], ',').ok_or_else(msg::legend_pairs)?;
+        let name = &source[rest.start..rest.start + comma];
+        let first = rest.start + name.len() - name.trim_start().len();
+        arguments.push(first..first + name.trim().len());
+        rest.start += comma + 1;
+        let text = &source[rest.clone()];
+        let end = delimiter_at(text, ',').unwrap_or(text.len());
+        rows.push(crate::text::Block::parse(
+            text[..end].trim(),
+            std::iter::empty(),
+        )?);
+        if end == text.len() {
+            break;
+        }
+        rest.start += end + 1;
+    }
+    let inputs = arguments
+        .iter()
+        .map(|span| {
+            let name = &source[span.clone()];
+            identifier(name)?;
+            Ok::<_, String>(name.to_owned())
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Kind::Legend { inputs, rows })
+}
+
+/// Split only the new numeric declarations at outer-level commas. Expression
+/// parentheses are part of the operand, not the end of the declaration.
+fn numeric_arguments(source: &str, range: Range<usize>) -> Result<Vec<Range<usize>>, String> {
+    let mut parts = Vec::new();
+    let mut start = range.start;
+    let mut depth = 0usize;
+    let span = |a: usize, b: usize| {
+        let text = &source[a..b];
+        let left = b - text.trim_start().len();
+        left..left + text.trim().len()
+    };
+    for (at, ch) in source[range.clone()].char_indices() {
+        let at = range.start + at;
+        match ch {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            ',' | ')' if depth == 0 => {
+                parts.push(span(start, at));
+                if parts.len() > 7 {
+                    return Err(msg::numeric_arguments().into());
+                }
+                if ch == ')' {
+                    if !source[at + 1..range.end].trim().is_empty() {
+                        return Err(msg::trailing_text().into());
+                    }
+                    return Ok(parts);
+                }
+                start = at + 1;
+            }
+            _ => {}
+        }
+    }
+    Err(msg::missing(')'))
+}
+
+/// Store just the lexical reference token spans, not expressions or literals.
+/// This lets existing rename/copy/paste/import rewrite every actual symbol once
+/// without touching function names, constants, comments or the plot-local x.
+fn numeric_construction(
+    source: &str,
+    name: Range<usize>,
+    range: Range<usize>,
+    function: &str,
+) -> Result<(Kind, Vec<Range<usize>>), String> {
+    let parts = numeric_arguments(source, range)?;
+    let required = match function {
+        "scalar" => 1,
+        "coords" => 7,
+        "plot" => 4,
+        _ => unreachable!(),
+    };
+    if parts.len() != required || parts.iter().any(|p| p.is_empty()) {
+        return Err(msg::numeric_arguments().into());
+    }
+    let token = |i: usize| &source[parts[i].clone()];
+    let number = |i| token(i).parse::<f64>().ok().filter(|x| x.is_finite());
+    let range = |i| {
+        let r = [number(i)?, number(i + 1)?];
+        (r[0] < r[1] && (r[1] - r[0]).is_finite()).then_some(r)
+    };
+    if function == "coords" {
+        let origin = token(0);
+        identifier(origin)?;
+        let invalid = || msg::coordinate_system_range().to_owned();
+        let x_range = range(1).ok_or_else(invalid)?;
+        let y_range = range(3).ok_or_else(invalid)?;
+        let scale = [
+            number(5).ok_or_else(invalid)?,
+            number(6).ok_or_else(invalid)?,
+        ];
+        if crate::plot::CoordinateSystem::new((0., 0.), x_range, y_range, scale).is_none() {
+            return Err(invalid());
+        }
+        return Ok((
+            Kind::Coordinates {
+                origin: origin.into(),
+                x_range,
+                y_range,
+                scale,
+            },
+            vec![parts[0].clone()],
+        ));
+    }
+    let plot = function == "plot";
+    if !plot && matches!(&source[name], "x" | "pi" | "e") {
+        return Err(msg::reserved_scalar_name().into());
+    }
+    let expr_span = parts[usize::from(plot)].clone();
+    let expression = crate::numeric::Expr::parse(&source[expr_span.clone()])?;
+    let mut inputs = Vec::new();
+    let mut spans = Vec::new();
+    if plot {
+        identifier(token(0))?;
+        inputs.push(token(0).to_owned());
+        spans.push(parts[0].clone());
+    }
+    for (variable, span) in expression.variables() {
+        if variable == "x" {
+            if plot {
+                continue;
+            }
+            return Err(msg::local_plot_x().into());
+        }
+        identifier(variable)?;
+        inputs.push(variable.clone());
+        spans.push(expr_span.start + span.start..expr_span.start + span.end);
+    }
+    let kind = if plot {
+        Kind::Function {
+            expression,
+            inputs,
+            domain: range(2).ok_or_else(|| msg::plot_domain().to_owned())?,
+        }
+    } else {
+        Kind::Scalar { expression, inputs }
+    };
+    Ok((kind, spans))
+}
+
+pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, String> {
+    let mut start = code.start;
+    let mut take = |delimiter: char| {
+        let end = start
+            + delimiter_at(&source[start..code.end], delimiter)
+                .ok_or_else(|| msg::missing(delimiter))?;
+        let token = &source[start..end];
+        let left = end - token.trim_start().len();
+        start = end + delimiter.len_utf8();
+        Ok::<_, String>(left..left + token.trim().len())
+    };
+    let name = take('=')?;
+    identifier(&source[name.clone()])?;
+    let function = &source[take('(')?];
+    if matches!(function, "scalar" | "coords" | "plot") {
+        let (kind, arguments) =
+            numeric_construction(source, name.clone(), start..code.end, function)?;
+        return Ok(Line {
+            declaration: Declaration {
+                name: source[name.clone()].into(),
+                kind,
+                line: number,
+            },
+            name,
+            arguments,
+        });
+    }
+    // Keep references first for renaming. A legend separates its captions below.
+    let required = match function {
+        "ticks" | "parallelmark" | "measure" => 1,
+        "axis" => 5,
+        "triangle" | "incircle" | "circumcircle" | "angle" | "rightangle" | "bisector"
+        | "common" => 3,
+        _ => 2,
+    };
+    let mut arguments = Vec::with_capacity(required);
+    for _ in 1..required {
+        arguments.push(take(',')?);
+    }
+    let mut last = take(')')?;
+    if !source[start..code.end].trim().is_empty() {
+        return Err(msg::trailing_text().into());
+    }
+    let mut choice = 1;
+    let mark = matches!(function, "ticks" | "parallelmark");
+    if mark || matches!(function, "intersect" | "tangent" | "linebisector") {
+        let input = &source[last.clone()];
+        if let Some((reference, number)) = input.split_once(',') {
+            last.end = last.start + reference.trim_end().len();
+            choice = match number.trim() {
+                "1" => 1,
+                "2" => 2,
+                "3" if mark => 3,
+                _ if mark => return Err(msg::mark_count().into()),
+                _ => return Err(msg::branch_number().into()),
+            };
+        }
+    }
+    arguments.push(last);
+    let arg = |i: usize| &source[arguments[i].clone()];
+    let kind = if function.is_empty() {
+        let value =
+            |text: &str| coordinate(text.parse().map_err(|_| msg::invalid_coordinate(text))?);
+        Kind::Point(value(arg(0))?, value(arg(1))?)
+    } else if function == "legend" {
+        legend(source, &mut arguments)?
+    } else if function == "formula" {
+        identifier(arg(0))?;
+        Kind::Formula {
+            anchor: arg(0).into(),
+            latex: formula_text(arg(1))?,
+        }
+    } else if function == "text" {
+        identifier(arg(0))?;
+        let args = arg(1);
+        let (literal, options) = args.split_at(delimiter_at(args, ',').unwrap_or(args.len()));
+        Kind::Text {
+            anchor: arg(0).into(),
+            block: crate::text::Block::parse(literal, options.split(',').skip(1).map(str::trim))?,
+        }
+    } else {
+        let reference = |index| {
+            let name = arg(index);
+            identifier(name)?;
+            Ok::<_, String>(name.to_owned())
+        };
+        let pair = || Ok::<_, String>([reference(0)?, reference(1)?]);
+        let triple = || Ok::<_, String>([reference(0)?, reference(1)?, reference(2)?]);
+        match function {
+            "axis" => {
+                let number = |i| arg(i).parse::<f64>().map_err(|_| msg::axis_range());
+                let range = [number(2)?, number(3)?];
+                let span = range[1] - range[0];
+                if !span.is_finite() || span == 0. {
+                    return Err(msg::axis_range().into());
+                }
+                Kind::Axis {
+                    ends: pair()?,
+                    range,
+                    title: crate::text::Block::parse(arg(4), std::iter::empty())?,
+                }
+            }
+            "segment" => Kind::Segment(pair()?),
+            "measure" => Kind::Measure(reference(0)?),
+            "arrow" => Kind::Arrow(pair()?),
+            "midpoint" => Kind::Midpoint(pair()?),
+            "circle" => Kind::Circle(pair()?),
+            "line" => Kind::Line(pair()?),
+            "intersect" => Kind::Intersect(pair()?, choice),
+            "common" => Kind::Common(triple()?),
+            "foot" => Kind::Foot(pair()?),
+            "parallel" => Kind::Parallel(pair()?),
+            "perpendicular" => Kind::Perpendicular(pair()?),
+            "bisector" => Kind::Bisector(triple()?),
+            "linebisector" => Kind::LineBisector(pair()?, choice),
+            "tangent" => Kind::Tangent(pair()?, choice),
+            "angle" => Kind::Angle(triple()?),
+            "rightangle" => Kind::RightAngle(triple()?),
+            "ticks" => Kind::Ticks(reference(0)?, choice),
+            "parallelmark" => Kind::ParallelMark(reference(0)?, choice),
+            "triangle" => Kind::Triangle(triple()?),
+            "incircle" => Kind::Incircle(triple()?),
+            "circumcircle" => Kind::Circumcircle(triple()?),
+            _ => return Err(msg::unknown_construction(function)),
+        }
+    };
+    Ok(Line {
+        declaration: Declaration {
+            name: source[name.clone()].into(),
+            kind,
+            line: number,
+        },
+        name,
+        arguments,
+    })
+}
