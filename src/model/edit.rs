@@ -20,6 +20,17 @@ pub enum Edit {
         document: Document,
     },
     Fit,
+    #[serde(rename = "setSlider")]
+    SetSlider {
+        name: String,
+        value: f64,
+    },
+    #[serde(rename = "setCurve")]
+    SetCurve {
+        name: String,
+        expressions: Vec<String>,
+        domain: [f64; 2],
+    },
     #[serde(rename = "publicationScale")]
     PublicationScale {
         #[serde(deserialize_with = "Deserialize::deserialize")]
@@ -85,6 +96,26 @@ impl Scene {
         let replacing = matches!(edit, Edit::Apply { .. });
         let source = match edit {
             Edit::Apply { source } => source,
+            Edit::SetSlider { name, value } => {
+                self.editable(&name)?;
+                let source = syntax::set_slider(&self.doc.source, &name, value)?;
+                if source == self.doc.source {
+                    return Ok(());
+                }
+                source
+            }
+            Edit::SetCurve {
+                name,
+                expressions,
+                domain,
+            } => {
+                self.editable(&name)?;
+                let source = syntax::set_curve(&self.doc.source, &name, &expressions, domain)?;
+                if source == self.doc.source {
+                    return Ok(());
+                }
+                source
+            }
             Edit::PublicationScale { publication } => {
                 if let Some(scale) = &publication {
                     scale.validate()?;

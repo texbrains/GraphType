@@ -16,13 +16,16 @@ pub(super) fn geometry_diagnostics(scene: &Scene, list: &DisplayList) -> Value {
 pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Option<Value> {
     let items = &scene.document().objects;
     match &d.kind {
-        Kind::Scalar { .. } => {
+        Kind::Scalar { expression, .. } => {
             let value = match scene.shape(&d.name) {
                 Some(Shape::Scalar(value)) => Some(value),
                 _ => None,
             };
-            Some(json!({"value": value}))
+            Some(json!({"value": value, "expression": expression.source()}))
         }
+        Kind::Slider { value, range, step } => Some(json!({
+            "value": value, "slider":{"min":range[0],"max":range[1],"step":step}
+        })),
         Kind::Coordinates {
             origin,
             x_range,
@@ -37,10 +40,35 @@ pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Optio
                                  "xRange":x_range,"yRange":y_range,"scale":scale,
                                  "defined":scene.shape(&d.name).is_some()}}))
         }
-        Kind::Function { inputs, domain, .. } => Some(
+        Kind::Function {
+            expression,
+            inputs,
+            domain,
+        }
+        | Kind::Polar {
+            expression,
+            inputs,
+            domain,
+        } => Some(
             json!({"plot":{"coordinateId":items[&inputs[0]].id,"domain":domain,
-                                 "defined":scene.shape(&d.name).is_some()}}),
+                           "expressions":[expression.source()],
+                           "latex":d.kind.curve_latex(&d.name),
+                           "defined":scene.shape(&d.name).is_some()}}),
         ),
+        Kind::Parametric {
+            x_expression,
+            y_expression,
+            inputs,
+            domain,
+        } => Some(
+            json!({"plot":{"coordinateId":items[&inputs[0]].id,"domain":domain,
+                           "expressions":[x_expression.source(),y_expression.source()],
+                           "latex":d.kind.curve_latex(&d.name),
+                           "defined":scene.shape(&d.name).is_some()}}),
+        ),
+        Kind::CurveLabel { inputs } => Some(json!({
+            "curveLabel":{"anchorId":items[&inputs[0]].id,"curveId":items[&inputs[1]].id}
+        })),
         _ => None,
     }
 }

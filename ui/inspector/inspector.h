@@ -10,6 +10,7 @@
 #include <QStringList>
 #include <QWidget>
 #include <utility>
+#include <functional>
 
 class QCheckBox;
 class QDialog;
@@ -17,6 +18,8 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTabWidget;
+class QSlider;
+class QVBoxLayout;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -41,6 +44,9 @@ public:
     bool selectedCanMeasure() const;
     bool selectedHasRenderable() const;
     QStringList pointNames() const;
+    QStringList curveNames() const;
+    bool isSliderDragging() const { return sliderGesture != 0; }
+    void cancelSliderDrag();
     QMap<QString, QJsonObject> coordinateSystems() const;
     QString nameOf(qint64 id) const;
     QString objectTip(qint64 id) const;
@@ -74,6 +80,10 @@ signals:
     void hoverRequested(qint64 id);
     void contextRequested(qint64 id, QPoint globalPosition);
     void editRequested(const QJsonObject &command);
+    void sliderMoved(const QJsonObject &command, bool preview);
+    void sliderCancelled();
+    void curveEditRequested(const QJsonObject &command, std::function<void(bool)> done);
+    void curvePreviewRequested(const QJsonObject &command, QLabel *target);
 
 private:
     struct Object {
@@ -91,7 +101,7 @@ private:
         bool manual = false;
 
         bool isLabel() const {
-            return kind == "formula" || kind == "text" || kind == "legend" || kind == "measure";
+            return kind == "formula" || kind == "text" || kind == "legend" || kind == "measure" || kind == "curvelabel";
         }
         bool isPoint() const {
             return kind == "point" || kind == "midpoint" || kind == "intersect" || kind == "foot";
@@ -99,6 +109,13 @@ private:
         QColor color() const { return QColor(appearance.value("color").toString()); }
     };
     void buildProperties();
+    void buildNumericalControls(QVBoxLayout *side);
+    void updateNumericalControls();
+    void updateNumericalEnabled();
+    void retranslateNumerical();
+    void editCurve();
+    double sliderValueAt(int position) const;
+    bool sliderEvent(QObject *watched, QEvent *event);
     QPointer<QDialog> inputDialog;
     void updateAppearance(Object &object, const QJsonObject &item);
     void rebuild(const QJsonArray &rows, const QList<qint64> &selection, qint64 primary, bool newDocument);
@@ -141,4 +158,18 @@ private:
     qint64 hovered = 0;
     qint64 pressedEye = 0;
     bool draft = false;
+    QWidget *numericalControls;
+    QWidget *sliderControls;
+    QSlider *sliderThumb;
+    QLabel *sliderBounds;
+    QLineEdit *sliderExact;
+    QPushButton *sliderApply;
+    QLabel *curveExpression;
+    QPushButton *curveEditButton;
+    qint64 sliderGesture = 0;
+    int sliderStartPosition = 0;
+    double sliderMinimum = 0., sliderMaximum = 1., sliderStep = 1.;
+    double sliderCommitted = 0.;
+    bool sliderPreviewSent = false;
+    bool busy = false;
 };

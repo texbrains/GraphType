@@ -81,16 +81,36 @@ pub fn remove_lines(source: &str, removed: &HashSet<usize>) -> String {
     result
 }
 
+fn captures_local(kind: &Kind, from: &str, to: &str) -> bool {
+    let matching_scope = matches!(
+        (kind, to),
+        (Kind::Parametric { .. }, "t")
+            | (Kind::Polar { .. }, "theta")
+            | (Kind::Function { .. }, "x")
+    );
+    matching_scope && from != to && kind.references().iter().skip(1).any(|name| name == from)
+}
+
 pub fn rename(source: &str, from: &str, to: &str) -> Result<String, String> {
     let (lines, _) = read(source)?;
     let target_decl = &find(&lines, from)?.declaration;
     let target = target_decl.line;
-    if matches!(target_decl.kind, Kind::Scalar { .. }) && matches!(to, "x" | "pi" | "e") {
+    if matches!(target_decl.kind, Kind::Scalar { .. } | Kind::Slider { .. })
+        && matches!(to, "x" | "pi" | "e")
+    {
         return Err(msg::line(target, msg::reserved_scalar_name()));
     }
     identifier(to).map_err(|message| msg::line(target, message))?;
     if from != to && lines.iter().any(|line| line.declaration.name == to) {
         return Err(msg::line(target, msg::duplicate_name(to)));
+    }
+    for line in &lines {
+        if captures_local(&line.declaration.kind, from, to) {
+            return Err(msg::line(
+                line.declaration.line,
+                msg::captured_curve_variable(from, to),
+            ));
+        }
     }
     let mut result = String::with_capacity(source.len());
     let mut start = 0;
@@ -117,6 +137,16 @@ pub(crate) fn instantiate(
     let (lines, _) = read(source)?;
     let mut patches = Vec::new();
     for line in lines {
+        for from in line.declaration.kind.references().iter().skip(1) {
+            if let Some(to) = names.get(from) {
+                if captures_local(&line.declaration.kind, from, to) {
+                    return Err(msg::line(
+                        line.declaration.line,
+                        msg::captured_curve_variable(from, to),
+                    ));
+                }
+            }
+        }
         let count = line.declaration.kind.references().len();
         for span in std::iter::once(line.name).chain(line.arguments.iter().take(count).cloned()) {
             let name = &source[span.clone()];
@@ -142,5 +172,89 @@ pub(crate) fn instantiate(
     for (span, replacement) in patches.into_iter().rev() {
         result.replace_range(span, &replacement);
     }
+    Ok(result)
+}
+
+/// Replace only the slider's current-value literal; step defines UI dragging,
+/// not the set of valid typed real values.
+pub fn set_slider(source: &str, name: &str, value: f64) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let line = find(&lines, name)?;
+    let Kind::Slider {
+        value: old, range, ..
+    } = line.declaration.kind
+    else {
+        return Err(msg::line(line.declaration.line, msg::not_slider(name)));
+    };
+    if !value.is_finite() || !(range[0]..=range[1]).contains(&value) {
+        return Err(msg::line(line.declaration.line, msg::slider_value()));
+    }
+    if value == old {
+        return Ok(source.to_owned());
+    }
+    let mut result = source.to_owned();
+    result.replace_range(line.edit_fields[0].clone(), &value.to_string());
+    check_source_budget(result.len())?;
+    Ok(result)
+}
+
+/// Update only expression and domain argument spans. A fresh compile by the
+/// editor validates dependencies and lock rules before committing the draft.
+pub fn set_curve(
+    source: &str,
+    name: &str,
+    expressions: &[String],
+    domain: [f64; 2],
+) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let line = find(&lines, name)?;
+    let (old_domain, expected) = match &line.declaration.kind {
+        Kind::Function { domain, .. } | Kind::Polar { domain, .. } => (*domain, 1),
+        Kind::Parametric { domain, .. } => (*domain, 2),
+        _ => {
+            return Err(msg::line(
+                line.declaration.line,
+                msg::not_function_curve(name),
+            ))
+        }
+    };
+    let error = |reason: String| msg::line(line.declaration.line, reason);
+    if expressions.len() != expected {
+        return Err(error(msg::curve_expression_count(expected)));
+    }
+    if !domain.iter().all(|v| v.is_finite())
+        || domain[0] >= domain[1]
+        || !(domain[1] - domain[0]).is_finite()
+    {
+        return Err(error(msg::plot_domain().into()));
+    }
+    let mut patches = Vec::new();
+    for (i, expression) in expressions.iter().enumerate() {
+        if expression.chars().any(|ch| {
+            (ch.is_control() && ch != '\t')
+                || matches!(ch, '\u{2028}' | '\u{2029}' | '\u{fdd0}' | '\u{fdd1}')
+        }) {
+            return Err(error(msg::curve_expression_line().into()));
+        }
+        let expression = expression.trim();
+        crate::numeric::Expr::parse(expression).map_err(error)?;
+        let span = line.edit_fields[i + 1].clone();
+        if source[span.clone()] != *expression {
+            patches.push((span, expression.to_owned()));
+        }
+    }
+    for (i, value) in domain.into_iter().enumerate() {
+        if value != old_domain[i] {
+            patches.push((
+                line.edit_fields[expected + 1 + i].clone(),
+                value.to_string(),
+            ));
+        }
+    }
+    let mut result = source.to_owned();
+    for (span, value) in patches.into_iter().rev() {
+        result.replace_range(span, &value);
+    }
+    check_source_budget(result.len())?;
     Ok(result)
 }

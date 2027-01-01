@@ -127,16 +127,25 @@ pub(super) fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
                     ));
                 }
             }
-            Kind::Scalar { expression, .. } | Kind::Function { expression, .. } => {
+            Kind::Scalar { expression, .. }
+            | Kind::Function { expression, .. }
+            | Kind::Polar { expression, .. } => {
                 numeric_nodes += expression.node_count();
-                if numeric_nodes > MAX_NUMERIC_NODES {
-                    return Err(msg::line(
-                        number,
-                        msg::numeric_node_budget(MAX_NUMERIC_NODES),
-                    ));
-                }
+            }
+            Kind::Parametric {
+                x_expression,
+                y_expression,
+                ..
+            } => {
+                numeric_nodes += x_expression.node_count() + y_expression.node_count();
             }
             _ => {}
+        }
+        if numeric_nodes > MAX_NUMERIC_NODES {
+            return Err(msg::line(
+                number,
+                msg::numeric_node_budget(MAX_NUMERIC_NODES),
+            ));
         }
         let name = &source[line.name.clone()];
         if names.insert(name, lines.len()).is_some() {

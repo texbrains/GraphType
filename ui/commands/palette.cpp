@@ -199,6 +199,10 @@ void Studio::showDependents(const QString &name, const QStringList &dependents) 
 void Studio::showExamples() {
     auto *picker = new Picker(this, "exampleLibrary", commands.examples->text(), tr("Search examples"),
                               [this](const QString &id) { openExample(id); });
+    picker->add("curves", tr("Parametric and polar curves"),
+                tr("Explore editable parametric and polar expressions, with a slider."));
+    picker->add("catenoid", tr("Catenoid existence diagram"),
+                tr("Explore the catenoid existence condition and the two solution branches."));
     picker->add("functions", tr("Functions and coordinate systems"),
                 tr("Explore four function plots with independent coordinate systems."));
     picker->add("complete_quadrilateral", tr("Complete quadrilateral"),

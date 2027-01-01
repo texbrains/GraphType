@@ -24,6 +24,7 @@ impl Expr {
             nodes: parser.nodes.into(),
             root,
             variables: parser.variables.into(),
+            source: text.into(),
         })
     }
 }
@@ -201,7 +202,17 @@ impl Parser<'_> {
             return Err(self.error(at, msg::expr_budget()));
         }
         let index = self.nodes.len();
-        self.nodes.push(Node { kind, depth });
+        self.nodes.push(Node {
+            kind,
+            depth,
+            literal: None,
+        });
+        Ok(index)
+    }
+
+    fn number(&mut self, value: f64, token: Token) -> Result<usize, String> {
+        let index = self.push(NodeKind::Number(value), token.start)?;
+        self.nodes[index].literal = Some(token.start..token.end);
         Ok(index)
     }
 
@@ -211,7 +222,7 @@ impl Parser<'_> {
         }
         let first = self.take()?;
         let mut lhs = match first.kind {
-            TokenKind::Number(value) => self.push(NodeKind::Number(value), first.start)?,
+            TokenKind::Number(value) => self.number(value, first)?,
             TokenKind::Identifier => {
                 let name = &self.text[first.start..first.end];
                 if self.peek()?.kind == TokenKind::Open {
@@ -244,7 +255,7 @@ impl Parser<'_> {
                     "e" => Some(std::f64::consts::E),
                     _ => None,
                 } {
-                    self.push(NodeKind::Number(value), first.start)?
+                    self.number(value, first)?
                 } else {
                     let index = self.variables.len();
                     self.variables.push((name.into(), first.start..first.end));

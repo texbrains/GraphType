@@ -54,27 +54,17 @@ StyleEditor::StyleEditor(const QString &name, const QString &kind, const QJsonOb
     setStyleSheet(R"(
         QDialog#styleEditor { background: white; }
         QLabel { color: #535967; }
-        QLineEdit, QAbstractSpinBox, QComboBox {
+        QLineEdit#color, QLineEdit#fill {
             background: #f6f7fa; border: 1px solid #e1e4eb; border-radius: 6px;
             min-height: 30px; padding-left: 8px;
         }
-        QAbstractSpinBox QLineEdit { background: transparent; border: 0; min-height: 0; padding: 0; }
-        QLineEdit:focus, QAbstractSpinBox:focus, QComboBox:focus { border-color: #85a5f8; }
-        QAbstractSpinBox { padding-right: 24px; }
-        QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
-            width: 22px; border: none; margin-right: 2px; background: transparent;
-        }
-        QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: #e7eeff; }
-        QAbstractSpinBox::up-arrow { image: url(:/up.svg); width: 10px; height: 7px; }
-        QAbstractSpinBox::down-arrow { image: url(:/down.svg); width: 10px; height: 7px; }
+        QLineEdit#color:focus, QLineEdit#fill:focus { border-color: #85a5f8; }
         QSlider::groove:horizontal { height: 4px; background: #e1e4eb; border-radius: 2px; }
         QSlider::sub-page:horizontal { background: #3265ed; border-radius: 2px; }
         QSlider::handle:horizontal {
             background: #fff; border: 2px solid #3265ed; border-radius: 7px; width: 10px; margin: -5px 0;
         }
-        QLineEdit:disabled { color: #858b98; }
-        QComboBox::drop-down { border: none; width: 26px; }
-        QComboBox::down-arrow { image: url(:/down.svg); width: 12px; height: 10px; }
+        QLineEdit#color:disabled, QLineEdit#fill:disabled { color: #858b98; }
     )");
 
     auto *body = new QVBoxLayout(this);
@@ -90,6 +80,7 @@ StyleEditor::StyleEditor(const QString &name, const QString &kind, const QJsonOb
     auto number = [&](const QString &title, const QString &key, double initial,
                       double min, double max, double step, double scale = 1.) {
         auto *field = new QDoubleSpinBox;
+        field->setMinimumHeight(30);
         field->setObjectName(key);
         field->setAccessibleName(title);
         field->setRange(min, max);
@@ -103,6 +94,7 @@ StyleEditor::StyleEditor(const QString &name, const QString &kind, const QJsonOb
     };
     auto choice = [&](const QString &title, const QString &key, const QString &fallback) {
         auto *field = new QComboBox;
+        field->setMinimumHeight(30);
         field->setObjectName(key);
         field->setAccessibleName(title);
         field->setIconSize({48, 16});
@@ -118,7 +110,7 @@ StyleEditor::StyleEditor(const QString &name, const QString &kind, const QJsonOb
                     style["defaultPointRadius"].toDouble(), 0.75, 24, 0.25));
     }
     if (style["defaultFontSize"].isDouble()) {
-        const auto title = batch || kind == "formula" || kind == "text" || kind == "axis" || kind == "legend" || kind == "measure"
+        const auto title = batch || kind == "formula" || kind == "curvelabel" || kind == "text" || kind == "axis" || kind == "legend" || kind == "measure"
             ? tr("Font size") : tr("Point name size");
         form->addRow(title, number(title, "fontSize", style["defaultFontSize"].toDouble(), 1, 512, 1));
     } else {
@@ -151,6 +143,7 @@ StyleEditor::StyleEditor(const QString &name, const QString &kind, const QJsonOb
 
     if (kind == "measure") {
         auto *precision = new QSpinBox;
+        precision->setMinimumHeight(30);
         precision->setObjectName("precision");
         precision->setAccessibleName(tr("Decimal places"));
         precision->setRange(0, 9);

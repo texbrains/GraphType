@@ -1,8 +1,8 @@
 //! Plot sampling/cache integrated with the same retained Paint::Mark paths as
 //! canvas, SVG, PDF, EMF and TikZ. No sampled point is a scene declaration.
 use super::{DisplayList, Graphic, Ink, InkKind};
-use crate::numeric::Expr;
-use crate::plot::{sample, CoordinateSystem, PlotSamples, SampleBudget};
+use crate::numeric::{polar_enclosure, Continuity, Expr};
+use crate::plot::{sample, sample_curve, CoordinateSystem, CurveCost, PlotSamples, SampleBudget};
 use crate::{
     messages as msg,
     paint::Paint,
@@ -16,15 +16,27 @@ use std::sync::Arc;
 pub(super) struct CachedPlot {
     coordinates: CoordinateSystem,
     domain: [f64; 2],
-    expression: Expr,
+    expression: CurveExpression,
     values: Vec<f64>,
     pub samples: Arc<PlotSamples>,
 }
 
+#[derive(Clone, PartialEq)]
+enum CurveExpression {
+    Explicit(Expr),
+    Parametric(Expr, Expr),
+    Polar(Expr),
+}
+
 impl CachedPlot {
     pub fn has_domain(&self) -> bool {
-        self.domain[0].max(self.coordinates.x_range[0])
-            < self.domain[1].min(self.coordinates.x_range[1])
+        match self.expression {
+            CurveExpression::Explicit(_) => {
+                self.domain[0].max(self.coordinates.x_range[0])
+                    < self.domain[1].min(self.coordinates.x_range[1])
+            }
+            _ => self.domain[0] < self.domain[1],
+        }
     }
 }
 
@@ -40,13 +52,32 @@ pub(super) fn draw(
     let (frame, quality) = projection;
     let decl = &scene.decls[order];
     let item = &scene.doc.objects[&decl.name];
-    let Kind::Function {
-        expression,
-        inputs,
-        domain,
-    } = &decl.kind
-    else {
-        unreachable!("plot declaration")
+    let (expression, inputs, domain) = match &decl.kind {
+        Kind::Function {
+            expression,
+            inputs,
+            domain,
+        } => (
+            CurveExpression::Explicit(expression.clone()),
+            inputs,
+            domain,
+        ),
+        Kind::Parametric {
+            x_expression,
+            y_expression,
+            inputs,
+            domain,
+        } => (
+            CurveExpression::Parametric(x_expression.clone(), y_expression.clone()),
+            inputs,
+            domain,
+        ),
+        Kind::Polar {
+            expression,
+            inputs,
+            domain,
+        } => (CurveExpression::Polar(expression.clone()), inputs, domain),
+        _ => unreachable!("plot declaration"),
     };
     let Some(Shape::Coordinates(coordinates)) = scene.shape(&inputs[0]) else {
         return Err(msg::point_projection(&decl.name));
@@ -69,7 +100,7 @@ pub(super) fn draw(
     let cached = prior.filter(|old| {
         old.coordinates == coordinates
             && old.domain == *domain
-            && old.expression == *expression
+            && old.expression == expression
             && old.values == values
             && !old.samples.exhausted
             && budget.reserve(old.samples.evaluations, old.samples.work)
@@ -77,23 +108,72 @@ pub(super) fn draw(
     let cache = if let Some(old) = cached {
         old.clone()
     } else {
-        let samples = sample(
-            coordinates,
-            *domain,
-            (width * quality, height * quality),
-            budget,
-            expression.node_count(),
-            |x| {
-                expression
-                    .eval(Some(x), |name| resolve.get(name).copied())
-                    .ok()
-            },
-            |range| expression.enclosure_on(range, |name| resolve.get(name).copied()),
-        );
+        let projected = (width * quality, height * quality);
+        let resolver = |name: &str| resolve.get(name).copied();
+        let samples = match &expression {
+            CurveExpression::Explicit(expression) => sample(
+                coordinates,
+                *domain,
+                projected,
+                budget,
+                expression.node_count(),
+                |x| expression.eval(Some(x), resolver).ok(),
+                |range| expression.enclosure_on(range, resolver),
+            ),
+            CurveExpression::Parametric(x, y) => sample_curve(
+                coordinates,
+                *domain,
+                projected,
+                budget,
+                CurveCost {
+                    evaluations: 2,
+                    work: x.node_count().saturating_add(y.node_count()),
+                },
+                |t| {
+                    Some((
+                        x.eval_local("t", t, resolver).ok()?,
+                        y.eval_local("t", t, resolver).ok()?,
+                    ))
+                },
+                |range| {
+                    [
+                        x.enclosure_on_local("t", range, resolver),
+                        y.enclosure_on_local("t", range, resolver),
+                    ]
+                },
+            ),
+            CurveExpression::Polar(radius) => sample_curve(
+                coordinates,
+                *domain,
+                projected,
+                budget,
+                // Charge the radius AST and the two implicit trig/multiply
+                // operations on every point or interval evaluation.
+                CurveCost {
+                    evaluations: 1,
+                    work: radius.node_count().saturating_add(4),
+                },
+                |theta| {
+                    let r = radius.eval_local("theta", theta, resolver).ok()?;
+                    let (sin, cos) = theta.sin_cos();
+                    Some((r * cos, r * sin))
+                },
+                |range| {
+                    let (status, bounds) = radius.enclosure_on_local("theta", range, resolver);
+                    match bounds.and_then(|b| polar_enclosure(b, range)) {
+                        Some([x, y]) if status == Continuity::Continuous => {
+                            [(status, Some(x)), (status, Some(y))]
+                        }
+                        _ if status == Continuity::Undefined => [(status, None); 2],
+                        _ => [(Continuity::Uncertain, None); 2],
+                    }
+                },
+            ),
+        };
         CachedPlot {
             coordinates,
             domain: *domain,
-            expression: expression.clone(),
+            expression,
             values,
             samples: Arc::new(samples),
         }

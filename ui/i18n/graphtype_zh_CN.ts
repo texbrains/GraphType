@@ -377,6 +377,22 @@
         <translation>函数图像</translation>
     </message>
     <message>
+        <source>Slider</source>
+        <translation>滑块</translation>
+    </message>
+    <message>
+        <source>Parametric curve</source>
+        <translation>参数曲线</translation>
+    </message>
+    <message>
+        <source>Polar curve</source>
+        <translation>极坐标曲线</translation>
+    </message>
+    <message>
+        <source>Expression label</source>
+        <translation>表达式标签</translation>
+    </message>
+    <message>
         <source>Math objects</source>
         <translation>数学对象</translation>
     </message>
@@ -451,6 +467,66 @@
     <message>
         <source>Direction</source>
         <translation>方向角</translation>
+    </message>
+    <message>
+        <source>Enter a finite value within the slider range.</source>
+        <translation>请输入滑块范围内的有限数值。</translation>
+    </message>
+    <message>
+        <source>Slider value</source>
+        <translation>滑块值</translation>
+    </message>
+    <message>
+        <source>Exact slider value</source>
+        <translation>滑块精确值</translation>
+    </message>
+    <message>
+        <source>Set value</source>
+        <translation>设定数值</translation>
+    </message>
+    <message>
+        <source>Edit curve…</source>
+        <translation>编辑曲线…</translation>
+    </message>
+    <message>
+        <source>Range: %1 to %2 · Step: %3</source>
+        <translation>范围：%1 至 %2 · 步长：%3</translation>
+    </message>
+    <message>
+        <source>x(t)</source>
+        <translation>x(t)</translation>
+    </message>
+    <message>
+        <source>y(t)</source>
+        <translation>y(t)</translation>
+    </message>
+    <message>
+        <source>r(theta)</source>
+        <translation>r(θ)</translation>
+    </message>
+    <message>
+        <source>Function of x</source>
+        <translation>x 的函数</translation>
+    </message>
+    <message>
+        <source>Domain minimum</source>
+        <translation>定义域最小值</translation>
+    </message>
+    <message>
+        <source>Domain maximum</source>
+        <translation>定义域最大值</translation>
+    </message>
+    <message>
+        <source>Preview expression</source>
+        <translation>预览表达式</translation>
+    </message>
+    <message>
+        <source>Enter a finite, increasing domain.</source>
+        <translation>请输入有限且递增的定义域。</translation>
+    </message>
+    <message>
+        <source>The expression was rejected. Correct it and try again.</source>
+        <translation>表达式无效。请修正后重试。</translation>
     </message>
     <message>
         <source>Length</source>
@@ -1502,6 +1578,22 @@
         <translation>完全四边形圆系</translation>
     </message>
     <message>
+        <source>Parametric and polar curves</source>
+        <translation>参数曲线与极坐标曲线</translation>
+    </message>
+    <message>
+        <source>Explore editable parametric and polar expressions, with a slider.</source>
+        <translation>探索可编辑的参数与极坐标表达式，并通过滑块调节参数。</translation>
+    </message>
+    <message>
+        <source>Catenoid existence diagram</source>
+        <translation>悬链面存在性示意图</translation>
+    </message>
+    <message>
+        <source>Explore the catenoid existence condition and the two solution branches.</source>
+        <translation>探索悬链面的存在条件与两个解分支。</translation>
+    </message>
+    <message>
         <source>Functions and coordinate systems</source>
         <translation>函数与坐标系</translation>
     </message>
@@ -2218,6 +2310,18 @@
         <translation>坐标系</translation>
     </message>
     <message>
+        <source>Parametric curve</source>
+        <translation>参数曲线</translation>
+    </message>
+    <message>
+        <source>Polar curve</source>
+        <translation>极坐标曲线</translation>
+    </message>
+    <message>
+        <source>Curve type</source>
+        <translation>曲线类型</translation>
+    </message>
+    <message>
         <source>Plot name</source>
         <translation>函数图像名称</translation>
     </message>
@@ -2238,6 +2342,10 @@
         <translation>x 的函数</translation>
     </message>
     <message>
+        <source>y(t)</source>
+        <translation>y(t)</translation>
+    </message>
+    <message>
         <source>Domain minimum</source>
         <translation>定义域最小值</translation>
     </message>
@@ -2250,8 +2358,80 @@
         <translation>定义域（最小值，最大值）</translation>
     </message>
     <message>
+        <source>Rendering expression…</source>
+        <translation>正在渲染表达式…</translation>
+    </message>
+    <message>
         <source>Function plot</source>
         <translation>函数图像</translation>
+    </message>
+    <message>
+        <source>Preview expression</source>
+        <translation>预览表达式</translation>
+    </message>
+    <message>
+        <source>x(t)</source>
+        <translation>x(t)</translation>
+    </message>
+    <message>
+        <source>r(theta)</source>
+        <translation>r(θ)</translation>
+    </message>
+    <message>
+        <source>Curves</source>
+        <translation>曲线</translation>
+    </message>
+    <message>
+        <source>Slider name</source>
+        <translation>滑块名称</translation>
+    </message>
+    <message>
+        <source>Initial value</source>
+        <translation>初始值</translation>
+    </message>
+    <message>
+        <source>Minimum</source>
+        <translation>最小值</translation>
+    </message>
+    <message>
+        <source>Maximum</source>
+        <translation>最大值</translation>
+    </message>
+    <message>
+        <source>Step</source>
+        <translation>步长</translation>
+    </message>
+    <message>
+        <source>Slider</source>
+        <translation>滑块</translation>
+    </message>
+    <message>
+        <source>Label name</source>
+        <translation>标签名称</translation>
+    </message>
+    <message>
+        <source>Anchor point</source>
+        <translation>锚点</translation>
+    </message>
+    <message>
+        <source>Linked curve</source>
+        <translation>关联曲线</translation>
+    </message>
+    <message>
+        <source>The formula follows the linked curve expression automatically.</source>
+        <translation>公式会自动跟随关联曲线的表达式更新。</translation>
+    </message>
+    <message>
+        <source>Expression label</source>
+        <translation>表达式标签</translation>
+    </message>
+    <message>
+        <source>Slider range must increase, step must be positive, and initial value must lie within the range.</source>
+        <translation>滑块范围必须递增，步长必须为正，初始值必须位于范围内。</translation>
+    </message>
+    <message>
+        <source>Create a point and curve before adding an expression label.</source>
+        <translation>请先创建点和曲线，再添加表达式标签。</translation>
     </message>
     <message>
         <source>The function domain must increase.</source>

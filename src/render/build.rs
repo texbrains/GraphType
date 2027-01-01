@@ -54,7 +54,7 @@ impl DisplayList {
                 }
                 if !item.hidden {
                     let failure = match decl.kind {
-                        Kind::Function { .. } => {
+                        Kind::Function { .. } | Kind::Parametric { .. } | Kind::Polar { .. } => {
                             Some(("plot_undefined", msg::plot_undefined(name)))
                         }
                         Kind::Coordinates { .. } => {

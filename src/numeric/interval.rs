@@ -117,6 +117,46 @@ impl Interval {
             hi: (center + margin).next_up().min(1.),
         }
     }
+    /// Tighter endpoint/extrema enclosure for parameterized curves. Expand
+    /// the tested angle by a conservative periodic-reduction ULP margin,
+    /// so a critical point lying on a rounded interval boundary is included.
+    /// Large or wide arguments retain the full conservative trigonometric range.
+    fn trig_extrema(self, cosine: bool) -> Self {
+        let magnitude = self.lo.abs().max(self.hi.abs());
+        if magnitude > 1_000_000. || (self.hi - self.lo).next_up() >= std::f64::consts::TAU {
+            return Self { lo: -1., hi: 1. };
+        }
+        let (a, b) = if cosine {
+            (self.lo.cos(), self.hi.cos())
+        } else {
+            (self.lo.sin(), self.hi.sin())
+        };
+        let padding = 16. * f64::EPSILON;
+        let mut lo = (a.min(b) - padding).next_down().max(-1.);
+        let mut hi = (a.max(b) + padding).next_up().min(1.);
+        let angle_error = (32. * f64::EPSILON * magnitude.max(1.)).next_up();
+        let contains = |critical: f64| {
+            let first = ((self.lo - angle_error - critical) / std::f64::consts::TAU)
+                .next_down()
+                .ceil();
+            let last = ((self.hi + angle_error - critical) / std::f64::consts::TAU)
+                .next_up()
+                .floor();
+            first <= last
+        };
+        let (max_at, min_at) = if cosine {
+            (0., std::f64::consts::PI)
+        } else {
+            (std::f64::consts::FRAC_PI_2, -std::f64::consts::FRAC_PI_2)
+        };
+        if contains(max_at) {
+            hi = 1.;
+        }
+        if contains(min_at) {
+            lo = -1.;
+        }
+        Self { lo, hi }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -235,20 +275,27 @@ fn binary(op: Binary, a: Interval, b: Interval) -> Enclosure {
     }
 }
 
-fn unary(function: Function, x: Interval) -> Enclosure {
+fn unary(function: Function, x: Interval, tight_trig: bool) -> Enclosure {
     if x.is_exact() {
         return Enclosure::from_value(function.unary(x.lo));
     }
+    let trig = |cosine| {
+        if tight_trig {
+            x.trig_extrema(cosine)
+        } else {
+            x.trig(cosine)
+        }
+    };
     match function {
-        Function::Sin => Enclosure::Defined(x.trig(false)),
-        Function::Cos => Enclosure::Defined(x.trig(true)),
+        Function::Sin => Enclosure::Defined(trig(false)),
+        Function::Cos => Enclosure::Defined(trig(true)),
         Function::Tan => {
-            let cosine = x.trig(true);
+            let cosine = trig(true);
             // EvalError rejects a machine-resolution pole as a domain error.
             if cosine.lo <= f64::EPSILON && cosine.hi >= -f64::EPSILON {
                 return Enclosure::Uncertain;
             }
-            Enclosure::rounded(x.trig(false).quotient(cosine))
+            Enclosure::rounded(trig(false).quotient(cosine))
         }
         Function::Sqrt if x.hi < 0. => Enclosure::Undefined,
         Function::Sqrt if x.lo < 0. => Enclosure::Uncertain,
@@ -301,11 +348,20 @@ impl Expr {
         x_range: [f64; 2],
         resolve: impl Fn(&str) -> Option<f64>,
     ) -> (Continuity, Option<[f64; 2]>) {
-        let Some(x) = Interval::new(x_range[0], x_range[1]) else {
+        self.enclosure_on_local("x", x_range, resolve)
+    }
+
+    pub fn enclosure_on_local(
+        &self,
+        local: &str,
+        range: [f64; 2],
+        resolve: impl Fn(&str) -> Option<f64>,
+    ) -> (Continuity, Option<[f64; 2]>) {
+        let Some(x) = Interval::new(range[0], range[1]) else {
             return (Continuity::Uncertain, None);
         };
         let mut remaining = MAX_EVAL_STEPS;
-        match self.enclose(self.root, x, &resolve, &mut remaining) {
+        match self.enclose(self.root, local, x, &resolve, &mut remaining) {
             Enclosure::Defined(v) => (Continuity::Continuous, Some([v.lo, v.hi])),
             Enclosure::Undefined => (Continuity::Undefined, None),
             Enclosure::Uncertain => (Continuity::Uncertain, None),
@@ -319,6 +375,7 @@ impl Expr {
     fn enclose(
         &self,
         index: usize,
+        local: &str,
         x: Interval,
         resolve: &impl Fn(&str) -> Option<f64>,
         remaining: &mut usize,
@@ -331,7 +388,7 @@ impl Expr {
             NodeKind::Number(value) => Enclosure::Defined(Interval::exact(*value)),
             NodeKind::Variable(i) => {
                 let name = &self.variables[*i].0;
-                if name == "x" {
+                if name == local {
                     Enclosure::Defined(x)
                 } else {
                     resolve(name)
@@ -341,16 +398,16 @@ impl Expr {
                         })
                 }
             }
-            NodeKind::Negate(child) => match self.enclose(*child, x, resolve, remaining) {
+            NodeKind::Negate(child) => match self.enclose(*child, local, x, resolve, remaining) {
                 Enclosure::Defined(v) => Enclosure::Defined(v.negate()),
                 other => other,
             },
             NodeKind::Binary(op, a, b) => {
-                let a = self.enclose(*a, x, resolve, remaining);
+                let a = self.enclose(*a, local, x, resolve, remaining);
                 if matches!(a, Enclosure::Undefined) {
                     return a;
                 }
-                let b = self.enclose(*b, x, resolve, remaining);
+                let b = self.enclose(*b, local, x, resolve, remaining);
                 match (a, b) {
                     (Enclosure::Defined(a), Enclosure::Defined(b)) => binary(*op, a, b),
                     (_, Enclosure::Undefined) => Enclosure::Undefined,
@@ -358,22 +415,22 @@ impl Expr {
                 }
             }
             NodeKind::Call(function, args) => {
-                let a = match self.enclose(args[0], x, resolve, remaining) {
+                let a = match self.enclose(args[0], local, x, resolve, remaining) {
                     Enclosure::Defined(a) => a,
                     other => return other,
                 };
                 match function {
                     Function::If => {
                         if a.is_exact() && a.lo == 0. {
-                            self.enclose(args[2], x, resolve, remaining)
+                            self.enclose(args[2], local, x, resolve, remaining)
                         } else if !a.contains_zero() {
-                            self.enclose(args[1], x, resolve, remaining)
+                            self.enclose(args[1], local, x, resolve, remaining)
                         } else {
                             Enclosure::Uncertain
                         }
                     }
                     Function::Min | Function::Max => {
-                        match self.enclose(args[1], x, resolve, remaining) {
+                        match self.enclose(args[1], local, x, resolve, remaining) {
                             Enclosure::Defined(b) => {
                                 let op = if matches!(function, Function::Min) {
                                     f64::min
@@ -388,11 +445,21 @@ impl Expr {
                             other => other,
                         }
                     }
-                    _ => unary(*function, a),
+                    _ => unary(*function, a, local != "x"),
                 }
             }
         }
     }
+}
+
+/// Bound polar radius*cos(theta), radius*sin(theta) using the same
+/// outward-rounded interval policy as expression screening.
+pub(crate) fn polar_enclosure(radius: [f64; 2], theta: [f64; 2]) -> Option<[[f64; 2]; 2]> {
+    let radius = Interval::new(radius[0], radius[1])?;
+    let theta = Interval::new(theta[0], theta[1])?;
+    let x = radius.product(theta.trig_extrema(true))?;
+    let y = radius.product(theta.trig_extrema(false))?;
+    Some([[x.lo, x.hi], [y.lo, y.hi]])
 }
 
 #[cfg(test)]
@@ -491,6 +558,53 @@ mod tests {
                 assert!(y >= lo && y <= hi, "{text} at {x}: {y} outside [{lo},{hi}]");
             }
         }
+    }
+    #[test]
+    fn parameter_trig_extrema_and_polar_bounds_cover_samples_and_critical_points() {
+        let pi = std::f64::consts::PI;
+        for (lo, hi) in [
+            (-2.0, 2.0),
+            (pi / 2. - 0.0001, pi / 2. + 0.0001),
+            (-pi / 2. - 0.0001, -pi / 2. + 0.0001),
+            (2. * pi - 0.0001, 2. * pi + 0.0001),
+            (1.7, 2.),
+            (999999.7, 999999.9),
+            (-999999.9, -999999.7),
+        ] {
+            for function in ["sin", "cos"] {
+                let expr = Expr::parse(&format!("{function}(t)")).unwrap();
+                let (status, bounds) = expr.enclosure_on_local("t", [lo, hi], |_| None);
+                assert_eq!(status, Continuity::Continuous);
+                let [min, max] = bounds.unwrap();
+                for i in 0..=256 {
+                    let t = lo + (hi - lo) * (f64::from(i) / 256.);
+                    let actual = expr.eval_local("t", t, |_| None).unwrap();
+                    assert!(
+                        (min..=max).contains(&actual),
+                        "{function}: {t} => {actual} outside {min}..{max}"
+                    );
+                }
+            }
+            let [[xmin, xmax], [ymin, ymax]] = polar_enclosure([-3., 2.], [lo, hi]).unwrap();
+            for i in 0..=256 {
+                let angle = lo + (hi - lo) * (f64::from(i) / 256.);
+                for r in [-3., 0., 2.] {
+                    assert!((xmin..=xmax).contains(&(r * angle.cos())));
+                    assert!((ymin..=ymax).contains(&(r * angle.sin())));
+                }
+            }
+        }
+        let sin = Expr::parse("sin(t)").unwrap();
+        let (_, tight) = sin.enclosure_on_local("t", [1.4, 1.7], |_| None);
+        let [min, max] = tight.unwrap();
+        assert!(min > 0.98 && max == 1.);
+        assert_eq!(
+            Expr::parse("tan(theta)")
+                .unwrap()
+                .enclosure_on_local("theta", [1.5, 1.7], |_| None)
+                .0,
+            Continuity::Uncertain
+        );
     }
     #[test]
     fn semantic_equality_ignores_spans_but_retains_rename_locations() {

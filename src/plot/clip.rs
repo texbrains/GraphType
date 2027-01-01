@@ -37,3 +37,16 @@ pub(super) fn clip(a: Point, b: Point, [lo, hi]: [f64; 2]) -> Option<[Point; 2]>
             .all(f64::is_finite))
     .then_some([left, right])
 }
+
+/// Clip a finite 2D chord against the mathematical coordinate rectangle.
+/// The existing explicit-function y clip is also used after transposing x;
+/// intersection points are interpolated, never replaced by arbitrary corners.
+pub(super) fn rectangle(a: Point, b: Point, ranges: [[f64; 2]; 2]) -> Option<[Point; 2]> {
+    let [a, b] = clip((a.1, a.0), (b.1, b.0), ranges[0])?;
+    let [a, b] = clip((a.1, a.0), (b.1, b.0), ranges[1])?;
+    // After both intersections, correct any last-bit interpolation rounding
+    // at the already clipped x boundary, not the original offscreen geometry.
+    let within = |(x, y): Point| (x.clamp(ranges[0][0], ranges[0][1]), y);
+    let [a, b] = [within(a), within(b)];
+    (a != b).then_some([a, b])
+}

@@ -5,13 +5,16 @@ mod ast;
 mod eval;
 mod functions;
 mod interval;
+mod latex;
 mod parser;
 
 pub use ast::Expr;
 use ast::{Node, NodeKind};
 pub use eval::EvalError;
 use functions::{Binary, Function};
+pub(crate) use interval::polar_enclosure;
 pub use interval::Continuity;
+pub(crate) use latex::latex_identifier;
 
 const MAX_BYTES: usize = 16 * 1024;
 const MAX_NODES: usize = 1024;

@@ -223,3 +223,56 @@ fn malicious_lengths_nesting_left_chains_and_ast_nodes_are_bounded() {
         Err(EvalError::Budget)
     );
 }
+
+#[test]
+fn local_parameters_and_exact_expression_source_are_independent_of_scalar_names() {
+    let text = " t + theta + x + pi ";
+    let expr = Expr::parse(text).unwrap();
+    assert_eq!(expr.source(), text);
+    let resolve = |name: &str| match name {
+        "t" => Some(3.),
+        "theta" => Some(4.),
+        "x" => Some(5.),
+        _ => None,
+    };
+    let pi = std::f64::consts::PI;
+    assert!((expr.eval_local("t", 1., resolve).unwrap() - (10. + pi)).abs() < 1e-12);
+    assert!((expr.eval_local("theta", 1., resolve).unwrap() - (9. + pi)).abs() < 1e-12);
+    assert!((expr.eval(Some(1.), resolve).unwrap() - (8. + pi)).abs() < 1e-12);
+    assert_eq!(expr, Expr::parse("t+theta+x+pi").unwrap());
+    let (status, range) =
+        Expr::parse("1/(t-a)")
+            .unwrap()
+            .enclosure_on_local("t", [0., 2.], |name| (name == "a").then_some(1.));
+    assert_eq!(status, Continuity::Uncertain);
+    assert!(range.is_none());
+}
+
+#[test]
+fn generated_latex_retains_precedence_constants_and_safe_identifiers() {
+    for (text, latex) in [
+        ("-2^2", "-2^{2}"),
+        ("(-2)^2", r"\left(-2\right)^{2}"),
+        ("(a+b)*c", r"\left(a+b\right)\cdot c"),
+        ("a-(b-c)", r"a-\left(b-c\right)"),
+        ("a/(b+c)", r"\frac{a}{b+c}"),
+        ("(a^b)^c", r"\left(a^{b}\right)^{c}"),
+        ("2e-3", r"2\cdot10^{-3}"),
+        ("pi+e", r"\pi+\mathrm{e}"),
+        (
+            "sin(theta)+rate_2",
+            r"\sin\left(\theta\right)+\mathrm{rate\_2}",
+        ),
+        (
+            "if(t<=0,abs(t),sqrt(t))",
+            r"\operatorname{if}\left(t\le 0,\left|t\right|,\sqrt{t}\right)",
+        ),
+        ("log(100)", r"\log_{10}\left(100\right)"),
+    ] {
+        assert_eq!(Expr::parse(text).unwrap().latex(), latex, "{text}");
+    }
+    let symbolic = Expr::parse("pi").unwrap();
+    let literal = Expr::parse("3.141592653589793").unwrap();
+    assert_eq!(symbolic, literal);
+    assert_ne!(symbolic.latex(), literal.latex());
+}

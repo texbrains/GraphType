@@ -60,13 +60,28 @@ impl Expr {
         resolve: impl Fn(&str) -> Option<f64>,
     ) -> Result<f64, EvalError> {
         let mut remaining = MAX_EVAL_STEPS;
-        self.evaluate(self.root, x, &resolve, &mut remaining)
+        self.evaluate(
+            self.root,
+            x.map(|value| ("x", value)),
+            &resolve,
+            &mut remaining,
+        )
+    }
+
+    pub fn eval_local(
+        &self,
+        local: &str,
+        value: f64,
+        resolve: impl Fn(&str) -> Option<f64>,
+    ) -> Result<f64, EvalError> {
+        let mut remaining = MAX_EVAL_STEPS;
+        self.evaluate(self.root, Some((local, value)), &resolve, &mut remaining)
     }
 
     pub(super) fn evaluate(
         &self,
         index: usize,
-        x: Option<f64>,
+        local: Option<(&str, f64)>,
         resolve: &impl Fn(&str) -> Option<f64>,
         remaining: &mut usize,
     ) -> Result<f64, EvalError> {
@@ -75,30 +90,29 @@ impl Expr {
             NodeKind::Number(value) => *value,
             NodeKind::Variable(i) => {
                 let name = &self.variables[*i].0;
-                (if name == "x" {
-                    x.or_else(|| resolve(name))
-                } else {
-                    resolve(name)
-                })
-                .ok_or_else(|| EvalError::UndefinedVariable(name.clone()))?
+                local
+                    .filter(|(symbol, _)| *symbol == name)
+                    .map(|(_, value)| value)
+                    .or_else(|| resolve(name))
+                    .ok_or_else(|| EvalError::UndefinedVariable(name.clone()))?
             }
-            NodeKind::Negate(child) => -self.evaluate(*child, x, resolve, remaining)?,
+            NodeKind::Negate(child) => -self.evaluate(*child, local, resolve, remaining)?,
             NodeKind::Binary(op, a, b) => {
-                let a = self.evaluate(*a, x, resolve, remaining)?;
-                let b = self.evaluate(*b, x, resolve, remaining)?;
+                let a = self.evaluate(*a, local, resolve, remaining)?;
+                let b = self.evaluate(*b, local, resolve, remaining)?;
                 op.eval(a, b)?
             }
             NodeKind::Call(forward, args) => {
-                let a = self.evaluate(args[0], x, resolve, remaining)?;
+                let a = self.evaluate(args[0], local, resolve, remaining)?;
                 match forward {
                     // Do not evaluate the unused branch: its domain, variable
                     // errors and step cost must not affect the selected branch.
                     Function::If => {
                         let branch = if a != 0. { 1 } else { 2 };
-                        self.evaluate(args[branch], x, resolve, remaining)?
+                        self.evaluate(args[branch], local, resolve, remaining)?
                     }
-                    Function::Min => a.min(self.evaluate(args[1], x, resolve, remaining)?),
-                    Function::Max => a.max(self.evaluate(args[1], x, resolve, remaining)?),
+                    Function::Min => a.min(self.evaluate(args[1], local, resolve, remaining)?),
+                    Function::Max => a.max(self.evaluate(args[1], local, resolve, remaining)?),
                     _ => forward.unary(a)?,
                 }
             }

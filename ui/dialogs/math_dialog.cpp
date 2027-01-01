@@ -15,6 +15,11 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
+#include <QSvgRenderer>
+#include <QPainter>
+#include <QPointer>
+#include <utility>
+#include <functional>
 #include <QScrollArea>
 #include <QTabWidget>
 #include <QVBoxLayout>
@@ -179,7 +184,8 @@ struct CoordinateFields {
 class MathDialog final : public QDialog {
 public:
     MathDialog(QWidget *parent, const QSet<QString> &used, const QStringList &points,
-               const QMap<QString, QJsonObject> &systems, const QString &selected)
+               const QMap<QString, QJsonObject> &systems, const QStringList &curves, const QString &selected,
+               std::function<void(const QJsonObject &, QLabel *)> previewRequest)
         : QDialog(parent), existing(used), coordinates("coords", points, used, selected),
           plotCoordinates("plotCoords", points, used, selected) {
         setObjectName("mathDialog");
@@ -201,6 +207,12 @@ public:
 
         auto *plotPage = new QWidget;
         auto *plotForm = new QFormLayout(plotPage);
+        curveType = new QComboBox;
+        curveType->setObjectName("curveType");
+        curveType->addItem(Studio::tr("Function plot"), "plot");
+        curveType->addItem(Studio::tr("Parametric curve"), "parametric");
+        curveType->addItem(Studio::tr("Polar curve"), "polar");
+        plotForm->addRow(Studio::tr("Curve type"), curveType);
         plotName = field("plotName", nextName("f", used));
         plotForm->addRow(Studio::tr("Plot name"), plotName);
         plotCoordinate = new QComboBox;
@@ -219,6 +231,10 @@ public:
         plotExpression = field("plotExpression", "sin(x)");
         plotExpression->setPlaceholderText("a*sin(x)");
         plotForm->addRow(Studio::tr("Function of x"), plotExpression);
+        plotExpressionLabel = qobject_cast<QLabel *>(plotForm->labelForField(plotExpression));
+        secondExpression = field("curveSecondExpression", "sin(t)");
+        plotForm->addRow(Studio::tr("y(t)"), secondExpression);
+        secondExpressionLabel = qobject_cast<QLabel *>(plotForm->labelForField(secondExpression));
         domainMin = numeric("plotDomainMin", -6.);
         domainMax = numeric("plotDomainMax", 6.);
         domainMin->setAccessibleName(Studio::tr("Domain minimum"));
@@ -228,21 +244,96 @@ public:
             const auto name = plotCoordinate->currentData().toString();
             newSystem->setVisible(name.isEmpty());
             const auto range = systems.value(name)["xRange"].toArray();
+            if (curveType->currentData().toString() != "plot") return;
             domainMin->setText(range.size() == 2 ? number(range[0].toDouble()) : plotCoordinates.xMin->text());
             domainMax->setText(range.size() == 2 ? number(range[1].toDouble()) : plotCoordinates.xMax->text());
         };
         connect(plotCoordinate, &QComboBox::currentIndexChanged, this, systemChanged);
         connect(plotCoordinates.xMin, &QLineEdit::textChanged, this, [this](const QString &value) {
-            domainMin->setText(value);
+            if (curveType->currentData().toString() == "plot") domainMin->setText(value);
         });
         connect(plotCoordinates.xMax, &QLineEdit::textChanged, this, [this](const QString &value) {
-            domainMax->setText(value);
+            if (curveType->currentData().toString() == "plot") domainMax->setText(value);
         });
+        auto *previewTarget = new QLabel;
+        previewTarget->setObjectName("mathCurvePreview");
+        previewTarget->setTextFormat(Qt::PlainText);
+        previewTarget->setWordWrap(true);
+        previewTarget->setAlignment(Qt::AlignCenter);
+        auto *preview = new QPushButton(Studio::tr("Preview expression"));
+        preview->setObjectName("mathPreview");
+        plotForm->addRow(preview);
+        plotForm->addRow(previewTarget);
+        auto typeChanged = [this, systemChanged, used, previewTarget] {
+            const auto kind = curveType->currentData().toString();
+            const bool parametric = kind == "parametric";
+            const bool polar = kind == "polar";
+            const bool function = !parametric && !polar;
+            plotName->setText(nextName(function ? "f" : parametric ? "c" : "r", used));
+            plotExpression->setText(function ? "sin(x)" : parametric ? "cos(t)" : "1+cos(theta)");
+            plotExpression->setPlaceholderText(function ? "a*sin(x)" : parametric ? "a*cos(t)" : "a*cos(theta)");
+            plotExpressionLabel->setText(function ? Studio::tr("Function of x") :
+                                         parametric ? Studio::tr("x(t)") : Studio::tr("r(theta)"));
+            secondExpression->setVisible(parametric);
+            secondExpressionLabel->setVisible(parametric);
+            if (function) systemChanged();
+            else {
+                domainMin->setText("0");
+                domainMax->setText("6.283185307179586");
+            }
+            previewTarget->clear();
+            previewTarget->setProperty("curvePreviewRequest", previewTarget->property("curvePreviewRequest").toULongLong() + 1);
+        };
+        connect(curveType, &QComboBox::currentIndexChanged, this, typeChanged);
+        connect(preview, &QPushButton::clicked, this, [this, previewRequest, previewTarget] {
+            QJsonArray expressions{plotExpression->text().trimmed()};
+            if (curveType->currentData().toString() == "parametric")
+                expressions.append(secondExpression->text().trimmed());
+            previewRequest({{"op", "curvePreview"}, {"kind", curveType->currentData().toString()},
+                            {"name", plotName->text().trimmed()}, {"expressions", expressions}}, previewTarget);
+        });
+        for (auto *edit : {plotExpression, secondExpression, plotName})
+            connect(edit, &QLineEdit::textChanged, previewTarget, [previewTarget] {
+                previewTarget->setProperty("curvePreviewRequest", previewTarget->property("curvePreviewRequest").toULongLong() + 1);
+                previewTarget->clear();
+            });
+        typeChanged();
         auto *plotScroll = new QScrollArea;
         plotScroll->setWidgetResizable(true);
         plotScroll->setFrameShape(QFrame::NoFrame);
         plotScroll->setWidget(plotPage);
-        tabs->addTab(plotScroll, Studio::tr("Function plot"));
+        tabs->addTab(plotScroll, Studio::tr("Curves"));
+        auto *sliderPage = new QWidget;
+        auto *sliderForm = new QFormLayout(sliderPage);
+        sliderName = field("sliderName", nextName("a", used));
+        sliderInitial = field("sliderInitial", "0.55");
+        sliderMin = field("sliderMin", "0.2");
+        sliderMax = field("sliderMax", "0.75");
+        sliderStep = field("sliderStep", "0.005");
+        sliderForm->addRow(Studio::tr("Slider name"), sliderName);
+        sliderForm->addRow(Studio::tr("Initial value"), sliderInitial);
+        sliderForm->addRow(Studio::tr("Minimum"), sliderMin);
+        sliderForm->addRow(Studio::tr("Maximum"), sliderMax);
+        sliderForm->addRow(Studio::tr("Step"), sliderStep);
+        tabs->addTab(sliderPage, Studio::tr("Slider"));
+        auto *labelPage = new QWidget;
+        auto *labelForm = new QFormLayout(labelPage);
+        labelName = field("curveLabelName", nextName("L", used));
+        labelAnchor = new QComboBox;
+        labelAnchor->setObjectName("curveLabelAnchor");
+        for (const auto &point : points) labelAnchor->addItem(point, point);
+        if (const int index = labelAnchor->findData(selected); index >= 0) labelAnchor->setCurrentIndex(index);
+        labelCurve = new QComboBox;
+        labelCurve->setObjectName("curveLabelCurve");
+        for (const auto &curve : curves) labelCurve->addItem(curve, curve);
+        if (const int index = labelCurve->findData(selected); index >= 0) labelCurve->setCurrentIndex(index);
+        labelForm->addRow(Studio::tr("Label name"), labelName);
+        labelForm->addRow(Studio::tr("Anchor point"), labelAnchor);
+        labelForm->addRow(Studio::tr("Linked curve"), labelCurve);
+        auto *labelHint = new QLabel(Studio::tr("The formula follows the linked curve expression automatically."));
+        labelHint->setWordWrap(true);
+        labelForm->addRow(labelHint);
+        tabs->addTab(labelPage, Studio::tr("Expression label"));
         systemChanged();
         layout->addWidget(tabs);
         error = new QLabel;
@@ -288,6 +379,25 @@ private:
         } else if (tabs->currentIndex() == 1) {
             if (auto e = coordinates.build(lines, primary, used); !e.isEmpty())
                 return e;
+        } else if (tabs->currentIndex() == 3) {
+            primary = sliderName->text().trimmed();
+            if (auto e = checkName(primary, used); !e.isEmpty()) return e;
+            double initial, lo, hi, step;
+            if (!readNumber(sliderInitial, initial) || !readNumber(sliderMin, lo) ||
+                !readNumber(sliderMax, hi) || !readNumber(sliderStep, step))
+                return Studio::tr("Enter finite numbers in decimal or scientific notation.");
+            if (!(lo < hi && initial >= lo && initial <= hi && step > 0.))
+                return Studio::tr("Slider range must increase, step must be positive, and initial value must lie within the range.");
+            lines << QString("%1 = slider(%2, %3, %4, %5)").arg(primary, literal(sliderInitial),
+                       literal(sliderMin), literal(sliderMax), literal(sliderStep));
+        } else if (tabs->currentIndex() == 4) {
+            primary = labelName->text().trimmed();
+            if (auto e = checkName(primary, used); !e.isEmpty()) return e;
+            const auto anchor = labelAnchor->currentData().toString();
+            const auto curve = labelCurve->currentData().toString();
+            if (anchor.isEmpty() || curve.isEmpty())
+                return Studio::tr("Create a point and curve before adding an expression label.");
+            lines << QString("%1 = curvelabel(%2, %3)").arg(primary, anchor, curve);
         } else {
             primary = plotName->text().trimmed();
             if (auto e = checkName(primary, used); !e.isEmpty())
@@ -304,8 +414,15 @@ private:
                 return Studio::tr("Enter finite numbers in decimal or scientific notation.");
             if (!(minimum < maximum))
                 return Studio::tr("The function domain must increase.");
-            lines << QString("%1 = plot(%2, %3, %4, %5)")
-                .arg(primary, coordinate, expression, literal(domainMin), literal(domainMax));
+            const auto kind = curveType->currentData().toString();
+            QString expr = expression;
+            if (kind == "parametric") {
+                const auto second = secondExpression->text().trimmed();
+                if (auto e = checkExpression(second); !e.isEmpty()) return e;
+                expr += ", " + second;
+            }
+            lines << QString("%1 = %2(%3, %4, %5, %6)")
+                .arg(primary, kind, coordinate, expr, literal(domainMin), literal(domainMax));
         }
         declarations = lines.join('\n');
         return {};
@@ -315,7 +432,9 @@ private:
     CoordinateFields coordinates, plotCoordinates;
     QTabWidget *tabs;
     QLineEdit *scalarName, *scalarExpression, *plotName, *plotExpression;
-    QComboBox *plotCoordinate;
+    QComboBox *plotCoordinate, *curveType, *labelAnchor, *labelCurve;
+    QLabel *plotExpressionLabel, *secondExpressionLabel;
+    QLineEdit *secondExpression, *sliderName, *sliderInitial, *sliderMin, *sliderMax, *sliderStep, *labelName;
     QLineEdit *domainMin, *domainMax;
     QLabel *error;
 };
@@ -326,7 +445,8 @@ void Studio::showMathDialog() {
         return;
     const auto names = document["objects"].toObject().keys();
     auto *dialog = new MathDialog(this, QSet<QString>(names.cbegin(), names.cend()), panel->pointNames(),
-                                  panel->coordinateSystems(), panel->nameOf(panel->selectedId()));
+                                  panel->coordinateSystems(), panel->curveNames(), panel->nameOf(panel->selectedId()),
+                                  [this](const QJsonObject &command, QLabel *target) { previewCurve(command, target); });
     connect(dialog, &QDialog::accepted, this, [this, dialog] {
         const auto text = dialog->declarations;
         const auto name = dialog->primary;
@@ -344,4 +464,43 @@ void Studio::showMathDialog() {
         });
     });
     panel->openInput(dialog);
+}
+
+
+void Studio::previewCurve(const QJsonObject &command, QLabel *target) {
+    if (!idle() || pending() || session.busy()) return;
+    const QPointer<QLabel> guard(target);
+    const auto token = target->property("curvePreviewRequest").toULongLong() + 1;
+    target->setProperty("curvePreviewRequest", token);
+    target->setText(tr("Rendering expression…"));
+    session.enqueue([command, guard, token](Step step) {
+        step.request(command, [step, guard, token](const QJsonObject &reply) {
+            const bool ok = reply["ok"].toBool();
+            if (guard && guard->property("curvePreviewRequest").toULongLong() == token) {
+                if (!ok) {
+                    guard->setText(reply["error"].toString());
+                } else {
+                    const auto latex = reply["latex"].toString();
+                    QSvgRenderer renderer(reply["svg"].toString().toUtf8());
+                    const auto size = renderer.defaultSize();
+                    if (renderer.isValid() && !size.isEmpty()) {
+                        QSize display = size;
+                        display.scale(QSize(340, 90), Qt::KeepAspectRatio);
+                        QPixmap pixmap(QSize(display.width() * 2, display.height() * 2));
+                        pixmap.fill(Qt::transparent);
+                        QPainter painter(&pixmap);
+                        renderer.render(&painter);
+                        painter.end();
+                        pixmap.setDevicePixelRatio(2.);
+                        guard->setPixmap(pixmap);
+                        guard->setToolTip(latex);
+                        guard->setAccessibleName(latex);
+                    } else {
+                        guard->setText(latex);
+                    }
+                }
+            }
+            step.finish(ok);
+        });
+    });
 }

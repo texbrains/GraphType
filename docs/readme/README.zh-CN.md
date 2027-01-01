@@ -77,7 +77,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 自由画布不受参考图纸边界限制。可搜索并折叠对象分组、折叠源码章节与属性，按 `F` 适配图形视图，或切换图纸预览。支持临时网格与几何吸附、智能辅助线、六种对齐和等中心／等边缘间隙分布。导出可选自动、当前视图、原始图纸或自定义范围，指定实际尺寸或固定文档比例尺，并在软件内一站式选择打印机、实时预览与打印。[工作区指南](../workspace.md)
 
-通过「数学…」面板或源码可创建标量表达式 `a=scalar(2)`、独立坐标系 `cs=coords(O,-6,6,-4,4,1,1)` 与显函数图 `f=plot(cs,a*sin(x),-6,6)`。自适应采样结合区间检查处理无定义区间与间断；原生图稿保留可编辑表达式而不是采样点。参见[函数示例](../../examples/functions.gtype)及[数值语言](../08-language.md#可执行的数值表达式与显函数)。
+通过「数学…」面板或源码可创建标量表达式 `a=scalar(2)`、独立坐标系 `cs=coords(O,-6,6,-4,4,1,1)` 与显函数图 `f=plot(cs,a*sin(x),-6,6)`。自适应采样结合区间检查处理无定义区间与间断；原生图稿保留可编辑表达式而不是采样点。参见[函数示例](../../examples/functions.gtype)及[数值语言](../08-language.md#可执行的数值表达式与显函数)。也可通过数学面板创建 `slider`、`parametric`、`polar` 与 `curvelabel`，在属性区直接拖动参数、编辑表达式和定义域并预览实际数学排版。极坐标曲线绘于直角坐标系，独立极坐标网格仍待实现。
 
 Windows 下可在「文件 → 注册 .gtype 文件关联…」注册当前程序及其同款软件图标（也可运行 `GraphTypeStudio.exe --register-file-association`）。双击关联的图稿直接打开；如果已有默认应用，由系统「打开方式」选择。拖入 `.gtype` 文件可打开到空白画布，或选择新窗口、替换当前图稿、追加到当前图稿；文件菜单也提供「追加图稿…」。追加保留双方的可编辑构造与样式，自动重命名冲突对象，并支持一次撤销。
 
@@ -104,6 +104,17 @@ Windows 下可在「文件 → 注册 .gtype 文件关联…」注册当前程�
 </p>
 
 [functions.gtype](../../examples/functions.gtype) · [数值语言](../08-language.md#可执行的数值表达式与显函数)
+
+
+### 参数曲线、极坐标与联动参数
+
+一个滑块驱动椭圆、玫瑰线与心形线，另外展示 Lissajous 曲线；数学公式标注引用曲线 AST，修改表达式自动重排。
+
+<p align="center">
+<a href="../assets/curves.svg"><img src="../assets/curves.svg" width="760" alt="参数曲线与极坐标曲线"></a>
+</p>
+
+[curves.gtype](../../examples/curves.gtype) · [悬链面存在性示例](../../examples/catenoid.gtype) · [悬链面 SVG](../assets/catenoid.svg)
 
 <a id="mcp"></a>
 

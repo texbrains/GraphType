@@ -65,11 +65,11 @@ qt_add_translations(GraphTypeUi
     LUPDATE_OPTIONS -locations none -no-obsolete)
 
 qt_add_resources(GraphTypeUi "graphtype_brand"
-    PREFIX "/" BASE "ui/icons" FILES ui/icons/texbrains.svg ui/icons/wordmark.svg ui/icons/down.svg ui/icons/up.svg)
+    PREFIX "/" BASE "ui/icons" FILES ui/icons/texbrains.svg ui/icons/wordmark.svg)
 
 qt_add_resources(GraphTypeUi "graphtype_examples"
     PREFIX "/examples" BASE "examples" FILES
-    examples/complete_quadrilateral.gtype examples/feuerbach.gtype examples/functions.gtype examples/midline.txt examples/measurements.txt examples/similar.txt examples/inscribed.txt
+    examples/complete_quadrilateral.gtype examples/feuerbach.gtype examples/functions.gtype examples/curves.gtype examples/catenoid.gtype examples/midline.txt examples/measurements.txt examples/similar.txt examples/inscribed.txt
     examples/tangents.txt examples/orthocenter.txt
     examples/triangle.txt examples/circles.txt examples/incline.txt examples/axes.txt)
 

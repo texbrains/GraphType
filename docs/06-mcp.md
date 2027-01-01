@@ -99,6 +99,9 @@ f=plot(cs,a*sin(x),-6,6)
 
 `scene.inspect` 的对象行包含标量 `value`（无定义为 null）、坐标系 `coord`（`originId`、`origin`、`xRange`、`yRange`、`scale`、`defined`）及函数图 `plot`（`coordinateId`、`domain`、`defined`）。`defined` 指计算的命名输入可用，不等价于函数在整个区间都有定义；采样结果和出版检查另行报告。数值或绘图警告在 `geometryDiagnostics` 中带稳定原因码、对象 ID 和行号，原本地化 `warnings` 仍存在。MCP 预览不改变已确认修订或保存内容，`render.preview` 仍只导出已确认图稿。
 
+
+`slider` rows add `value` and `slider:{min,max,step}` (finite editable values). Plot, parametric and polar rows share `plot` with `coordinateId`, `domain`, `defined`, `expressions` (one string for explicit/polar, two for parametric) and generated `latex`. A `curvelabel` row identifies its `curveLabel:{anchorId,curveId}`. Use `{"op":"setSlider","name":"a","value":1.5}` or `{"op":"setCurve","name":"f","expressions":["a*sin(x)"],"domain":[-6,6]}` as edits within `scene.apply` with the current revision and preview flag. The engine checks range, count, references, source limits and locks; an invalid batch preserves the confirmed document. Formula preview for the desktop is a separate read-only session request, not another mutable document or MCP tool.
+
 ## 后续目标 · 模型和人编辑同一个对象
 
 用户希望模型一次画完整幅图，自己再精调线型与位置。Model Context Protocol（MCP）提供工具发现与调用方式，参见[工具规范](https://modelcontextprotocol.io/specification/latest/server/tools)。具体的对象操作、文档版本、预览与撤销由绘图产品定义。这里给出任务粒度，工具名称和传输方式以后再定。

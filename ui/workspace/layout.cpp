@@ -303,6 +303,14 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     connect(canvas, &Canvas::batchLabelsMoved, this, [this](const QJsonArray &edits, bool preview) {
         session.drag({{"op", "batch"}, {"edits", edits}}, preview);
     });
+    connect(panel, &Inspector::sliderMoved, this, [this](const QJsonObject &cmd, bool preview) {
+        session.drag(cmd, preview);
+    });
+    connect(panel, &Inspector::sliderCancelled, &session, &Session::cancelDrag);
+    connect(panel, &Inspector::curveEditRequested, this, [this](const QJsonObject &cmd, Completion done) {
+        session.submit(cmd, std::move(done));
+    });
+    connect(panel, &Inspector::curvePreviewRequested, this, &Studio::previewCurve);
     connect(panel, &Inspector::editRequested, this, [this](const QJsonObject &cmd) { session.submit(cmd); });
     connect(canvas, &Canvas::hoverChanged, this, [this](qint64 id) {
         if (QToolTip::isVisible())
@@ -324,11 +332,18 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     connect(&session, &Session::problem, this, [this](const QString &reason) { showNotice(reason, true); });
     connect(&session, &Session::interrupted, this, [this](const QString &reason) {
         canvas->cancelDrag();
+        panel->cancelSliderDrag();
         panel->pauseInput(true);
         if (session.state() == Session::State::Offline)
             showNotice(tr("Engine offline. %1").arg(reason), true);
     });
     connect(&session, &Session::previewed, this, [this](const QJsonObject &command) {
+        if (command["op"] == "setSlider") {
+            const auto value = command["value"].toDouble();
+            showNotice(QString("%1 = %2").arg(command["name"].toString(), QString::number(value, 'g', 17)));
+            emit previewApplied(value, 0.);
+            return;
+        }
         if (command["op"] == "translate") {
             const auto delta = command["delta"].toArray();
             const auto x = delta.at(0).toDouble(), y = delta.at(1).toDouble();

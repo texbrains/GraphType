@@ -34,11 +34,11 @@ QString groupKind(const QString &kind) {
         return "shapes";
     if (kind == "angle" || kind == "rightangle" || kind == "ticks" || kind == "parallelmark")
         return "marks";
-    if (kind == "formula" || kind == "text" || kind == "measure")
+    if (kind == "formula" || kind == "text" || kind == "measure" || kind == "curvelabel")
         return "labels";
     if (kind == "axis" || kind == "legend")
         return "charts";
-    if (kind == "scalar" || kind == "coords" || kind == "plot")
+    if (kind == "scalar" || kind == "slider" || kind == "coords" || kind == "plot" || kind == "parametric" || kind == "polar")
         return "math";
     return "other";
 }
@@ -187,7 +187,7 @@ bool Inspector::selectedCanMeasure() const {
 
 bool Inspector::selectedHasRenderable() const {
     return std::ranges::any_of(selectedIds(), [this](qint64 id) {
-        return byId.value(id).kind != "scalar";
+        return byId.value(id).kind != "scalar" && byId.value(id).kind != "slider";
     });
 }
 
@@ -206,6 +206,15 @@ QMap<QString, QJsonObject> Inspector::coordinateSystems() const {
         if (it->kind == "coords")
             result.insert(nameOf(it.key()), it->numerical["coord"].toObject());
     return result;
+}
+
+QStringList Inspector::curveNames() const {
+    QStringList names;
+    for (auto it = byId.cbegin(); it != byId.cend(); ++it)
+        if (it->kind == "plot" || it->kind == "parametric" || it->kind == "polar")
+            names.append(nameOf(it.key()));
+    names.sort();
+    return names;
 }
 
 QString Inspector::nameOf(qint64 id) const {
@@ -231,6 +240,7 @@ void Inspector::hover(qint64 id) {
 }
 
 bool Inspector::eventFilter(QObject *watched, QEvent *event) {
+    if (sliderEvent(watched, event)) return true;
     auto *view = objects->viewport();
     if (event->type() == QEvent::Leave || event->type() == QEvent::Hide || event->type() == QEvent::EnabledChange) {
         hover(0);
@@ -467,7 +477,8 @@ QHash<QString, QString> Inspector::kindLabels() {
         {"perpendicular", tr("Perpendicular line")}, {"bisector", tr("Angle bisector")}, {"linebisector", tr("Line angle bisector")},
         {"tangent", tr("Tangent")}, {"angle", tr("Angle")}, {"rightangle", tr("Right angle")},
         {"ticks", tr("Tick marks")}, {"parallelmark", tr("Parallel marks")},
-        {"scalar", tr("Scalar")}, {"coords", tr("Coordinate system")}, {"plot", tr("Function plot")}
+        {"scalar", tr("Scalar")}, {"coords", tr("Coordinate system")}, {"plot", tr("Function plot")}, {"slider", tr("Slider")},
+        {"parametric", tr("Parametric curve")}, {"polar", tr("Polar curve")}, {"curvelabel", tr("Expression label")}
     };
 }
 
@@ -531,7 +542,7 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
             directDependents[reference].append(id);
         }
         auto object = byId.insert(id, Object{item, kind, refs, row["measure"], row["display"].toString(), line, {},
-            QJsonObject{{"value", row["value"]}, {"coord", row["coord"]}, {"plot", row["plot"]}}});
+            QJsonObject{{"value", row["value"]}, {"expression", row["expression"]}, {"coord", row["coord"]}, {"plot", row["plot"]}, {"slider", row["slider"]}, {"curveLabel", row["curveLabel"]}}});
         updateAppearance(*object, row);
         byLine.insert(line, id);
     }

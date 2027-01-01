@@ -108,9 +108,10 @@ impl Scene {
         while let Some(name) = pending.pop() {
             if included.insert(name.clone()) {
                 let kind = &self.decls[self.index(&name)?].kind;
-                // Legend swatch references are appearance dependencies, not positions.
+                // Legend swatches and named curve equations depend on appearance or definition, not positions.
                 let refs = match kind {
                     Kind::Legend { inputs, .. } if geometry_only => &inputs[..1],
+                    Kind::CurveLabel { inputs } if geometry_only => &inputs[..1],
                     _ => kind.references(),
                 };
                 pending.extend(refs.iter().cloned());

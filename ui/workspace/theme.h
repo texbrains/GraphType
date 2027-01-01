@@ -46,9 +46,6 @@ inline void configureApplication(QApplication &app) {
         QPushButton:pressed { background: #e7ebf3; }
         QPushButton:focus, QToolButton:focus { border-color: #85a5f8; }
         QPushButton#file { padding-right: 23px; }
-        QPushButton#file::menu-indicator, QPushButton#series::menu-indicator {
-            image: url(:/down.svg); subcontrol-position: right center; right: 7px;
-        }
         QPushButton#language::menu-indicator { image: none; width: 0; }
         QPushButton#input, QPushButton#series { background: #f2f4f8; font-size: 14px; padding: 0 3px; }
         QPushButton#series { padding-right: 20px; }

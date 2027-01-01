@@ -6,9 +6,9 @@ use super::{
 };
 use crate::{numeric::Continuity, Point};
 
-const MAX_DEPTH: u8 = 18;
+pub(super) const MAX_DEPTH: u8 = 18;
 // Error is measured in canonical page units; viewport zoom is independent.
-const DEVIATION: f64 = 0.22;
+pub(super) const DEVIATION: f64 = 0.22;
 
 #[derive(Default, Debug)]
 pub(crate) struct PlotSamples {

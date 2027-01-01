@@ -7,6 +7,7 @@ pub struct Expr {
     pub(super) nodes: Arc<[Node]>,
     pub(super) root: usize,
     pub(super) variables: Arc<[(String, Range<usize>)]>,
+    pub(super) source: Arc<str>,
 }
 
 impl PartialEq for Expr {
@@ -26,10 +27,17 @@ impl PartialEq for Expr {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(super) struct Node {
     pub(super) kind: NodeKind,
     pub(super) depth: usize,
+    pub(super) literal: Option<Range<usize>>,
+}
+
+impl PartialEq for Node {
+    fn eq(&self, other: &Self) -> bool {
+        self.kind == other.kind && self.depth == other.depth
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,6 +55,10 @@ impl Expr {
     /// not variables, and x is included even when used as a plot local.
     pub fn variables(&self) -> &[(String, Range<usize>)] {
         &self.variables
+    }
+
+    pub fn source(&self) -> &str {
+        &self.source
     }
 
     pub fn node_count(&self) -> usize {

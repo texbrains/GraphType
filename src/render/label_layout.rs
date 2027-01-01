@@ -235,7 +235,8 @@ pub(super) fn place(
             .or_else(|| decl.kind.default_font_size())
             .expect("label font");
         let typeset_span = crate::profile::span("rust_label_typeset");
-        let content = Content::of(scene, decl, size);
+        let content = Content::of(scene, decl, size)
+            .map_err(|e| msg::line(decl.line, msg::label_error(&decl.name, e)))?;
         let ink = typeset(&decl.name, item, content, previous_label)
             .map_err(|e| msg::line(decl.line, msg::label_error(&decl.name, e)))?;
         drop(typeset_span);

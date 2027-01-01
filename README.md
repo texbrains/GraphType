@@ -71,7 +71,7 @@ Run · Windows `build/rust/release/GraphTypeStudio.exe` · macOS / Linux `./buil
 
 The canvas extends beyond the reference paper: pan and zoom freely, fit the drawing view with **F**, or toggle **Paper preview**. Search and fold grouped objects, select with Ctrl/Shift or drag a marquee, move construction groups, copy/paste editable dependency closures, and batch-edit common styles. Fold source sections without changing declarations and collapse the properties panel. Use transient geometry/grid snapping, smart alignment guides, six alignments, and equal center or edge-gap distribution. Publication offers automatic, current-view, original-paper or custom regions, fixed world-to-paper scale or explicit physical size, and in-app printing preview. [Workspace guide](docs/workspace.md)
 
-Create a scalar `a=scalar(2)`, an independent coordinate system `cs=coords(O,-6,6,-4,4,1,1)`, and a function plot `f=plot(cs,a*sin(x),-6,6)` from the **Math…** dialog or the source editor. Adaptive, interval-aware sampling splits undefined regions and suspected discontinuities; the native document retains the editable expressions, not sampled points. See [the example](examples/functions.gtype) and [numerical source language](docs/08-language.md#可执行的数值表达式与显函数).
+Create a scalar `a=scalar(2)`, an independent coordinate system `cs=coords(O,-6,6,-4,4,1,1)`, and a function plot `f=plot(cs,a*sin(x),-6,6)` from the **Math…** dialog or the source editor. Adaptive, interval-aware sampling splits undefined regions and suspected discontinuities; the native document retains the editable expressions, not sampled points. See [the example](examples/functions.gtype) and [numerical source language](docs/08-language.md#可执行的数值表达式与显函数). Create sliders, parametric and polar curves, and linked expression labels in the Math dialog; the inspector provides parameter dragging, direct expression/domain editing and formula preview. Polar curves are mapped into a Cartesian window; a dedicated polar grid is future work.
 
 On Windows, register the current built editor for `.gtype` files using **File → Register .gtype file type…**, or run `GraphTypeStudio.exe --register-file-association`. Registration is per-user, uses the same icon for the application and native drawings, adds GraphType to **Open with**, and assigns the fallback only if no default association exists; it leaves existing defaults untouched. Double-clicking an associated drawing launches the editor with that filename. Keep the registered executable (and its sibling engine and Qt runtime) at the same location, or register the new build again after moving it. On macOS and Linux, open a drawing by passing its path as a quoted command-line argument; automatic Finder/MIME registration is not supplied by the unpackaged build.
 Drag a local `.gtype` file onto the editor. An empty untitled workspace opens it directly; otherwise choose a new window, replace after the unsaved-changes check, or append as a single undoable editable merge. **File → Append drawing…** provides the same merge without dragging.
@@ -95,6 +95,15 @@ Open **File → Examples** to start from an editable drawing. Use **Ctrl+Shift+P
 </p>
 
 [functions.gtype](examples/functions.gtype) · [Numerical source language](docs/08-language.md#可执行的数值表达式与显函数)
+
+
+**Parametric and polar curves.** One editable slider drives an ellipse, rose and cardioid; a Lissajous curve illustrates non-monotone parametric plotting. Linked formula labels are generated from the same expression AST.
+
+<p align="center">
+<a href="docs/assets/curves.svg"><img src="docs/assets/curves.svg" width="760" alt="Parametric ellipse and Lissajous curves, polar rose and cardioid"></a>
+</p>
+
+[curves.gtype](examples/curves.gtype) · [Catenoid existence diagram](examples/catenoid.gtype) · [Catenoid SVG](docs/assets/catenoid.svg)
 
 <a id="mcp"></a>
 

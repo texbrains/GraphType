@@ -22,7 +22,7 @@ void Studio::updateSchedule() {
         showNotice(tr("Restarting the drawing engine…"));
     retryEngine->setVisible(offline);
     saveSnapshotButton->setVisible(offline && !document.isEmpty());
-    canvas->setAttribute(Qt::WA_TransparentForMouseEvents, session.blockGestures());
+    canvas->setAttribute(Qt::WA_TransparentForMouseEvents, session.blockGestures() || panel->isSliderDragging());
     canvas->setEnabled(online && !panel->hasDraft());
     if (source->isReadOnly() != session.busy()) {
         panel->setBusy(session.busy());

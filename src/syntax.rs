@@ -7,7 +7,7 @@ mod program;
 
 pub use declaration::{Declaration, Kind};
 pub(crate) use editing::instantiate;
-pub use editing::{move_point, remove_lines, rename};
+pub use editing::{move_point, remove_lines, rename, set_curve, set_slider};
 pub(crate) use parser::validate_formula;
 pub use program::compile;
 pub(crate) use program::{check_source_budget, Location, Program};

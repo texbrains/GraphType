@@ -76,6 +76,10 @@ impl Kind {
     pub fn appearance(&self) -> (&'static str, &'static str) {
         match self {
             Self::Scalar { .. } => ("scalar", "#59657d"),
+            Self::Slider { .. } => ("slider", "#59657d"),
+            Self::Parametric { .. } => ("parametric", "#3565ed"),
+            Self::Polar { .. } => ("polar", "#3565ed"),
+            Self::CurveLabel { .. } => ("curvelabel", "#252d41"),
             Self::Coordinates { .. } => ("coords", "#59657d"),
             Self::Function { .. } => ("plot", "#3565ed"),
             Self::Line(_) => ("line", "#59657d"),
@@ -131,7 +135,11 @@ impl Declaration {
         if !self.kind.is_point()
             && !matches!(
                 self.kind,
-                Kind::Formula { .. } | Kind::Text { .. } | Kind::Legend { .. } | Kind::Measure(_)
+                Kind::Formula { .. }
+                    | Kind::CurveLabel { .. }
+                    | Kind::Text { .. }
+                    | Kind::Legend { .. }
+                    | Kind::Measure(_)
             )
         {
             return Err(msg::line(self.line, msg::no_label(&self.name)));

@@ -3,6 +3,9 @@
 #include "style_editor.h"
 
 #include <QCheckBox>
+#include <QAbstractItemView>
+#include <QStyleOptionSpinBox>
+#include <QStyleOptionComboBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
@@ -85,8 +88,37 @@ void checkStyles() {
     dialog = open();
     auto *width = field<QDoubleSpinBox>(dialog, "width");
     const auto originalWidth = width->value();
+    // Exercise Qt's actual native spin/drop-down subcontrols, not just value setters.
+    QStyleOptionSpinBox spin;
+    spin.initFrom(width);
+    spin.rect = width->rect();
+    spin.buttonSymbols = width->buttonSymbols();
+    spin.stepEnabled = QAbstractSpinBox::StepUpEnabled | QAbstractSpinBox::StepDownEnabled;
+    auto clickPart = [](QWidget *widget, const QRect &part) {
+        check(!part.isEmpty(), "Native control has no clickable subcontrol");
+        mouse(widget, QEvent::MouseButtonPress, part.center());
+        mouse(widget, QEvent::MouseButtonRelease, part.center());
+    };
+    const auto up = width->style()->subControlRect(QStyle::CC_SpinBox, &spin, QStyle::SC_SpinBoxUp, width);
+    const auto down = width->style()->subControlRect(QStyle::CC_SpinBox, &spin, QStyle::SC_SpinBoxDown, width);
+    clickPart(width, up);
+    check(width->value() > originalWidth, "Native increment arrow does not respond");
+    clickPart(width, down);
+    check(width->value() == originalWidth, "Native decrement arrow does not respond");
+    width->setDisabled(true);
+    clickPart(width, up);
+    check(width->value() == originalWidth, "Disabled spin control still changes values");
+    width->setEnabled(true);
     width->setValue(5.25);
     auto *dash = field<QComboBox>(dialog, "dash");
+    QStyleOptionComboBox combo;
+    combo.initFrom(dash);
+    combo.rect = dash->rect();
+    const auto drop = dash->style()->subControlRect(QStyle::CC_ComboBox, &combo, QStyle::SC_ComboBoxArrow, dash);
+    clickPart(dash, drop);
+    QApplication::processEvents();
+    check(dash->view()->isVisible(), "Native combo arrow does not open its choices");
+    dash->hidePopup();
     dash->setCurrentIndex(dash->findData("dashed"));
     field<QDoubleSpinBox>(dialog, "opacity")->setValue(65);
     field<QDoubleSpinBox>(dialog, "strokeOpacity")->setValue(40);

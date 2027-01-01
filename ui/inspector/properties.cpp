@@ -3,7 +3,18 @@
 #include "icons/icons.h"
 #include "style_editor.h"
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLineEdit>
+#include <QRegularExpression>
+#include <QSignalBlocker>
+#include <QSlider>
+#include <QVBoxLayout>
 #include <QColorDialog>
 #include <QInputDialog>
 #include <QJsonArray>
@@ -12,6 +23,8 @@
 #include <QTreeWidget>
 
 #include <algorithm>
+#include <cmath>
+#include <charconv>
 #include <utility>
 
 using namespace InspectorDetail;
@@ -102,7 +115,8 @@ void Inspector::updateScene(const QJsonObject &reply, bool newDocument) {
     for (auto it = numerical.constBegin(); it != numerical.constEnd(); ++it) {
         auto row = byId.find(it.key().toLongLong());
         if (row != byId.end())
-            row->numerical = it.value().toObject();
+            for (auto fields = it.value().toObject(); auto key : fields.keys())
+                row->numerical.insert(key, fields[key]);
     }
     if (reply.contains("itemUpdates")) {
         const auto updates = reply["itemUpdates"].toObject();
@@ -153,7 +167,9 @@ void Inspector::showSelection() {
     lastPrimary = id;
     const auto row = byId.constFind(id);
     properties->setVisible(row != byId.cend());
+    if (sliderGesture && (ids.size() != 1 || id != sliderGesture)) cancelSliderDrag();
     if (row == byId.cend()) {
+        updateNumericalControls();
         source->setDeclarationLine(0);
         emit selectionChanged(0, {});
         emit selectionSetChanged({}, 0, {});
@@ -192,6 +208,7 @@ void Inspector::showSelection() {
         return byId.constFind(selected)->locked;
     });
     const bool renderable = selectedHasRenderable();
+    visibleCheck->setEnabled(renderable);
     const auto current = row->color();
     const bool commonColor = std::ranges::all_of(ids, [this, current](qint64 selected) {
         return byId.constFind(selected)->color() == current;
@@ -229,6 +246,7 @@ void Inspector::showSelection() {
     measure->setVisible(!multi);
     if (!multi)
         showMeasure(*row);
+    updateNumericalControls();
     locate->setText(tr("Locate source  ·  Line %1").arg(row->line));
     source->setDeclarationLine(draft ? 0 : row->line);
     // In a multi-selection, dependency handles would be ambiguous drag
@@ -245,7 +263,7 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
         return list.size() == 2 && list[0].isDouble() && list[1].isDouble()
             ? pattern.arg(number(list[0]), number(list[1])) : tr("Undefined");
     };
-    if (object.kind == "scalar") {
+    if (object.kind == "scalar" || object.kind == "slider") {
         const auto value = object.numerical["value"];
         return {tr("Value"), value.isDouble() ? number(value) : tr("Undefined")};
     }
@@ -259,7 +277,7 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
             detail += "\n" + tr("Undefined inputs");
         return {tr("Coordinate bounds"), detail};
     }
-    if (object.kind == "plot") {
+    if (object.kind == "plot" || object.kind == "parametric" || object.kind == "polar") {
         const auto plot = object.numerical["plot"].toObject();
         auto detail = pair(plot["domain"], "[%1, %2]");
         if (!plot["defined"].toBool(true))
@@ -301,6 +319,7 @@ void Inspector::showMeasure(const Object &object) {
     measure->setText(value);
     for (int i = 0; i < inputs.size() && i < object.inputs.size(); ++i)
         inputs[i]->setToolTip(objectTip(object.inputs[i]));
+    updateNumericalControls();
     measure->setToolTip(object.kind != "point" ? tr("Calculated from the construction.")
                        : object.locked ? tr("Locked") : tr("Drag the point to move it."));
 }
@@ -419,5 +438,340 @@ void Inspector::editStyle() {
         }
         emitEdits(edits, batch);
     });
+    openInput(dialog);
+}
+
+
+namespace {
+bool decimal(const QString &text, double &value) {
+    static const QRegularExpression pattern(R"(^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$)");
+    bool ok = false;
+    value = text.trimmed().toDouble(&ok);
+    return ok && std::isfinite(value) && pattern.match(text.trimmed()).hasMatch();
+}
+
+QString exactNumber(double v) {
+    char buffer[64];
+    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), v);
+    return result.ec == std::errc() ? QString::fromLatin1(buffer, result.ptr - buffer) : QString::number(v, 'g', 17);
+}
+
+bool curveKind(const QString &kind) {
+    return kind == "plot" || kind == "parametric" || kind == "polar";
+}
+}
+
+void Inspector::buildNumericalControls(QVBoxLayout *side) {
+    // The thumb must keep its mouse grab while a preview request is in flight.
+    // Ordinary properties and source still follow the session's busy state.
+    numericalControls = new QWidget;
+    auto *layout = new QVBoxLayout(numericalControls);
+    layout->setContentsMargins(18, 0, 18, 12);
+    layout->setSpacing(6);
+    sliderControls = new QWidget;
+    auto *sliderLayout = new QVBoxLayout(sliderControls);
+    sliderLayout->setContentsMargins(0, 0, 0, 0);
+    sliderBounds = new QLabel;
+    sliderBounds->setWordWrap(true);
+    sliderLayout->addWidget(sliderBounds);
+    sliderThumb = new QSlider(Qt::Horizontal);
+    sliderThumb->setObjectName("sliderThumb");
+    sliderLayout->addWidget(sliderThumb);
+    auto *row = new QHBoxLayout;
+    sliderExact = new QLineEdit;
+    sliderExact->setObjectName("sliderExact");
+    sliderApply = new QPushButton;
+    sliderApply->setObjectName("sliderApply");
+    row->addWidget(sliderExact, 1);
+    row->addWidget(sliderApply);
+    sliderLayout->addLayout(row);
+    layout->addWidget(sliderControls);
+    curveExpression = new QLabel;
+    curveExpression->setObjectName("curveExpression");
+    curveExpression->setTextFormat(Qt::PlainText);
+    curveExpression->setWordWrap(true);
+    curveExpression->setMaximumHeight(76);
+    curveExpression->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(curveExpression);
+    curveEditButton = new QPushButton;
+    curveEditButton->setObjectName("curveEdit");
+    layout->addWidget(curveEditButton);
+    numericalControls->hide();
+    side->addWidget(numericalControls);
+    retranslateNumerical();
+
+    auto applyExact = [this] {
+        const auto id = selectedId();
+        const auto row = byId.constFind(id);
+        double value = 0.;
+        if (busy || draft || selectedIds().size() != 1 || row == byId.cend() ||
+            row->kind != "slider" || row->locked)
+            return;
+        if (!decimal(sliderExact->text(), value) || value < sliderMinimum || value > sliderMaximum) {
+            sliderExact->setToolTip(tr("Enter a finite value within the slider range."));
+            sliderExact->setStyleSheet("color: #a3381d");
+            return;
+        }
+        sliderExact->setStyleSheet({});
+        sliderExact->setToolTip({});
+        if (value != sliderCommitted)
+            emit editRequested({{"op", "setSlider"}, {"name", nameOf(id)}, {"value", value}});
+        else sliderExact->setText(exactNumber(sliderCommitted));
+    };
+    connect(sliderExact, &QLineEdit::returnPressed, this, applyExact);
+    connect(sliderApply, &QPushButton::clicked, this, applyExact);
+    connect(curveEditButton, &QPushButton::clicked, this, &Inspector::editCurve);
+    connect(sliderThumb, &QSlider::sliderPressed, this, [this] {
+        if (busy || draft || !sliderThumb->isEnabled() || selectedIds().size() != 1)
+            return;
+        sliderGesture = selectedId();
+        sliderStartPosition = sliderThumb->value();
+        sliderPreviewSent = false;
+        qApp->installEventFilter(this);
+        updateNumericalEnabled();
+    });
+    connect(sliderThumb, &QSlider::valueChanged, this, [this](int position) {
+        const auto value = sliderValueAt(position);
+        if (sliderGesture) {
+            if (position == sliderStartPosition && !sliderPreviewSent)
+                return;
+            sliderExact->setText(exactNumber(value));
+            sliderPreviewSent = true;
+            emit sliderMoved({{"op", "setSlider"}, {"name", nameOf(sliderGesture)}, {"value", value}}, true);
+        } else if (!busy && !draft && sliderThumb->isEnabled() && value != sliderCommitted) {
+            emit editRequested({{"op", "setSlider"}, {"name", nameOf(selectedId())}, {"value", value}});
+        }
+    });
+    connect(sliderThumb, &QSlider::sliderReleased, this, [this] {
+        if (!sliderGesture)
+            return;
+        const auto target = nameOf(std::exchange(sliderGesture, 0));
+        const bool preview = std::exchange(sliderPreviewSent, false);
+        qApp->removeEventFilter(this);
+        if (preview) {
+            if (sliderThumb->value() == sliderStartPosition)
+                emit sliderCancelled();
+            else
+                emit sliderMoved({{"op", "setSlider"}, {"name", target},
+                                  {"value", sliderValueAt(sliderThumb->value())}}, false);
+        }
+        if (preview && busy) updateNumericalEnabled();
+        else updateNumericalControls();
+    });
+}
+
+void Inspector::retranslateNumerical() {
+    sliderThumb->setAccessibleName(tr("Slider value"));
+    sliderExact->setAccessibleName(tr("Exact slider value"));
+    sliderApply->setText(tr("Set value"));
+    curveEditButton->setText(tr("Edit curve…"));
+}
+
+double Inspector::sliderValueAt(int position) const {
+    if (position <= 0) return sliderMinimum;
+    if (position >= sliderThumb->maximum()) return sliderMaximum;
+    const double spanSteps = (sliderMaximum - sliderMinimum) / sliderStep;
+    if (std::isfinite(spanSteps) && spanSteps <= 10000.)
+        return std::clamp(std::fma(double(position), sliderStep, sliderMinimum), sliderMinimum, sliderMaximum);
+    const double raw = std::lerp(sliderMinimum, sliderMaximum,
+                                 double(position) / sliderThumb->maximum());
+    // Use the declared step when representable; a huge count must not overflow
+    // the integer widget or force the exact field onto a coarse grid.
+    const double count = (raw - sliderMinimum) / sliderStep;
+    const double quantized = std::isfinite(count)
+        ? std::fma(std::round(count), sliderStep, sliderMinimum) : raw;
+    return std::clamp(std::isfinite(quantized) ? quantized : raw, sliderMinimum, sliderMaximum);
+}
+
+void Inspector::updateNumericalEnabled() {
+    if (!numericalControls) return;
+    const auto row = byId.constFind(selectedId());
+    const bool editable = !draft && row != byId.cend() && selectedIds().size() == 1 && !row->locked;
+    sliderThumb->setEnabled(editable && (!busy || sliderGesture != 0));
+    sliderExact->setEnabled(editable && !busy && !sliderGesture);
+    sliderApply->setEnabled(editable && !busy && !sliderGesture);
+    curveEditButton->setEnabled(editable && !busy);
+}
+
+void Inspector::updateNumericalControls() {
+    if (!numericalControls) return;
+    const auto row = byId.constFind(selectedId());
+    const bool single = row != byId.cend() && selectedIds().size() == 1 && !propertyDetails->isHidden();
+    const bool slider = single && row->kind == "slider";
+    const bool curve = single && curveKind(row->kind);
+    const bool linked = single && row->kind == "curvelabel";
+    const bool scalar = single && row->kind == "scalar" && row->numerical["expression"].isString();
+    if (sliderGesture && !slider)
+        cancelSliderDrag();
+    sliderControls->setVisible(slider);
+    curveExpression->setVisible(curve || linked || scalar);
+    curveEditButton->setVisible(curve);
+    numericalControls->setVisible(slider || curve || linked || scalar);
+    if (slider && !sliderGesture) {
+        const auto limits = row->numerical["slider"].toObject();
+        sliderMinimum = limits["min"].toDouble();
+        sliderMaximum = limits["max"].toDouble(1.);
+        sliderStep = limits["step"].toDouble(1.);
+        sliderCommitted = row->numerical["value"].toDouble();
+        sliderBounds->setText(tr("Range: %1 to %2 · Step: %3")
+                               .arg(exactNumber(sliderMinimum), exactNumber(sliderMaximum), exactNumber(sliderStep)));
+        const double count = (sliderMaximum - sliderMinimum) / sliderStep;
+        const int ticks = !std::isfinite(count) || count >= 10000. ? 10000 : std::max(1, int(std::ceil(count)));
+        const QSignalBlocker block(sliderThumb);
+        sliderThumb->setRange(0, ticks);
+        // Invert the actual step lattice, including a potentially shorter
+        // final interval; e.g. 0, .3, .6, .9, 1 must show .9 at tick 3.
+        int lo = 0, hi = ticks;
+        while (hi - lo > 1) {
+            const int mid = lo + (hi - lo) / 2;
+            if (sliderValueAt(mid) < sliderCommitted) lo = mid;
+            else hi = mid;
+        }
+        auto distance = [this](int position) {
+            const double target = sliderValueAt(position);
+            const double difference = std::abs(sliderCommitted - target);
+            return std::isfinite(difference) ? difference :
+                std::abs(sliderCommitted / 2. - target / 2.) * 2.;
+        };
+        sliderThumb->setValue(distance(lo) <= distance(hi) ? lo : hi);
+        sliderExact->setText(exactNumber(sliderCommitted));
+        sliderExact->setStyleSheet({});
+        sliderExact->setToolTip({});
+    }
+    if (curve || linked) {
+        auto curveData = row->numerical[curve ? "plot" : "curveLabel"].toObject();
+        if (linked) {
+            const auto dependency = byId.constFind(curveData["curveId"].toInteger());
+            if (dependency != byId.cend()) curveData = dependency->numerical["plot"].toObject();
+        }
+        QStringList expressions;
+        for (const auto &entry : curveData["expressions"].toArray()) expressions << entry.toString();
+        const auto latex = curveData["latex"].toString();
+        const auto text = expressions.isEmpty() ? latex : expressions.join("\n");
+        curveExpression->setText(text.size() > 220 ? text.left(220) + QStringLiteral("…") : text);
+        curveExpression->setToolTip(text + (latex.isEmpty() ? QString() : "\n" + latex));
+    }
+    if (scalar) {
+        const auto text = row->numerical["expression"].toString();
+        curveExpression->setText(text.size() > 220 ? text.left(220) + QStringLiteral("…") : text);
+        curveExpression->setToolTip(text);
+    }
+    updateNumericalEnabled();
+}
+
+void Inspector::cancelSliderDrag() {
+    if (!sliderGesture) return;
+    sliderGesture = 0;
+    const bool preview = std::exchange(sliderPreviewSent, false);
+    qApp->removeEventFilter(this);
+    {
+        const QSignalBlocker block(sliderThumb);
+        sliderThumb->setSliderDown(false);
+    }
+    if (preview)
+        emit sliderCancelled();
+    updateNumericalControls();
+}
+
+bool Inspector::sliderEvent(QObject *watched, QEvent *event) {
+    if (!sliderGesture) return false;
+    if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Escape) {
+            event->accept();
+            if (event->type() == QEvent::KeyPress) cancelSliderDrag();
+            return true;
+        }
+    }
+    if ((watched == sliderThumb && (event->type() == QEvent::UngrabMouse || event->type() == QEvent::Hide)) ||
+        (watched == window() && event->type() == QEvent::WindowDeactivate) ||
+        (event->type() == QEvent::ApplicationStateChange && qApp->applicationState() != Qt::ApplicationActive))
+        cancelSliderDrag();
+    return false;
+}
+
+void Inspector::editCurve() {
+    const auto row = byId.constFind(selectedId());
+    if (busy || draft || selectedIds().size() != 1 || row == byId.cend() ||
+        row->locked || !curveKind(row->kind))
+        return;
+    const auto target = nameOf(selectedId());
+    const auto kind = row->kind;
+    const auto plot = row->numerical["plot"].toObject();
+    const auto expressions = plot["expressions"].toArray();
+    const auto domain = plot["domain"].toArray();
+    if (expressions.size() != (kind == "parametric" ? 2 : 1) || domain.size() != 2) return;
+    auto *dialog = new QDialog(this);
+    dialog->setObjectName("curveEditDialog");
+    dialog->setWindowTitle(tr("Edit curve…"));
+    auto *layout = new QVBoxLayout(dialog);
+    auto *form = new QFormLayout;
+    QList<QLineEdit *> fields;
+    for (int i = 0; i < expressions.size(); ++i) {
+        auto *field = new QLineEdit(expressions[i].toString());
+        field->setObjectName(QString("curveExpression%1").arg(i));
+        form->addRow(kind == "parametric" ? (i == 0 ? tr("x(t)") : tr("y(t)"))
+                      : kind == "polar" ? tr("r(theta)") : tr("Function of x"), field);
+        fields.append(field);
+    }
+    auto *minimum = new QLineEdit(exactNumber(domain[0].toDouble()));
+    auto *maximum = new QLineEdit(exactNumber(domain[1].toDouble()));
+    minimum->setObjectName("curveDomainMin");
+    maximum->setObjectName("curveDomainMax");
+    form->addRow(tr("Domain minimum"), minimum);
+    form->addRow(tr("Domain maximum"), maximum);
+    layout->addLayout(form);
+    auto *preview = new QLabel;
+    preview->setObjectName("curveMathPreview");
+    preview->setWordWrap(true);
+    preview->setTextFormat(Qt::PlainText);
+    preview->setAlignment(Qt::AlignCenter);
+    layout->addWidget(preview);
+    auto *previewButton = new QPushButton(tr("Preview expression"));
+    previewButton->setObjectName("curvePreview");
+    layout->addWidget(previewButton);
+    auto *error = new QLabel;
+    error->setObjectName("curveError");
+    error->setWordWrap(true);
+    error->setStyleSheet("color: #a3381d");
+    layout->addWidget(error);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName("curveApply");
+    layout->addWidget(buttons);
+    auto values = [fields] {
+        QJsonArray result;
+        for (auto *field : fields) result.append(field->text().trimmed());
+        return result;
+    };
+    connect(previewButton, &QPushButton::clicked, this, [this, kind, target, values, preview] {
+        if (!busy)
+            emit curvePreviewRequested({{"op", "curvePreview"}, {"kind", kind}, {"name", target},
+                                        {"expressions", values()}}, preview);
+    });
+    for (auto *field : fields)
+        connect(field, &QLineEdit::textChanged, preview, [preview] {
+            preview->setProperty("curvePreviewRequest", preview->property("curvePreviewRequest").toULongLong() + 1);
+            preview->clear();
+        });
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, this, [this, dialog, buttons, minimum, maximum, target, values, error] {
+        if (busy) return;
+        double lo = 0., hi = 0.;
+        if (!decimal(minimum->text(), lo) || !decimal(maximum->text(), hi) || !(lo < hi)) {
+            error->setText(tr("Enter a finite, increasing domain."));
+            return;
+        }
+        buttons->setEnabled(false);
+        const QPointer<QDialog> guard(dialog);
+        emit curveEditRequested({{"op", "setCurve"}, {"name", target}, {"expressions", values()},
+                                 {"domain", QJsonArray{lo, hi}}},
+                                [guard, error, buttons](bool ok) {
+            if (!guard) return;
+            buttons->setEnabled(true);
+            if (ok) guard->accept();
+            else error->setText(tr("The expression was rejected. Correct it and try again."));
+        });
+    });
+    dialog->resize(460, 300);
     openInput(dialog);
 }

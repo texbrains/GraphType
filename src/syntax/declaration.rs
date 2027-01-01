@@ -16,6 +16,11 @@ pub enum Kind {
         expression: crate::numeric::Expr,
         inputs: Vec<String>,
     },
+    Slider {
+        value: f64,
+        range: [f64; 2],
+        step: f64,
+    },
     Coordinates {
         origin: String,
         x_range: [f64; 2],
@@ -26,6 +31,20 @@ pub enum Kind {
         expression: crate::numeric::Expr,
         inputs: Vec<String>,
         domain: [f64; 2],
+    },
+    Parametric {
+        x_expression: crate::numeric::Expr,
+        y_expression: crate::numeric::Expr,
+        inputs: Vec<String>,
+        domain: [f64; 2],
+    },
+    Polar {
+        expression: crate::numeric::Expr,
+        inputs: Vec<String>,
+        domain: [f64; 2],
+    },
+    CurveLabel {
+        inputs: [String; 2],
     },
     Segment([String; 2]),
     Axis {
@@ -70,11 +89,14 @@ pub enum Kind {
 impl Kind {
     pub fn references(&self) -> &[String] {
         match self {
-            Self::Point(..) => &[],
+            Self::Point(..) | Self::Slider { .. } => &[],
             Self::Axis { ends, .. } => ends,
             Self::Legend { inputs, .. }
             | Self::Scalar { inputs, .. }
-            | Self::Function { inputs, .. } => inputs,
+            | Self::Function { inputs, .. }
+            | Self::Parametric { inputs, .. }
+            | Self::Polar { inputs, .. } => inputs,
+            Self::CurveLabel { inputs } => inputs,
             Self::Coordinates { origin, .. } => std::slice::from_ref(origin),
             Self::Segment(p)
             | Self::Arrow(p)
@@ -100,6 +122,27 @@ impl Kind {
             | Self::Angle(p)
             | Self::RightAngle(p) => p,
         }
+    }
+
+    /// Shared generated equation for curve labels and inspector metadata.
+    pub fn curve_latex(&self, name: &str) -> Option<String> {
+        let name = crate::numeric::latex_identifier(name);
+        Some(match self {
+            Self::Function { expression, .. } => format!("{name}(x)={}", expression.latex()),
+            Self::Parametric {
+                x_expression,
+                y_expression,
+                ..
+            } => format!(
+                r"{name}:\quad x(t)={},\quad y(t)={}",
+                x_expression.latex(),
+                y_expression.latex()
+            ),
+            Self::Polar { expression, .. } => {
+                format!(r"{name}:\quad r(\theta)={}", expression.latex())
+            }
+            _ => return None,
+        })
     }
 
     pub fn is_point(&self) -> bool {
@@ -141,14 +184,23 @@ impl Kind {
                     return Err(msg::not_free(name));
                 }
             }
-            (Self::Function { .. }, 0) => {
+            (Self::Function { .. } | Self::Parametric { .. } | Self::Polar { .. }, 0) => {
                 if !matches!(target, Self::Coordinates { .. }) {
                     return Err(msg::not_coordinate_system(name));
                 }
             }
-            (Self::Scalar { .. }, _) | (Self::Function { .. }, 1..) => {
-                if !matches!(target, Self::Scalar { .. }) {
+            (Self::Scalar { .. }, _)
+            | (Self::Function { .. } | Self::Parametric { .. } | Self::Polar { .. }, 1..) => {
+                if !matches!(target, Self::Scalar { .. } | Self::Slider { .. }) {
                     return Err(msg::not_scalar(name));
+                }
+            }
+            (Self::CurveLabel { .. }, 1) => {
+                if !matches!(
+                    target,
+                    Self::Function { .. } | Self::Parametric { .. } | Self::Polar { .. }
+                ) {
+                    return Err(msg::not_function_curve(name));
                 }
             }
             (Self::Measure(_), _) => {

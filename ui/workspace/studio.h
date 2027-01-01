@@ -84,6 +84,7 @@ private:
     QWidget *createSnapControl();
     void addObject(const QString &prefix, const QString &expression);
     void showMathDialog();
+    void previewCurve(const QJsonObject &command, QLabel *target);
 
     void confirmClose(Step step, Completion done);
     void newDrawing(const QString &contents = {});

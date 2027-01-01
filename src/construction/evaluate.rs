@@ -83,6 +83,7 @@ impl Construction {
         let mut warning = None;
         let shape = match kind {
             Kind::Point(x, y) => Some(Shape::Point((*x, *y))),
+            Kind::Slider { value, .. } => Some(Shape::Scalar(*value)),
             Kind::Scalar { expression, inputs } => {
                 // Missing dependencies hide descendants without duplicate warnings.
                 if !inputs.iter().all(|name| scalar(name).is_some()) {
@@ -109,7 +110,9 @@ impl Construction {
                 }
                 coordinates.map(Shape::Coordinates)
             }
-            Kind::Function { inputs, .. } => {
+            Kind::Function { inputs, .. }
+            | Kind::Parametric { inputs, .. }
+            | Kind::Polar { inputs, .. } => {
                 let Shape::Coordinates(_) = self.shape(&inputs[0])? else {
                     return None;
                 };
@@ -122,6 +125,9 @@ impl Construction {
             }
             Kind::Midpoint(names) => Some(Shape::Point(midpoint(pair(names)?))),
             Kind::Legend { inputs, .. } => Some(Shape::Formula(point(&inputs[0])?)),
+            // A curve's equation is a valid annotation even when its numeric
+            // dependencies or sampled domain currently have no defined values.
+            Kind::CurveLabel { inputs } => Some(Shape::Formula(point(&inputs[0])?)),
             Kind::Formula { anchor, .. } | Kind::Text { anchor, .. } | Kind::Measure(anchor) => {
                 let target = self.shape(anchor)?;
                 if matches!(kind, Kind::Measure(_)) && target.measurement().is_none() {

@@ -1,4 +1,5 @@
 //! Editing transactions shared by the desktop and MCP. Only desktop views have frame serials.
+mod curve_preview;
 mod document_delta;
 mod graphics_delta;
 mod publication;
@@ -109,6 +110,11 @@ impl Session {
             self.status(&mut reply);
             return Ok(reply);
         }
+        if op == "curvePreview" {
+            let mut result = curve_preview::request(request)?;
+            self.status(&mut result);
+            return Ok(result);
+        }
         if op == "copy" {
             let names: Vec<String> = decode(request["names"].take())?;
             let mut result = json!({"payload":self.editor.current().copy(&names)?});
@@ -134,7 +140,10 @@ impl Session {
         }
         let reset = self.last.is_none() || matches!(op.as_str(), "inspect" | "open" | "new");
         let previous = self.last.as_ref().filter(|_| !reset);
-        let preview = if matches!(op.as_str(), "move" | "label" | "batch" | "translate") {
+        let preview = if matches!(
+            op.as_str(),
+            "move" | "label" | "batch" | "translate" | "setSlider" | "setCurve"
+        ) {
             request
                 .as_object_mut()
                 .expect("op belongs to an object")

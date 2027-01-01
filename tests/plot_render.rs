@@ -248,3 +248,134 @@ fn coordinate_fit_rejects_unrepresentable_scale_transactionally() {
         assert!(!editor.can_undo());
     }
 }
+
+#[test]
+fn parametric_and_polar_publish_shared_vector_paths_and_refine_without_relayout() {
+    let editor = drawing("O=(0,0)\nA=(1,1)\ncs=coords(O,-4,4,-4,4,1,1)\na=scalar(2)\ne=parametric(cs,a*cos(t),sin(t),0,6.283185307179586)\nr=polar(cs,1.5*cos(3*theta),0,6.283185307179586)\nl=parametric(cs,sin(2*t),sin(3*t),0,6.283185307179586)\nE=curvelabel(A,e)\nR=curvelabel(A,r)");
+    let scene = editor.current();
+    let list = DisplayList::build_workspace(scene, None).unwrap();
+    assert!(
+        list.publication_error.is_none(),
+        "{:?}",
+        list.publication_error
+    );
+    for name in ["e", "r", "l"] {
+        assert!(paths(&list, name).iter().flatten().count() > 100, "{name}");
+    }
+    let larger = list.publication_quality(scene, 4.).unwrap();
+    assert!(
+        larger.publication_error.is_none(),
+        "{:?}",
+        larger.publication_error
+    );
+    assert!(
+        paths(&larger, "e").iter().flatten().count() > paths(&list, "e").iter().flatten().count()
+    );
+    for name in ["E", "R"] {
+        let (key, label) = list.nodes.iter().find(|(_, n)| n.name() == name).unwrap();
+        assert_eq!(label.kind, "curvelabel");
+        assert_eq!(label.layer, 3);
+        assert!(label.unchanged(&larger.nodes[key]));
+    }
+    let bounds = list.automatic_region();
+    for format in [Format::Svg, Format::Text, Format::Embedded] {
+        assert!(larger
+            .export_region(format, bounds, Some(2400.))
+            .unwrap()
+            .contains("<polyline"));
+    }
+    assert!(larger
+        .export_region(Format::Tikz, bounds, Some(2400.))
+        .unwrap()
+        .contains("\\draw["));
+    assert!(larger
+        .pdf_region(bounds, Some(2400.))
+        .unwrap()
+        .starts_with(b"%PDF-"));
+    assert_eq!(
+        &larger.emf_region(bounds, Some(2400.)).unwrap()[40..44],
+        b" EMF"
+    );
+}
+
+#[test]
+fn linked_curve_label_retypesets_on_rename_and_expression_edit_but_not_anchor_move() {
+    let mut editor = drawing("O=(0,0)\nA=(1,1)\ncs=coords(O,-4,4,-4,4,1,1)\nf=parametric(cs,cos(t),sin(t),0,6.283185307179586)\nL=curvelabel(A,f)");
+    let before = DisplayList::build_workspace(editor.current(), None).unwrap();
+    let key =
+        |list: &DisplayList, name| *list.nodes.iter().find(|(_, n)| n.name() == name).unwrap().0;
+    let label_key = key(&before, "L");
+    let curve_key = key(&before, "f");
+    apply(
+        &mut editor,
+        Edit::Move {
+            name: "A".into(),
+            x: 1.5,
+            y: 1.5,
+        },
+    );
+    let moved = DisplayList::build_workspace(editor.current(), Some(&before)).unwrap();
+    assert!(before.nodes[&label_key].same_ink(&moved.nodes[&label_key]));
+    assert!(before.nodes[&curve_key].same_ink(&moved.nodes[&curve_key]));
+    assert_ne!(
+        before.nodes[&label_key].offset,
+        moved.nodes[&label_key].offset
+    );
+    apply(
+        &mut editor,
+        Edit::Rename {
+            name: "f".into(),
+            to: "curve_1".into(),
+        },
+    );
+    let renamed = DisplayList::build_workspace(editor.current(), Some(&moved)).unwrap();
+    assert!(!renamed.nodes[&label_key].same_ink(&moved.nodes[&label_key]));
+    assert!(editor
+        .current()
+        .document()
+        .source
+        .contains("curvelabel(A,curve_1)"));
+    let source = editor
+        .current()
+        .document()
+        .source
+        .replace("cos(t),sin(t)", "2*cos(t),sin(t)");
+    apply(&mut editor, Edit::Apply { source });
+    let edited = DisplayList::build_workspace(editor.current(), Some(&renamed)).unwrap();
+    assert!(!edited.nodes[&label_key].same_ink(&renamed.nodes[&label_key]));
+    let doc = serde_json::from_value(json!(editor.current().document())).unwrap();
+    let reopened = Scene::open(doc).unwrap();
+    assert_eq!(
+        edited.svg(),
+        DisplayList::build_workspace(&reopened, None).unwrap().svg()
+    );
+}
+
+#[test]
+fn two_dimensional_poles_and_exhaustion_have_explicit_publication_status() {
+    let editor=drawing("O=(0,0)\ncs=coords(O,-3,3,-3,3,1,1)\nf=parametric(cs,1/(t-0.123456789),t,-2,2)\ng=polar(cs,1/(theta-0.123456789),-1,1)");
+    let list = DisplayList::build_workspace(editor.current(), None).unwrap();
+    assert!(
+        list.publication_error.is_none(),
+        "{:?}",
+        list.publication_error
+    );
+    let center = plot_x(editor.current(), &list, 0.);
+    for name in ["f", "g"] {
+        let strokes = paths(&list, name);
+        assert!(strokes.len() >= 2, "{name}");
+        assert!(
+            strokes
+                .iter()
+                .all(|s| s.iter().all(|p| p.0 < center) || s.iter().all(|p| p.0 > center)),
+            "{name}"
+        );
+    }
+    let editor=drawing("O=(0,0)\ncs=coords(O,-3,3,-3,3,1,1)\nf=parametric(cs,sin(1e9*t),cos(1e9*t),0,6.283185307179586)");
+    let list = DisplayList::build_workspace(editor.current(), None).unwrap();
+    assert!(list
+        .plot_diagnostics
+        .iter()
+        .any(|(_, _, code)| *code == "plot_budget"));
+    assert!(list.export(Format::Svg).is_err());
+}

@@ -45,6 +45,7 @@ void Studio::confirmClose(Step step, Completion done) {
 }
 
 void Studio::closeEvent(QCloseEvent *event) {
+    panel->cancelSliderDrag();
     if (closing || (!session.busy() && !isWindowModified())) {
         if (autosave)
             autosave->clear();
@@ -75,7 +76,7 @@ void Studio::closeEvent(QCloseEvent *event) {
 }
 
 void Studio::openExample(const QString &id) {
-    if (id == "feuerbach" || id == "complete_quadrilateral" || id == "functions")
+    if (id == "feuerbach" || id == "complete_quadrilateral" || id == "functions" || id == "curves" || id == "catenoid")
         return openFile(":/examples/" + id + ".gtype");
     QFile file(":/examples/" + id + ".txt");
     if (!file.open(QIODevice::ReadOnly)) {

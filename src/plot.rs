@@ -4,10 +4,12 @@
 mod budget;
 mod clip;
 mod coordinates;
+mod parametric;
 mod sampling;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use budget::SampleBudget;
 pub use coordinates::CoordinateSystem;
+pub(crate) use parametric::{sample_curve, CurveCost};
 pub(crate) use sampling::{sample, PlotSamples};

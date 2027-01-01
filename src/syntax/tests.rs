@@ -202,3 +202,109 @@ fn invalid_formula_inputs_are_diagnosed_at_the_declaration() {
         assert!(error.contains("Line 3:"), "{error}");
     }
 }
+
+#[test]
+fn slider_parametric_polar_and_curve_label_dependencies_respect_local_scope() {
+    let source="O=(0,0)\nP=(1,2)\ncs=coords(O,-5,5,-5,5,1,1)\na=slider(0.55,0.2,0.75,0.005)\nt=scalar(2)\ntheta=scalar(3)\nc=parametric(cs,a*cos(t)+theta,sin(t)+a,0,6.283185307179586)\nr=polar(cs,1+cos(theta)+t,0,6.283185307179586)\nf=plot(cs,t*x+theta,0,2)\nL=curvelabel(P,c)";
+    let rows = parse(source).unwrap();
+    let find_kind = |name: &str| &rows.iter().find(|d| d.name == name).unwrap().kind;
+    assert_eq!(
+        find_kind("a"),
+        &Kind::Slider {
+            value: 0.55,
+            range: [0.2, 0.75],
+            step: 0.005
+        }
+    );
+    assert_eq!(find_kind("c").references(), ["cs", "a", "theta", "a"]);
+    assert_eq!(find_kind("r").references(), ["cs", "t"]);
+    assert_eq!(find_kind("f").references(), ["cs", "t", "theta"]);
+    assert_eq!(find_kind("L").references(), ["P", "c"]);
+    assert!(find_kind("c")
+        .curve_latex("c_1")
+        .unwrap()
+        .contains(r"\mathrm{c\_1}:\quad x(t)="));
+    assert!(find_kind("r")
+        .curve_latex("r")
+        .unwrap()
+        .contains(r"r(\theta)="));
+    assert!(find_kind("f")
+        .curve_latex("f")
+        .unwrap()
+        .starts_with("f(x)="));
+    assert!(find_kind("a").curve_latex("a").is_none());
+    let renamed = rename(source, "theta", "q").unwrap();
+    assert!(
+        renamed.contains("a*cos(t)+q")
+            && renamed.contains("cos(theta)+t")
+            && renamed.contains("t*x+q")
+    );
+    let renamed = rename(source, "t", "q").unwrap();
+    assert!(
+        renamed.contains("a*cos(t)+theta")
+            && renamed.contains("cos(theta)+q")
+            && renamed.contains("q*x+theta")
+    );
+    let capture="O=(0,0)\ncs=coords(O,-2,2,-2,2,1,1)\na=slider(1,0,2,0.1)\nc=parametric(cs,a*cos(t),sin(t),0,6)\nr=polar(cs,a+theta,0,6)";
+    for local in ["t", "theta"] {
+        let error = rename(capture, "a", local).unwrap_err();
+        assert!(error.contains("capture"), "{error}");
+    }
+    for bad in [
+        "a=slider(0,1,2,0.1)",
+        "a=slider(1,0,2,0)",
+        "a=slider(1,0,2,3)",
+        "a=slider(1,2,0,0.1)",
+        "a=slider(NaN,0,2,0.1)",
+        "a=slider(1,-1e308,1e308,1)",
+        "x=slider(1,0,2,0.1)",
+        "a=scalar(x)",
+    ] {
+        assert!(parse(bad).is_err(), "{bad}");
+    }
+    assert!(parse("A=(0,0)\na=scalar(1)\nL=curvelabel(A,a)").is_err());
+    assert!(parse("A=(0,0)\ncs=coords(A,-1,1,-1,1,1,1)\nc=parametric(cs,x,t,0,1)").is_err());
+}
+
+#[test]
+fn source_curve_and_slider_edits_preserve_the_other_tokens_and_reject_injection() {
+    let source="# slider and curves\r\nO=(0,0)\r\ncs=coords(O,-5,5,-5,5,1,1)\r\na = slider( 0.5500 , 0.2 , 0.75 , .005 ) # keep a\r\nc=parametric(cs, a*cos(t) , sin(t) , 0.0 , +6 ) # formula\r\nr=polar(cs,1+cos(theta),0,6)\r\nf=plot(cs,a*x,0,2)\r\n";
+    assert_eq!(set_slider(source, "a", 0.55).unwrap(), source);
+    let changed = set_slider(source, "a", 0.552).unwrap();
+    assert!(changed.contains("a = slider( 0.552 , 0.2 , 0.75 , .005 ) # keep a\r\n"));
+    assert!(set_slider(source, "a", 0.8).is_err());
+    assert!(set_slider(source, "a", f64::NAN).is_err());
+    assert!(set_slider(source, "c", 0.5).is_err());
+    let changed = set_curve(
+        source,
+        "c",
+        &["a * cos(t)".into(), "2*sin(t)".into()],
+        [0., 6.],
+    )
+    .unwrap();
+    assert!(changed.contains("c=parametric(cs, a * cos(t) , 2*sin(t) , 0.0 , +6 ) # formula\r\n"));
+    assert_eq!(
+        set_curve(source, "c", &["a*cos(t)".into(), "sin(t)".into()], [0., 6.]).unwrap(),
+        source
+    );
+    assert!(parse(&changed).is_ok());
+    let changed = set_curve(source, "r", &["a\t+cos(theta)".into()], [1., 7.]).unwrap();
+    assert!(changed.contains("r=polar(cs,a\t+cos(theta),1,7)"));
+    let changed = set_curve(source, "f", &["a*x^2".into()], [-1., 3.]).unwrap();
+    assert!(changed.contains("f=plot(cs,a*x^2,-1,3)"));
+    for attack in [
+        "t\nX=(0,0)",
+        "t\r",
+        "t\u{2029}x",
+        "t\u{0001}",
+        "t # comment",
+        "t),a=(0,0",
+    ] {
+        assert!(
+            set_curve(source, "c", &[attack.into(), "sin(t)".into()], [0., 6.]).is_err(),
+            "{attack:?}"
+        );
+    }
+    assert!(set_curve(source, "c", &["t".into()], [0., 6.]).is_err());
+    assert!(set_curve(source, "r", &["theta".into()], [7., 1.]).is_err());
+}

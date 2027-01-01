@@ -175,7 +175,7 @@ void Session::accept(const QJsonObject &command, const QJsonObject &reply, Reply
             return;
         }
         emit problem(reply["error"].toString());
-    } else if (op != "dependencies" && op != "export" && op != "language" && op != "copy") {
+    } else if (op != "dependencies" && op != "export" && op != "language" && op != "copy" && op != "curvePreview") {
         const auto change = op == "open" || op == "new" ? Change::Replace : Change::Edit;
         if (!applyFrame(reply, preview, change)) {
             // A missing base invalidates both the display patch and the document

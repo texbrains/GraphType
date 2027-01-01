@@ -12,6 +12,9 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QSettings>
+#include <QSlider>
+#include <QStyleOptionSlider>
+#include <QCheckBox>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -278,6 +281,159 @@ void checkNumericalDialogs() {
               && objectItem(objects, "a")->text(1) == (chinese ? "Scalar" : "标量")
               && value->text() == "12" && source->sourceText() == saved,
           "Hot language switch changed numerical state or left stale text");
+    switchTo(originalLanguage);
+
+    // Slider changes are normal engine transactions, never a local value model.
+    dialog = openMath(studio, 3);
+    enter(dialog, "sliderName", "aSlider");
+    insert(dialog, studio);
+    const auto sliderSource = source->sourceText();
+    check(sliderSource.contains("aSlider = slider(0.55, 0.2, 0.75, 0.005)") &&
+          objectCount(objects) == 7 && panel->selectedNames() == QStringList{"aSlider"}
+          && value->text() == "0.55", "Slider dialog failed to create editable parameter");
+    auto *thumb = panel->findChild<QSlider *>("sliderThumb");
+    auto *exact = panel->findChild<QLineEdit *>("sliderExact");
+    auto *setValue = panel->findChild<QPushButton *>("sliderApply");
+    check(thumb->isVisible() && thumb->isEnabled() && exact->isEnabled() &&
+          !studio.findChild<QAction *>("style")->isEnabled(), "Slider exposes wrong controls");
+    exact->setText("5.123e-1");
+    setValue->click();
+    waitIdle(studio);
+    check(value->text() == "0.5123" && source->sourceText() != sliderSource,
+          "Exact slider entry was clamped to step grid or not committed");
+    const auto exactSource = source->sourceText();
+    exact->setText("1e309");
+    setValue->click();
+    waitIdle(studio);
+    check(source->sourceText() == exactSource && !exact->toolTip().isEmpty(),
+          "Nonfinite slider entry modified the accepted drawing");
+    run("undo");
+    check(source->sourceText() == sliderSource && value->text() == "0.55",
+          "Slider exact edit was not a normal undo transaction");
+
+    // Create a dependent parametric curve and request a real AST/typeset preview.
+    dialog = openMath(studio, 2);
+    auto *curveType = dialog->findChild<QComboBox *>("curveType");
+    curveType->setCurrentIndex(curveType->findData("parametric"));
+    enter(dialog, "plotName", "curveC");
+    enter(dialog, "plotExpression", "aSlider*cos(t)");
+    enter(dialog, "curveSecondExpression", "sin(t)");
+    auto *mathPreview = dialog->findChild<QLabel *>("mathCurvePreview");
+    dialog->findChild<QPushButton *>("mathPreview")->click();
+    waitIdle(studio);
+    check(!mathPreview->pixmap().isNull() && !mathPreview->toolTip().isEmpty() &&
+          source->sourceText() == sliderSource, "Math curve preview not typeset or mutated source");
+    insert(dialog, studio);
+    check(source->sourceText().contains("curveC = parametric(") &&
+          source->sourceText().contains("aSlider*cos(t), sin(t), 0, 6.283185307179586)") &&
+          objectCount(objects) == 8, "Parametric creation failed");
+    auto *curveText = panel->findChild<QLabel *>("curveExpression");
+    check(curveText->text().contains("aSlider*cos(t)") && curveText->text().contains("sin(t)"),
+          "Parametric expressions absent in properties");
+    dialog = openMath(studio, 2);
+    curveType = dialog->findChild<QComboBox *>("curveType");
+    curveType->setCurrentIndex(curveType->findData("polar"));
+    enter(dialog, "plotName", "curveR");
+    insert(dialog, studio);
+    check(source->sourceText().contains("curveR = polar(") && objectCount(objects) == 9,
+          "Polar curve creation failed");
+
+    dialog = openMath(studio, 4);
+    enter(dialog, "curveLabelName", "curveL");
+    auto *curveChoice = dialog->findChild<QComboBox *>("curveLabelCurve");
+    curveChoice->setCurrentIndex(curveChoice->findData("curveC"));
+    auto *anchorChoice = dialog->findChild<QComboBox *>("curveLabelAnchor");
+    anchorChoice->setCurrentIndex(anchorChoice->findData("O"));
+    insert(dialog, studio);
+    check(source->sourceText().contains("curveL = curvelabel(O, curveC)") &&
+          objectCount(objects) == 10 && curveText->text().contains("aSlider*cos(t)"),
+          "Linked formula label missing or not referencing actual curve");
+    const auto beforeEdit = source->sourceText();
+    selectOnly("curveC");
+    panel->findChild<QPushButton *>("curveEdit")->click();
+    auto *editor = panel->findChild<QDialog *>("curveEditDialog");
+    check(editor && editor->isVisible(), "Curve edit dialog did not open");
+    enter(editor, "curveExpression0", "unknown_function(t)");
+    editor->findChild<QPushButton *>("curveApply")->click();
+    waitIdle(studio);
+    check(editor->isVisible() && source->sourceText() == beforeEdit &&
+          !editor->findChild<QLabel *>("curveError")->text().isEmpty(),
+          "Invalid curve edit altered accepted source or lost editable input");
+    enter(editor, "curveExpression0", "2*aSlider*cos(t)");
+    editor->findChild<QPushButton *>("curvePreview")->click();
+    waitIdle(studio);
+    check(!editor->findChild<QLabel *>("curveMathPreview")->pixmap().isNull() &&
+          source->sourceText() == beforeEdit, "Curve edit preview not read-only");
+    editor->findChild<QPushButton *>("curveApply")->click();
+    waitIdle(studio);
+    check(source->sourceText().contains("2*aSlider*cos(t)") && curveText->text().contains("2*aSlider*cos(t)"),
+          "Curve inspector failed to commit expression edit");
+    selectOnly("curveL");
+    check(curveText->text().contains("2*aSlider*cos(t)"), "Linked formula label did not follow changed expression");
+    run("undo");
+    check(source->sourceText() == beforeEdit && curveText->text().contains("aSlider*cos(t)") &&
+          !curveText->text().contains("2*aSlider*cos(t)"), "Curve edit undo did not restore linked formula");
+
+    // Deliver a real widget gesture, hold its release until a preview arrives.
+    selectOnly("aSlider");
+    const auto beforeDrag = source->sourceText();
+    QApplication::processEvents();
+    auto handle = [&] {
+        QStyleOptionSlider option;
+        option.initFrom(thumb);
+        option.orientation = Qt::Horizontal;
+        option.minimum = thumb->minimum();
+        option.maximum = thumb->maximum();
+        option.sliderPosition = thumb->sliderPosition();
+        option.sliderValue = thumb->value();
+        return thumb->style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, thumb).center();
+    };
+    int previews = 0;
+    const auto watched = QObject::connect(&studio, &Studio::previewApplied, &studio, [&](double, double) { ++previews; });
+    auto dragTo = [&] {
+        const auto start = handle();
+        mouse(thumb, QEvent::MouseButtonPress, start);
+        check(thumb->isSliderDown() && panel->isSliderDragging(), "Slider thumb did not begin a gesture");
+        const auto end = QPoint(thumb->width() - 15, start.y());
+        mouse(thumb, QEvent::MouseMove, end);
+        return end;
+    };
+    const auto end = dragTo();
+    waitFor([&] { return previews > 0; }, "Slider drag did not deliver engine preview");
+    check(source->sourceText() == beforeDrag && thumb->isEnabled() && source->isReadOnly() &&
+          !exact->isEnabled(), "Slider preview changed accepted source or lost active control");
+    mouse(thumb, QEvent::MouseButtonRelease, end);
+    waitIdle(studio);
+    check(source->sourceText() != beforeDrag && !panel->isSliderDragging(), "Slider release did not commit");
+    run("undo");
+    check(source->sourceText() == beforeDrag && value->text() == "0.55", "One drag did not create exactly one undo");
+    previews = 0;
+    dragTo();
+    waitFor([&] { return previews > 0; }, "Second slider preview did not arrive");
+    QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(thumb, &escape);
+    waitIdle(studio);
+    check(source->sourceText() == beforeDrag && !panel->isSliderDragging() &&
+          value->text() == "0.55", "Escape failed to restore committed slider value");
+    QObject::disconnect(watched);
+    run("lock");
+    check(!thumb->isEnabled() && !exact->isEnabled(), "Locked slider remains editable");
+    run("lock");
+    source->setPlainText(beforeDrag + "\n# draft");
+    check(!thumb->isEnabled() && !exact->isEnabled(), "Dirty source did not disable slider");
+    run("restore");
+
+    const auto advanced = source->sourceText();
+    const auto curvesFile = folder.filePath("advanced-curves.gtype");
+    check(fileAction(studio, &Studio::saveFile, curvesFile) &&
+          fileAction(studio, &Studio::openFile, curvesFile) &&
+          source->sourceText() == advanced && objectCount(objects) == 10,
+          "Advanced numerical drawing failed native round-trip");
+    selectOnly("curveC");
+    switchTo(chinese ? "en" : "zh_CN");
+    check(objectItem(objects, "curveC")->text(1) == (chinese ? "Parametric curve" : "参数曲线") &&
+          curveText->text().contains("aSlider*cos(t)") && source->sourceText() == advanced,
+          "Runtime language switching lost parametric state");
     switchTo(originalLanguage);
     qApp->setOrganizationName(oldOrganization);
     QSettings::setDefaultFormat(oldFormat);

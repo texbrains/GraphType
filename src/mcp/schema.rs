@@ -9,7 +9,7 @@ pub(super) fn tools() -> Value {
         let mut required = vec!["op"];
         for &field in fields {
             properties[field] = match field {
-                "x" | "y" => json!({"type":"number"}),
+                "x" | "y" | "value" => json!({"type":"number"}),
                 "visible" | "locked" => json!({"type":"boolean"}),
                 "cascade" => json!({"type":"boolean","default":false}),
                 "names" => {
@@ -18,9 +18,11 @@ pub(super) fn tools() -> Value {
                 "mode" => {
                     json!({"enum":["left","hcenter","right","top","vcenter","bottom","distribute_horizontal","distribute_vertical","distribute_horizontal_gaps","distribute_vertical_gaps"]})
                 }
-                "delta" => {
+                "delta" | "domain" => {
                     json!({"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2})
                 }
+                "expressions" => json!({"type":"array","minItems":1,"maxItems":2,
+                    "items":{"type":"string","minLength":1}}),
                 "publication" => json!({"type":["object","null"],"additionalProperties":false,
                     "properties":{"mmPerWorldUnit":{"type":"number","minimum":1e-9,"maximum":1e9},
                         "modelUnit":{"type":"string","minLength":1,"maxLength":64}}}),
@@ -64,7 +66,7 @@ pub(super) fn tools() -> Value {
                 "preview":{"type":"boolean"},
                 "edits":{"type":"array","minItems":1,"items":{"oneOf":[
                     edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]), edit("publicationScale",&["publication"]),
-                    edit("move",&["name","x","y"]),
+                    edit("move",&["name","x","y"]), edit("setSlider",&["name","value"]), edit("setCurve",&["name","expressions","domain"]),
                     edit("label",&["name","offset"]),
                     edit("rename",&["name","to"]), style, edit("resetstyle",&["name"]),
                     edit("visibility",&["name","visible"]), edit("pointlabel",&["name","visible"]),

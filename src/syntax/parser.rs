@@ -7,6 +7,7 @@ pub(super) struct Line {
     pub(super) declaration: Declaration,
     pub(super) name: Range<usize>,
     pub(super) arguments: Vec<Range<usize>>,
+    pub(super) edit_fields: Vec<Range<usize>>,
 }
 
 pub(super) fn identifier(text: &str) -> Result<(), String> {
@@ -151,6 +152,12 @@ fn numeric_arguments(source: &str, range: Range<usize>) -> Result<Vec<Range<usiz
     Err(msg::missing(')'))
 }
 
+struct NumericParts {
+    kind: Kind,
+    arguments: Vec<Range<usize>>,
+    edit_fields: Vec<Range<usize>>,
+}
+
 /// Store just the lexical reference token spans, not expressions or literals.
 /// This lets existing rename/copy/paste/import rewrite every actual symbol once
 /// without touching function names, constants, comments or the plot-local x.
@@ -159,12 +166,13 @@ fn numeric_construction(
     name: Range<usize>,
     range: Range<usize>,
     function: &str,
-) -> Result<(Kind, Vec<Range<usize>>), String> {
+) -> Result<NumericParts, String> {
     let parts = numeric_arguments(source, range)?;
     let required = match function {
         "scalar" => 1,
         "coords" => 7,
-        "plot" => 4,
+        "slider" | "plot" | "polar" => 4,
+        "parametric" => 5,
         _ => unreachable!(),
     };
     if parts.len() != required || parts.iter().any(|p| p.is_empty()) {
@@ -189,50 +197,91 @@ fn numeric_construction(
         if crate::plot::CoordinateSystem::new((0., 0.), x_range, y_range, scale).is_none() {
             return Err(invalid());
         }
-        return Ok((
-            Kind::Coordinates {
+        return Ok(NumericParts {
+            kind: Kind::Coordinates {
                 origin: origin.into(),
                 x_range,
                 y_range,
                 scale,
             },
-            vec![parts[0].clone()],
-        ));
+            arguments: vec![parts[0].clone()],
+            edit_fields: parts,
+        });
     }
-    let plot = function == "plot";
-    if !plot && matches!(&source[name], "x" | "pi" | "e") {
+    if matches!(function, "scalar" | "slider") && matches!(&source[name], "x" | "pi" | "e") {
         return Err(msg::reserved_scalar_name().into());
     }
-    let expr_span = parts[usize::from(plot)].clone();
-    let expression = crate::numeric::Expr::parse(&source[expr_span.clone()])?;
+    if function == "slider" {
+        let invalid = || msg::slider_range().to_owned();
+        let value = number(0).ok_or_else(invalid)?;
+        let range = range(1).ok_or_else(invalid)?;
+        let step = number(3).ok_or_else(invalid)?;
+        if !((range[0]..=range[1]).contains(&value) && step > 0. && step <= range[1] - range[0]) {
+            return Err(invalid());
+        }
+        return Ok(NumericParts {
+            kind: Kind::Slider { value, range, step },
+            arguments: Vec::new(),
+            edit_fields: parts,
+        });
+    }
+    let local = match function {
+        "plot" => Some("x"),
+        "parametric" => Some("t"),
+        "polar" => Some("theta"),
+        _ => None,
+    };
     let mut inputs = Vec::new();
     let mut spans = Vec::new();
-    if plot {
+    if local.is_some() {
         identifier(token(0))?;
         inputs.push(token(0).to_owned());
         spans.push(parts[0].clone());
     }
-    for (variable, span) in expression.variables() {
-        if variable == "x" {
-            if plot {
+    let mut parse = |i: usize| -> Result<crate::numeric::Expr, String> {
+        let expr_span = parts[i].clone();
+        let expression = crate::numeric::Expr::parse(&source[expr_span.clone()])?;
+        for (variable, span) in expression.variables() {
+            if Some(variable.as_str()) == local {
                 continue;
             }
-            return Err(msg::local_plot_x().into());
+            if variable == "x" {
+                return Err(msg::local_plot_x().into());
+            }
+            identifier(variable)?;
+            inputs.push(variable.clone());
+            spans.push(expr_span.start + span.start..expr_span.start + span.end);
         }
-        identifier(variable)?;
-        inputs.push(variable.clone());
-        spans.push(expr_span.start + span.start..expr_span.start + span.end);
-    }
-    let kind = if plot {
-        Kind::Function {
+        Ok(expression)
+    };
+    let expression = parse(usize::from(local.is_some()))?;
+    let kind = match function {
+        "plot" => Kind::Function {
             expression,
             inputs,
             domain: range(2).ok_or_else(|| msg::plot_domain().to_owned())?,
+        },
+        "parametric" => {
+            let y_expression = parse(2)?;
+            Kind::Parametric {
+                x_expression: expression,
+                y_expression,
+                inputs,
+                domain: range(3).ok_or_else(|| msg::plot_domain().to_owned())?,
+            }
         }
-    } else {
-        Kind::Scalar { expression, inputs }
+        "polar" => Kind::Polar {
+            expression,
+            inputs,
+            domain: range(2).ok_or_else(|| msg::plot_domain().to_owned())?,
+        },
+        _ => Kind::Scalar { expression, inputs },
     };
-    Ok((kind, spans))
+    Ok(NumericParts {
+        kind,
+        arguments: spans,
+        edit_fields: parts,
+    })
 }
 
 pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, String> {
@@ -249,9 +298,15 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
     let name = take('=')?;
     identifier(&source[name.clone()])?;
     let function = &source[take('(')?];
-    if matches!(function, "scalar" | "coords" | "plot") {
-        let (kind, arguments) =
-            numeric_construction(source, name.clone(), start..code.end, function)?;
+    if matches!(
+        function,
+        "scalar" | "coords" | "plot" | "slider" | "parametric" | "polar"
+    ) {
+        let NumericParts {
+            kind,
+            arguments,
+            edit_fields,
+        } = numeric_construction(source, name.clone(), start..code.end, function)?;
         return Ok(Line {
             declaration: Declaration {
                 name: source[name.clone()].into(),
@@ -260,6 +315,7 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
             },
             name,
             arguments,
+            edit_fields,
         });
     }
     // Keep references first for renaming. A legend separates its captions below.
@@ -338,6 +394,7 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
                 }
             }
             "segment" => Kind::Segment(pair()?),
+            "curvelabel" => Kind::CurveLabel { inputs: pair()? },
             "measure" => Kind::Measure(reference(0)?),
             "arrow" => Kind::Arrow(pair()?),
             "midpoint" => Kind::Midpoint(pair()?),
@@ -369,5 +426,6 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
         },
         name,
         arguments,
+        edit_fields: Vec::new(),
     })
 }

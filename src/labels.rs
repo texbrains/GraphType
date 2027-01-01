@@ -327,20 +327,30 @@ pub(crate) enum Content {
 }
 
 impl Content {
-    pub fn of(scene: &crate::Scene, decl: &crate::Declaration, size: f64) -> Self {
-        match &decl.kind {
+    pub fn of(scene: &crate::Scene, decl: &crate::Declaration, size: f64) -> Result<Self, String> {
+        Ok(match &decl.kind {
             Kind::Measure(_) => Self::Plain(
                 scene.measurement_text(decl).expect("defined measurement"),
                 size,
             ),
             Kind::Formula { latex, .. } => Self::Formula(latex.clone(), size),
+            Kind::CurveLabel { inputs: [_, curve] } => {
+                let definition = scene
+                    .decls
+                    .iter()
+                    .find(|d| d.name == *curve)
+                    .and_then(|d| d.kind.curve_latex(curve))
+                    .expect("validated curve label reference");
+                crate::syntax::validate_formula(&definition)?;
+                Self::Formula(definition, size)
+            }
             Kind::Text { block, .. } => {
                 let mut block = block.clone();
                 block.size = size;
                 Self::Block(block)
             }
             _ => Self::Formula(decl.name.replace('_', r"\_"), size),
-        }
+        })
     }
 }
 

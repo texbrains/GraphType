@@ -540,13 +540,13 @@ message!(
 );
 message!(
     not_scalar(name),
-    "“{name}” is not a scalar. Expressions can reference scalar declarations only.",
-    "“{name}”不是标量。表达式只能引用 scalar 声明。"
+    "“{name}” is not a scalar. Expressions can reference scalar or slider declarations only.",
+    "“{name}”不是标量。表达式只能引用 scalar 或 slider 声明。"
 );
 message!(
     numeric_arguments,
-    "Use scalar(expression), coords(O,xmin,xmax,ymin,ymax,sx,sy), or plot(cs,expression,xmin,xmax).",
-    "请使用 scalar(表达式)、coords(O,xmin,xmax,ymin,ymax,sx,sy) 或 plot(cs,表达式,xmin,xmax)。"
+    "Use scalar(expression), slider(value,min,max,step), coords(O,xmin,xmax,ymin,ymax,sx,sy), plot(cs,expression,xmin,xmax), parametric(cs,xexpr,yexpr,tmin,tmax), or polar(cs,expression,amin,amax).",
+    "请使用 scalar(表达式)、slider(值,最小值,最大值,步长)、coords(O,xmin,xmax,ymin,ymax,sx,sy)、plot(cs,表达式,xmin,xmax)、parametric(cs,x表达式,y表达式,tmin,tmax) 或 polar(cs,表达式,amin,amax)。"
 );
 message!(
     coordinate_system_range,
@@ -565,8 +565,8 @@ message!(
 );
 message!(
     local_plot_x,
-    "The variable x is local to a plot expression and cannot be used in a scalar.",
-    "变量 x 仅在 plot 表达式中有效，不能用于标量。"
+    "The variable x is local to a plot expression and cannot be used outside that scope.",
+    "变量 x 仅在 plot 表达式的局部作用域内有效。"
 );
 
 message!(
@@ -683,4 +683,36 @@ message!(
     numeric_node_budget(limit),
     "Total expression complexity exceeds the drawing budget of {limit} nodes.",
     "表达式总复杂度超过图稿的 {limit} 个节点上限。"
+);
+
+message!(slider_range, "A slider requires finite min < max, a value within the inclusive range, and a positive step no larger than that range.", "滑块需要有限且递增的最小值和最大值，当前值在闭区间内，步长为正且不超过区间宽度。");
+message!(
+    slider_value,
+    "Choose a finite slider value inside its inclusive range.",
+    "请选择滑块闭区间内的有限数值。"
+);
+message!(
+    not_slider(name),
+    "'{name}' is not a slider.",
+    "“{name}”不是滑块。"
+);
+message!(
+    not_function_curve(name),
+    "'{name}' is not an explicit, parametric or polar function curve.",
+    "“{name}”不是显函数、参数或极坐标曲线。"
+);
+message!(
+    captured_curve_variable(from, to),
+    "Renaming '{from}' to '{to}' would capture a scalar reference as a local curve parameter.",
+    "将“{from}”重命名为“{to}”会把标量引用错误地捕获为曲线局部参数。"
+);
+message!(
+    curve_expression_count(count),
+    "This curve requires {count} expressions.",
+    "此曲线需要 {count} 个表达式。"
+);
+message!(
+    curve_expression_line,
+    "Use one expression on a single source line, without forbidden control characters.",
+    "请在单个源码行中填写表达式，不使用非法控制字符。"
 );

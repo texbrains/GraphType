@@ -60,6 +60,7 @@ Inspector::Inspector(QWidget *parent)
     properties->setObjectName("properties");
     buildProperties();
     side->addWidget(properties);
+    buildNumericalControls(side);
     tabs = new QTabWidget;
     tabs->setDocumentMode(true);
     tabs->setIconSize({17, 17});
@@ -220,6 +221,7 @@ void Inspector::buildProperties() {
     connect(toggle, &QToolButton::clicked, this, [this, toggle] {
         const bool expand = propertyDetails->isHidden();
         propertyDetails->setVisible(expand);
+        updateNumericalControls();
         toggle->setArrowType(expand ? Qt::DownArrow : Qt::RightArrow);
         toggle->setAccessibleName(expand ? tr("Collapse properties") : tr("Expand properties"));
         toggle->setToolTip(toggle->accessibleName());
@@ -398,6 +400,7 @@ void Inspector::retranslate() {
         objects->doItemsLayout();
         objects->verticalScrollBar()->setValue(scroll);
     }
+    retranslateNumerical();
     showSelection();
 }
 
@@ -412,7 +415,8 @@ void Inspector::setDraft(bool pending) {
     source->setDeclarationLine(draft ? 0 : byId.value(selectedId()).line);
 }
 
-void Inspector::setBusy(bool busy) {
+void Inspector::setBusy(bool running) {
+    busy = running;
     if (busy || draft) {
         hover(0);
         pressedEye = 0;
@@ -421,6 +425,7 @@ void Inspector::setBusy(bool busy) {
     }
     source->setReadOnly(busy);
     properties->setEnabled(!draft && !busy);
+    updateNumericalEnabled();
 }
 
 void Inspector::openInput(QDialog *dialog) {

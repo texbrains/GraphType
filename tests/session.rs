@@ -93,5 +93,7 @@ mod editing;
 mod mcp;
 #[path = "session/numerical.rs"]
 mod numerical;
+#[path = "session/parametric.rs"]
+mod parametric;
 #[path = "session/publication.rs"]
 mod publication;

@@ -78,6 +78,7 @@ QIcon Icons::object(const QString &kind, const QColor &color) {
         {u"segment", Segment}, {u"arrow", Arrow}, {u"formula", Formula}, {u"text", Text},
         {u"axis", Axis}, {u"legend", Legend}, {u"measure", Measure},
         {u"scalar", Formula}, {u"coords", Axis}, {u"plot", Line},
+        {u"slider", Formula}, {u"parametric", Line}, {u"polar", Line}, {u"curvelabel", Formula},
         {u"line", Line}, {u"intersect", Intersect}, {u"foot", Foot}, {u"parallel", Parallel},
         {u"perpendicular", Perpendicular}, {u"bisector", Bisector}, {u"linebisector", Bisector}, {u"tangent", Tangent},
         {u"angle", Angle}, {u"rightangle", RightAngle}, {u"ticks", Ticks}, {u"parallelmark", ParallelMark}
