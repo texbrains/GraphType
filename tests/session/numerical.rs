@@ -157,3 +157,65 @@ fn enlarged_publication_refines_plot_strokes_without_editing_document() {
     assert_eq!(before["revision"], after["revision"]);
     app.finish();
 }
+#[test]
+fn tangent_poles_propagate_through_session_and_block_incomplete_export() {
+    let mut app = Client::start("--session", Some("en"));
+    let source = "O=(0,0)\ncs=coords(O,-2,2,-2,2,1,1)\na=scalar(tan(5*pi/2))\nb=scalar(a/1e16)\nf=plot(cs,b,-2,2)\ng=plot(cs,tan(7*pi/2)/1e16,-2,2)\nc=scalar(tan(1e100))\nd=scalar(tan(pi/2+1e-10))";
+    let bad = app.request(json!({"op":"new","source":source}));
+    assert_eq!(bad["ok"], true, "{bad}");
+    let row = |reply: &Value, name: &str| {
+        reply["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["name"] == name)
+            .unwrap()
+            .clone()
+    };
+    assert!(row(&bad, "a")["value"].is_null());
+    assert!(row(&bad, "b")["value"].is_null());
+    assert_eq!(row(&bad, "f")["plot"]["defined"], false);
+    assert!(row(&bad, "c")["value"].is_null());
+    assert!(row(&bad, "d")["value"].is_number());
+    let diag = bad["geometryDiagnostics"].as_array().unwrap();
+    assert!(
+        diag.iter()
+            .any(|d| d["objectId"] == row(&bad, "a")["id"] && d["code"] == "domain"),
+        "{diag:?}"
+    );
+    assert!(
+        diag.iter()
+            .any(|d| d["objectId"] == row(&bad, "c")["id"] && d["code"] == "precision"),
+        "{diag:?}"
+    );
+    for name in ["f", "g"] {
+        let id = row(&bad, name)["id"].clone();
+        assert!(!bad["upsert"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|part| part["id"] == id
+                && part["body"]["strokes"]
+                    .as_array()
+                    .is_some_and(|s| !s.is_empty())));
+    }
+    for format in ["svg", "pdf", "emf", "tikz"] {
+        assert_eq!(
+            app.request(json!({"op":"export","format":format}))["ok"],
+            false,
+            "{format}"
+        );
+    }
+    let repaired = source
+        .replace("tan(5*pi/2)", "tan(5*pi/2+1e-10)")
+        .replace("tan(7*pi/2)", "tan(7*pi/2-1e-10)")
+        .replace("tan(1e100)", "tan(1e10)");
+    let good = app.request(json!({"op":"apply","source":repaired}));
+    assert_eq!(good["ok"], true, "{good}");
+    assert!(good["geometryDiagnostics"].as_array().unwrap().is_empty());
+    assert_eq!(
+        app.request(json!({"op":"export","format":"svg"}))["ok"],
+        true
+    );
+    app.finish();
+}

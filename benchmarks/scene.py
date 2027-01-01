@@ -14,6 +14,8 @@ import statistics
 import subprocess
 import time
 
+from workloads import WORKLOADS, assert_valid_audit, audit, curve_work, generate, origin_of, response_audit
+
 
 def summary(values):
     values = sorted(values)
@@ -42,25 +44,14 @@ def peak_working_set(process):
 
 
 def extend_scene(blocks):
-    source = []
-    previous = "P0"
-    for i in range(blocks):
-        # Each block depends on its predecessor and draws/labels distinct
-        # geometry. Free inputs still belong to the same native drawing.
-        p = f"StressP{i}"
-        c = f"StressCircle{i}"
-        source.extend([
-            f"{p}=midpoint({previous},X{i % 16})",
-            f"{c}=circle({p},I{i % 4}0)",
-            f"StressEdge{i}=segment({p},V01)",
-            f'StressLabel{i}=formula({p},"z_{{{i}}}^2")',
-            f"StressMeasure{i}=measure({c})",
-        ])
-        previous = p
-    return "\n".join(source)
+    """Historical overlapping workload (kept for callers of scene.py)."""
+    return generate("overlap", blocks).source
 
 
-def run(engine, fixture, blocks, frames, manual=False, trajectory=None, profile_dir=None):
+def run(engine, fixture, blocks, frames, manual=False, trajectory=None, profile_dir=None,
+        workload=None, validate_only=False):
+    origin = origin_of(fixture)
+    work = workload or generate("overlap", blocks, origin, len(fixture["objects"]))
     env = os.environ.copy()
     if profile_dir:
         env["GRAPHTYPE_PROFILE_DIR"] = str(profile_dir.resolve())
@@ -81,42 +72,73 @@ def run(engine, fixture, blocks, frames, manual=False, trajectory=None, profile_
 
         try:
             opened, load, open_bytes = request({"op": "open", "document": fixture})
-            if blocks:
-                _, append, _ = request({"op": "append", "source": extend_scene(blocks)})
+            if work.lines:
+                _, append, _ = request({"op": "append", "source": work.source})
             else:
                 append = 0
             full, _, _ = request({"op": "inspect"})
             initial = full["document"]
+            setup_reopen = 0
             if manual:
-                for name, item in initial["objects"].items():
-                    if name == "M" or (name[0] in "IPQVX" and name[1:].isdigit()) or name.startswith(("StressP", "StressLabel", "StressMeasure")):
-                        item["offset"] = [12.0, -12.0]
-                initial = request({"op": "open", "document": initial})[0]["document"]
+                for row in full["objects"]:
+                    name = row["name"]
+                    if (name == "M" or (name[0] in "IPQVX" and name[1:].isdigit())
+                            or name.startswith(("StressP", "StressLabel", "StressMeasure"))):
+                        # Avoid assigning a label offset to non-annotation
+                        # declarations (e.g. generated StressPolar curves).
+                        if row["kind"] in ("point", "midpoint", "intersect", "foot", "formula", "measure"):
+                            initial["objects"][name]["offset"] = [12.0, -12.0]
+            if work.hide:
+                for name in work.hide:
+                    initial["objects"][name]["hidden"] = True
+            if work.fit:
+                initial.pop("frame", None)
+            if manual or work.hide or work.fit:
+                full, setup_reopen, _ = request({"op": "open", "document": initial})
+                initial = full["document"]
             count = len(initial["objects"])
+            initial_audit = audit(full, work)
+            assert_valid_audit(initial_audit, work)
+            if count != len(fixture["objects"]) + len(work.lines):
+                raise RuntimeError("Loaded declaration count differs from manifest")
+            curve_ids = {row["id"] for row in full["objects"] if row["name"] in work.names
+                         and row["kind"] in ("plot", "parametric", "polar")}
+            curve_delta = {k: [] for k in ("rendered_curves", "stroke_paths", "stroke_vertices", "stroke_segments")}
             initial_svg = request({"op": "export", "format": "svg"})[0]["svg"]
-            # The fixture's P0 is (-3,0); a bounded non-repeating path near it.
+            # Keep the historical world trajectory for overlap. New slider
+            # workloads use distinct typed values (not GUI snapping).
             latency, payload, upserts = [], [], []
             digest = hashlib.sha256()
             if trajectory is None:
-                warmup = 5
-                moves = [[-3 + 0.03 + (i + 5) % 20 * 0.006, 0.02 + ((i + 5) // 20) * 0.004, True]
-                         for i in range(-warmup, frames)]
-                moves.append([*moves[-1][:2], False])
+                warmup = 0 if validate_only else 5
+                if work.drag_op == "setSlider":
+                    steps = warmup + frames
+                    moves = [[1.01 + .4 * (i + 1) / (steps + 1), True] for i in range(steps)]
+                else:
+                    ox, oy = origin
+                    moves = [[ox + 0.03 + j % 20 * 0.006, oy + 0.02 + (j // 20) * 0.004, True]
+                             for j in range(warmup + frames)]
+                moves.append([*moves[-1][:-1], False])
             else:
                 warmup, moves = trajectory["warmup"], trajectory["moves"]
-            for i, (x, y, preview) in enumerate(moves[:-1]):
-                assert preview, "Non-preview step before trajectory release"
-                move = {"op": "move", "name": "P0", "x": x, "y": y, "preview": True}
-                reply, elapsed, size = request(move)
+            for i, position in enumerate(moves[:-1]):
+                assert position[-1], "Non-preview step before trajectory release"
+                reply, elapsed, size = request(work.request(position[:-1], True))
                 if i >= warmup:
                     latency.append(elapsed)
                     payload.append(size)
                     upserts.append(len(reply.get("upsert", [])))
                     digest.update(json.dumps([reply.get("upsert"), reply.get("remove")], sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode())
-            x, y, preview = moves[-1]
-            assert not preview, "Trajectory must end with a release"
-            _, commit, _ = request({"op": "move", "name": "P0", "x": x, "y": y, "preview": False})
+                    if curve_ids:
+                        delta_work = curve_work(reply, curve_ids)
+                        for metric in curve_delta:
+                            curve_delta[metric].append(delta_work[metric])
+            assert not moves[-1][-1], "Trajectory must end with a release"
+            _, commit, _ = request(work.request(moves[-1][:-1], False))
             committed, _, _ = request({"op": "inspect"})
+            committed_audit = audit(committed, work)
+            assert_valid_audit(committed_audit, work)
+            motion_audit = response_audit(full, committed, work)
             assert committed["document"]["source"] != initial["source"], "Commit did not change source"
             warnings = len(committed.get("warnings", []))
             export, export_time, export_bytes = request({"op": "export", "format": "svg"})
@@ -125,30 +147,42 @@ def run(engine, fixture, blocks, frames, manual=False, trajectory=None, profile_
             restored, _, _ = request({"op": "inspect"})
             assert restored["document"] == initial, "One undo did not restore source and style"
             assert request({"op": "export", "format": "svg"})[0]["svg"] == initial_svg
-            return {"objects": count, "blocks": blocks, "frames": frames, "manual_labels": manual,
-                    "engine_pid": p.pid, "trace_dir": str(profile_dir.resolve()) if profile_dir else None,
-                    "trajectory": "qt_recorded" if trajectory else "headless_default",
-                    "trajectory_digest": hashlib.sha256(json.dumps(moves, separators=(",", ":")).encode()).hexdigest(),
-                    "load_ms": round(load, 3), "append_ms": round(append, 3),
+            evidence = {**work.manifest(), "objects": count, "frames": frames, "manual_labels": manual,
+                        "engine_pid": p.pid, "trace_dir": str(profile_dir.resolve()) if profile_dir else None,
+                        "trajectory": "qt_recorded" if trajectory else "headless_default",
+                        "trajectory_digest": hashlib.sha256(json.dumps(moves, separators=(",", ":")).encode()).hexdigest(),
+                        "initial_audit": initial_audit, "committed_audit": committed_audit, "motion_audit": motion_audit,
+                        "frame_digest": digest.hexdigest(),
+                        "svg_digest": hashlib.sha256(export["svg"].encode()).hexdigest(),
+                        "undo_document_exact": True, "undo_svg_exact": True}
+            if curve_ids:
+                evidence["preview_curve_delta_work"] = {k: summary(v) for k, v in curve_delta.items() if v}
+            if validate_only:
+                return {**evidence, "status": "correctness_only"}
+            return {**evidence, "load_ms": round(load, 3), "append_ms": round(append, 3),
+                    "setup_reopen_ms": round(setup_reopen, 3),
                     "open_bytes": open_bytes, "preview_ms": summary(latency),
                     "response_bytes": summary(payload), "upserts": summary(upserts),
                     "commit_ms": round(commit, 3), "undo_ms": round(undo, 3),
                     "svg_export_ms": round(export_time, 3), "svg_response_bytes": export_bytes,
-                    "commit_warnings": warnings, "peak_working_set_mib": peak_working_set(p),
-                    "frame_digest": digest.hexdigest(), "svg_digest": hashlib.sha256(export["svg"].encode()).hexdigest()}
+                    "commit_warnings": warnings, "peak_working_set_mib": peak_working_set(p)}
         finally:
             p.stdin.close()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("engine", type=Path)
+    parser.add_argument("engine", type=Path, nargs="?", help="Release engine executable (not needed for --manifest-only)")
     parser.add_argument("--baseline", type=Path, help="Optional old executable for interleaved A/B runs")
     parser.add_argument("--fixture", type=Path, default=Path(__file__).resolve().parents[1] /
                         "examples" / "complete_quadrilateral.gtype")
     parser.add_argument("--frames", type=int, default=100)
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--blocks", type=int, nargs="+", help="Mixed scene scales; default 0 32 64 (191/351/511)")
+    parser.add_argument("--workload", choices=WORKLOADS, default="overlap",
+                        help="overlap preserves the historical 5-object block; other workloads use independent budgets")
+    parser.add_argument("--blocks", type=int, nargs="+", help="Workload block counts; overlap defaults 0 32 64, curves 32 64")
+    parser.add_argument("--manifest-only", action="store_true", help="Generate audited source counts and digests without running an engine")
+    parser.add_argument("--validate-only", action="store_true", help="Run one preview/commit/undo for correctness; emit audits, not timing results")
     parser.add_argument("--baseline-capacity", type=int, default=512, help="Skip old variants above their confirmed object limit")
     parser.add_argument("--trajectory", type=Path, help="Replay actual Qt world coordinates recorded by --trajectory-out")
     parser.add_argument("--profile-dir", type=Path, help="Enable per-request Rust trace files in this directory")
@@ -156,10 +190,16 @@ def main():
     args = parser.parse_args()
     if args.frames < 1 or args.rounds < 1:
         parser.error("frames and rounds must be positive")
+    if not args.engine and not args.manifest_only:
+        parser.error("engine is required unless --manifest-only")
+    if args.validate_only:
+        args.frames, args.rounds = 1, 1
     fixture = json.loads(args.fixture.read_text(encoding="utf-8"))
     trajectory = None
-    blocks_list = args.blocks or [0, 32, 64]
+    blocks_list = args.blocks or ([32, 64] if args.workload == "curves" else [0, 32, 64])
     if args.trajectory:
+        if args.workload != "overlap" or args.validate_only:
+            parser.error("Recorded Qt trajectory applies only to the historical overlap timing workload")
         trajectory = json.loads(args.trajectory.read_text(encoding="utf-8"))
         recorded = trajectory["blocks"]
         if args.blocks is not None and args.blocks != [recorded]:
@@ -170,8 +210,23 @@ def main():
             parser.error("Invalid recorded trajectory")
     if any(b < 0 for b in blocks_list) or args.baseline_capacity < 1:
         parser.error("Invalid block count or baseline capacity")
+    try:
+        origin = origin_of(fixture)
+        workloads = {blocks: generate(args.workload, blocks, origin, len(fixture["objects"]))
+                     for blocks in blocks_list}
+        for work in workloads.values():
+            if set(work.names) & fixture["objects"].keys():
+                raise ValueError("Generated declaration collides with native fixture")
+    except ValueError as error:
+        parser.error(str(error))
+    if args.manifest_only:
+        for work in workloads.values():
+            print(json.dumps({**work.manifest(), "expected_objects": len(fixture["objects"]) + len(work.lines),
+                              "status": "static_manifest_only"}), flush=True)
+        return
     for repeat in range(args.rounds):
         for blocks in blocks_list:
+            work = workloads[blocks]
             variants = [("new", args.engine)]
             if args.baseline:
                 variants = [("old", args.baseline), *variants]
@@ -179,13 +234,13 @@ def main():
                     variants.reverse()
             for variant, engine in variants:
                 label = {"variant": variant} if args.baseline else {}
-                expected = len(fixture["objects"]) + blocks * 5
+                expected = len(fixture["objects"]) + len(work.lines)
                 if variant == "old" and expected > args.baseline_capacity:
                     print(json.dumps({"round": repeat + 1, **label, "objects": expected, "blocks": blocks,
                                       "status": "skipped_baseline_capacity", "capacity": args.baseline_capacity}), flush=True)
                     continue
                 result = run(engine.resolve(), fixture, blocks, args.frames, args.manual_labels,
-                             trajectory, args.profile_dir)
+                             trajectory, args.profile_dir, work, args.validate_only)
                 print(json.dumps({"round": repeat + 1, **label, **result}), flush=True)
 
 

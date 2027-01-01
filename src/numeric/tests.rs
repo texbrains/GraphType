@@ -276,3 +276,36 @@ fn generated_latex_retains_precedence_constants_and_safe_identifiers() {
     assert_eq!(symbolic, literal);
     assert_ne!(symbolic.latex(), literal.latex());
 }
+#[test]
+fn tangent_nominal_poles_reject_only_the_represented_pole() {
+    use std::f64::consts::FRAC_PI_2;
+    let tan = Expr::parse("tan(x)").unwrap();
+    for k in (-512..=512).chain([-1000000, 1000000, -1000000000, 1000000000]) {
+        let pole = (2. * f64::from(k) + 1.) * FRAC_PI_2;
+        assert_eq!(
+            tan.eval(Some(pole), |_| None),
+            Err(EvalError::Domain),
+            "{pole}"
+        );
+        for x in [pole.next_down(), pole.next_up()] {
+            let actual = tan.eval(Some(x), |_| None).unwrap();
+            assert!(actual.is_finite(), "{x}");
+            assert_eq!(actual, x.tan());
+        }
+    }
+    for source in [
+        "tan(pi/2+2*pi)",
+        "tan((2*3+1)*pi/2)",
+        "tan(-5*pi/2)",
+        "tan(5*pi/2)/1e16",
+        "0*tan(7*pi/2)",
+    ] {
+        assert_eq!(calculate(source), Err(EvalError::Domain), "{source}");
+    }
+    near("if(0,tan(7*pi/2),2)", 2.);
+    for source in ["tan(1e100)", "tan(-1e100)", "tan(4503599627370496)"] {
+        assert_eq!(calculate(source), Err(EvalError::Precision), "{source}");
+    }
+    assert!(calculate("tan(1e10)").unwrap().is_finite());
+    assert!(calculate("sin(1e100)").unwrap().is_finite());
+}

@@ -35,7 +35,9 @@ Autosave::Autosave(QString directory) : directory(std::move(directory)) {
 }
 
 Autosave::~Autosave() {
-    worker.waitForDone();
+    // The destructor also covers callers which never enter the application's
+    // event loop. No UI signal or queued completion is required to drain.
+    flushForExit();
 }
 
 QString Autosave::defaultDirectory() {
@@ -126,50 +128,103 @@ CopyWriteResult writeCopy(const QString &filename, const QJsonObject &contents) 
 }
 }
 
+struct Autosave::WriteTask {
+    CopyWriteResult result;
+};
+
+namespace {
+void logResult(const CopyWriteResult &result) {
+    if (result.deterministic)
+        Diagnostics::event(result.event, "warning");
+    else if (!result.error.isEmpty())
+        Diagnostics::event("autosave.failed", "warning");
+    else
+        Diagnostics::event("autosave.succeeded");
+}
+}
+
+QString Autosave::ensureActive() {
+    if (active)
+        return {};
+    if (directory.isEmpty() || !QDir().mkpath(directory))
+        return tr("Cannot create the recovery folder. %1").arg(directory);
+    const auto name = QUuid::createUuid().toString(QUuid::WithoutBraces) + ".autosave";
+    auto file = std::make_shared<RecoveryFile>(QDir(directory).filePath(name));
+    if (!file->claim())
+        return tr("Cannot lock the recovery copy. %1").arg(file->filename);
+    active = std::move(file);
+    return {};
+}
+
 void Autosave::flush() {
-    if (!pending || writing)
+    if (!pending || inFlight)
         return;
     delay.stop();
     deadline.stop();
-    if (!active) {
-        if (directory.isEmpty() || !QDir().mkpath(directory))
-            return retry(tr("Cannot create the recovery folder. %1").arg(directory));
-        const auto name = QUuid::createUuid().toString(QUuid::WithoutBraces) + ".autosave";
-        auto file = std::make_shared<RecoveryFile>(QDir(directory).filePath(name));
-        if (!file->claim())
-            return retry(tr("Cannot lock the recovery copy. %1").arg(file->filename));
-        active = std::move(file);
-    }
+    if (const auto error = ensureActive(); !error.isEmpty())
+        return retry(error);
     pending = false;
-    writing = true;
-    worker.start([this, filename = active->filename, contents = latest, id = generation] {
-        const auto result = writeCopy(filename, contents);
-        QMetaObject::invokeMethod(this, [this, id, result] {
-            if (generation != id)
-                return;
-            writing = false;
-            // A newer unsupported edit may have arrived while writing an
-            // older valid snapshot. Do not hide its error or retry stale data.
-            if (rejectedInput)
-                return;
-            if (result.deterministic) {
-                Diagnostics::event(result.event, "warning");
-                emit failed(result.error);
-                // Retrying the same serialized envelope can never succeed.
-                // A newer edit (possibly shrinking the draft) may be pending.
-                if (pending)
-                    flush();
-                return;
-            }
-            if (!result.error.isEmpty())
-                return retry(result.error);
-            Diagnostics::event("autosave.succeeded");
-            if (pending)
-                flush();
-            else
-                emit saved();
-        }, Qt::QueuedConnection);
+    const auto task = inFlight = std::make_shared<WriteTask>();
+    worker.start([this, task, filename = active->filename, contents = latest] {
+        task->result = writeCopy(filename, contents);
+        QMetaObject::invokeMethod(this, [this, task] { completed(task); }, Qt::QueuedConnection);
     });
+}
+
+void Autosave::completed(const std::shared_ptr<WriteTask> &task) {
+    // Clear or the quit drain may already have consumed this worker's result.
+    // Identity, not just a boolean, distinguishes a newer write in flight.
+    if (inFlight != task)
+        return;
+    inFlight.reset();
+    // A newer unsupported edit may have arrived while writing an older valid
+    // snapshot. Do not hide its error or retry stale data.
+    if (rejectedInput)
+        return;
+    const auto &result = task->result;
+    if (result.deterministic) {
+        logResult(result);
+        emit failed(result.error);
+        // Retrying the same serialized envelope can never succeed. A newer
+        // edit (possibly shrinking the draft) may be pending.
+        if (pending)
+            flush();
+        return;
+    }
+    if (!result.error.isEmpty())
+        return retry(result.error);
+    logResult(result);
+    if (pending)
+        flush();
+    else
+        emit saved();
+}
+
+void Autosave::flushForExit() {
+    delay.stop();
+    deadline.stop();
+    // The filesystem operation can be done even when its GUI notification is
+    // still queued. Wait for the actual worker, then consume that result here.
+    // Never allow a late queued notification to resurrect an already cleared
+    // copy or launch another worker during shutdown.
+    if (inFlight) {
+        worker.waitForDone();
+        const auto task = std::exchange(inFlight, {});
+        logResult(task->result);
+        if (!task->result.deterministic && !task->result.error.isEmpty() && !rejectedInput)
+            pending = true;
+    }
+    if (!pending || rejectedInput)
+        return;
+    // One final attempt, synchronously: there is no event loop to retry it.
+    // writeCopy uses the same validation, byte budget and atomic replacement
+    // as background writes, so failure cannot damage the prior valid copy.
+    pending = false;
+    if (const auto error = ensureActive(); !error.isEmpty()) {
+        Diagnostics::event("autosave.failed", "warning");
+        return;
+    }
+    logResult(writeCopy(active->filename, latest));
 }
 
 void Autosave::retry(const QString &reason) {
@@ -188,10 +243,9 @@ void Autosave::clear() {
     pending = false;
     rejectedInput = false;
     // Saving or explicitly discarding must win over any previous queued write.
-    ++generation;
-    if (writing) {
+    if (inFlight) {
         worker.waitForDone();
-        writing = false;
+        inFlight.reset();
     }
     if (auto file = std::exchange(active, {})) {
         const auto error = file->remove();

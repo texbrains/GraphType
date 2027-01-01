@@ -235,6 +235,9 @@ int main(int argc, char **argv) {
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,testSettings.path());
     Translations translations(app);
+    const auto exitFixture = qEnvironmentVariable("GRAPHTYPE_TEST_EXIT_FIXTURE");
+    if (!exitFixture.isEmpty())
+        return autosaveExitChild(exitFixture, qEnvironmentVariable("GRAPHTYPE_TEST_EXIT_MODE"));
     Studio studio;
     // The offscreen platform needs a mapped virtual window to dispatch keyboard shortcuts.
     studio.setAttribute(Qt::WA_DontShowOnScreen, app.platformName() != "offscreen");

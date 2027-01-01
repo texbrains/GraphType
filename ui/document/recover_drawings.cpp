@@ -35,7 +35,7 @@ void Studio::start(const QString &directory, const QString &filename) {
         if (state != Qt::ApplicationActive)
             autosave->flush();
     });
-    connect(qApp, &QApplication::aboutToQuit, autosave.get(), &Autosave::flush);
+    connect(qApp, &QApplication::aboutToQuit, autosave.get(), &Autosave::flushForExit);
     auto ready = [this, filename] {
         QTimer::singleShot(0, this, [this, filename] {
             if (!filename.isEmpty())

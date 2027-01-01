@@ -121,6 +121,7 @@ void checkConstructionTools();
 void checkStyles();
 void checkRecovery();
 void checkAutosaveDialog();
+int autosaveExitChild(const QString &directory, const QString &mode);
 
 #ifdef _WIN32
 void checkEmfPlayback(const QString &file);

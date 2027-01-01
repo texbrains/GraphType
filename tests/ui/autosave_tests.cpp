@@ -4,6 +4,8 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QEventLoop>
+#include <QElapsedTimer>
+#include <QThread>
 #include <QFile>
 #include <QJsonDocument>
 #include <QProcess>
@@ -57,6 +59,43 @@ int child(const QString &directory, const QString &origin) {
     window.update(document, draft, origin);
     window.flush();
     return QCoreApplication::exec();
+}
+
+int normalExitChild(const QString &directory) {
+    Autosave window(directory);
+    int writes = 0;
+    QObject::connect(&window, &Autosave::saved, [&] { ++writes; });
+    QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
+                     &window, &Autosave::flushForExit);
+    QTimer::singleShot(0, &window, [&] {
+        window.update(document, draft + " old", {});
+        window.flush();
+        // Keep the GUI callback on the stack until the worker has committed.
+        // The result callback is queued, so it provably cannot have executed.
+        QElapsedTimer barrier;
+        barrier.start();
+        while (copies(directory).isEmpty() && barrier.elapsed() < 5000)
+            QThread::msleep(1);
+        check(copies(directory).size() == 1 && writes == 0,
+              "Normal exit test failed to create an unconsumed write completion");
+        window.update(document, draft + " newest", {});
+        QCoreApplication::quit();
+    });
+    return QCoreApplication::exec();
+}
+
+void checkNormalExit(const QString &directory) {
+    QTemporaryDir childDirectory(QDir(directory).filePath("exit-XXXXXX"));
+    check(childDirectory.isValid(), "Cannot isolate the normal-exit copy");
+    QProcess process;
+    process.start(QCoreApplication::applicationFilePath(), {"--normal-exit", childDirectory.path()});
+    check(process.waitForFinished(10000) && process.exitStatus() == QProcess::NormalExit &&
+          process.exitCode() == 0, "Autosave normal-exit subprocess did not finish");
+    const auto files = copies(childDirectory.path());
+    check(files.size() == 1, "Normal exit should leave one recovery copy");
+    const auto contents = read(QDir(childDirectory.path()).filePath(files.front()));
+    check(contents["document"] == document && contents["draft"] == draft + " newest" &&
+          contents["origin"] == "", "Normal exit lost the latest queued draft");
 }
 
 void checkCrash(const QString &directory) {
@@ -156,6 +195,51 @@ void checkFailureAndClear(const QString &directory) {
           "An earlier asynchronous write overwrote the new document");
     window.clear();
 }
+void checkExitDrain(const QString &directory) {
+    QTemporaryDir childDirectory(QDir(directory).filePath("drain-XXXXXX"));
+    check(childDirectory.isValid(), "Cannot isolate the shutdown drain");
+    const auto folder = childDirectory.path();
+    // A never-flushed edit is also preserved when the owner is destroyed
+    // without a running event loop (not an explicit user discard).
+    {
+        Autosave window(folder);
+        window.update(document, draft, {});
+    }
+    auto files = copies(folder);
+    check(files.size() == 1, "Destructor did not drain a pending recovery");
+    const auto path = QDir(folder).filePath(files.front());
+    const auto original = read(path);
+    check(original["draft"] == draft, "Destructor lost a pending draft");
+
+    Autosave window(folder);
+    const auto candidates = window.available();
+    check(candidates.size() == 1, "Could not adopt exit fixture");
+    window.adopt(candidates.front(), original);
+    // New valid write in flight, then newest invalid or oversized envelope.
+    // Neither rejection is allowed to overwrite the preceding valid snapshot.
+    window.update(document, draft + " valid", {});
+    window.flush();
+    window.update(document, draft + QChar(0x2029), {});
+    window.flushForExit();
+    check(read(path)["draft"] == draft + " valid", "Invalid shutdown draft damaged the preceding valid snapshot");
+    QCoreApplication::processEvents(); // stale notification must be harmless
+    window.update(document, draft + " newer", {});
+    window.flush();
+    window.update(document, QString(DocumentIo::maxRecoveryBytes / 2 + 1, '"'), {});
+    window.flushForExit();
+    check(read(path)["draft"] == draft + " newer", "Oversized shutdown envelope damaged the valid snapshot");
+    QCoreApplication::processEvents();
+
+    // An explicit discard wins over both current and pending writes.
+    window.update(document, draft + " first", {});
+    window.flush();
+    window.update(document, draft + " second", {});
+    window.clear();
+    window.flushForExit();
+    QCoreApplication::processEvents();
+    check(copies(folder).isEmpty(), "Quit drain resurrected a deliberately discarded copy");
+}
+
 void checkSizeBudget(const QString &directory) {
     Autosave window(directory);
     int saves = 0, failures = 0;
@@ -212,11 +296,15 @@ int main(int argc, char **argv) {
     const auto args = app.arguments();
     if (args.size() == 4 && args.at(1) == "--child")
         return child(args.at(2), args.at(3));
+    if (args.size() == 3 && args.at(1) == "--normal-exit")
+        return normalExitChild(args.at(2));
     QTemporaryDir folder;
     check(folder.isValid(), "No temporary recovery directory");
+    checkNormalExit(folder.path());
     checkCrash(folder.path());
     checkScheduling(folder.path());
     checkFailureAndClear(folder.path());
     checkSizeBudget(folder.path());
+    checkExitDrain(folder.path());
     qInfo("GraphType autosave and recovery passed");
 }

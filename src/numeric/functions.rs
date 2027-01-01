@@ -1,6 +1,35 @@
 //! Operator precedence and real-valued arithmetic/function semantics.
 use super::EvalError;
 
+/// At 2^52 radians binary64 spacing reaches one radian. Beyond this
+/// bound treating a rounded argument as a resolved angular phase is unsafe.
+pub(super) const TAN_PHASE_LIMIT: f64 = 4503599627370496.;
+
+/// Nominal pole convention: round an odd multiple of the language's f64
+/// half-pi constant to f64, exactly as ordinary arithmetic does. Comparing
+/// floats for equality rejects that represented angle, not its neighbors.
+/// No fixed cosine epsilon or widening proportional to the input is used.
+fn nominal_tan_index(x: f64) -> f64 {
+    (x / std::f64::consts::PI - 0.5).round()
+}
+
+fn nominal_tan_pole(index: f64) -> f64 {
+    (2. * index + 1.) * std::f64::consts::FRAC_PI_2
+}
+
+pub(super) fn tan_interval_has_nominal_pole(lo: f64, hi: f64) -> bool {
+    if (hi - lo).next_up() >= std::f64::consts::PI {
+        return true;
+    }
+    let index = nominal_tan_index(lo.midpoint(hi));
+    // Test both surrounding indices as well: the midpoint reduction can
+    // round across a midpoint between adjacent poles.
+    [-1., 0., 1.].into_iter().any(|offset| {
+        let pole = nominal_tan_pole(index + offset);
+        lo <= pole && pole <= hi
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Binary {
     Add,
@@ -125,9 +154,10 @@ impl Function {
             Self::Sin => x.sin(),
             Self::Cos => x.cos(),
             Self::Tan => {
-                // f64 pi/2 has a nonzero computed cosine from rounding.
-                // Treat a machine-resolution pole as outside the real domain.
-                if x.cos().abs() <= f64::EPSILON {
+                if x.abs() >= TAN_PHASE_LIMIT {
+                    return Err(EvalError::Precision);
+                }
+                if x == nominal_tan_pole(nominal_tan_index(x)) {
                     return Err(EvalError::Domain);
                 }
                 x.tan()

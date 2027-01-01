@@ -620,6 +620,11 @@ message!(
     "Expression is outside its real domain.",
     "表达式超出实数定义域。"
 );
+message!(
+    expr_precision,
+    "Tangent argument is too large to resolve its angular phase in binary64.",
+    "正切参数过大，无法以双精度浮点数可靠分辨角相位。"
+);
 message!(expr_division_zero, "Division by zero.", "除数不能为零。");
 message!(
     expr_nonfinite,

@@ -6,6 +6,7 @@ use crate::messages as msg;
 pub enum EvalError {
     UndefinedVariable(String),
     Domain,
+    Precision,
     DivisionByZero,
     NonFinite,
     Budget,
@@ -16,6 +17,7 @@ impl EvalError {
         match self {
             Self::UndefinedVariable(_) => "undefined_variable",
             Self::Domain => "domain",
+            Self::Precision => "precision",
             Self::DivisionByZero => "division_by_zero",
             Self::NonFinite => "non_finite",
             Self::Budget => "budget",
@@ -28,6 +30,7 @@ impl EvalError {
         match code {
             "undefined_variable" => msg::expr_undefined_generic(),
             "domain" => msg::expr_domain(),
+            "precision" => msg::expr_precision(),
             "division_by_zero" => msg::expr_division_zero(),
             "non_finite" => msg::expr_nonfinite(),
             "budget" => msg::expr_budget(),
@@ -39,6 +42,7 @@ impl EvalError {
         match self {
             Self::UndefinedVariable(name) => msg::expr_undefined(name),
             Self::Domain => msg::expr_domain().into(),
+            Self::Precision => msg::expr_precision().into(),
             Self::DivisionByZero => msg::expr_division_zero().into(),
             Self::NonFinite => msg::expr_nonfinite().into(),
             Self::Budget => msg::expr_budget().into(),

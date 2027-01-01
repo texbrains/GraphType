@@ -1,6 +1,7 @@
 //! Conservative continuity screening for bounded adaptive plotting. Enclosures
 //! are outward-rounded and unsupported/ambiguous domains remain uncertain.
 //! This is not a symbolic continuity proof for arbitrary mathematical functions.
+use super::functions::{tan_interval_has_nominal_pole, TAN_PHASE_LIMIT};
 use super::{Binary, Expr, Function, NodeKind, MAX_EVAL_STEPS};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -290,9 +291,19 @@ fn unary(function: Function, x: Interval, tight_trig: bool) -> Enclosure {
         Function::Sin => Enclosure::Defined(trig(false)),
         Function::Cos => Enclosure::Defined(trig(true)),
         Function::Tan => {
+            if x.lo >= TAN_PHASE_LIMIT || x.hi <= -TAN_PHASE_LIMIT {
+                return Enclosure::Undefined;
+            }
+            if x.lo <= -TAN_PHASE_LIMIT
+                || x.hi >= TAN_PHASE_LIMIT
+                || tan_interval_has_nominal_pole(x.lo, x.hi)
+            {
+                return Enclosure::Uncertain;
+            }
             let cosine = trig(true);
-            // EvalError rejects a machine-resolution pole as a domain error.
-            if cosine.lo <= f64::EPSILON && cosine.hi >= -f64::EPSILON {
+            // Also screen mathematical poles (the nearest real odd half-pi
+            // need not coincide with a nominal, rounded f64 multiple).
+            if cosine.contains_zero() {
                 return Enclosure::Uncertain;
             }
             Enclosure::rounded(trig(false).quotient(cosine))
@@ -614,5 +625,41 @@ mod tests {
         assert_ne!(a.variables(), b.variables());
         assert_ne!(a, Expr::parse("x + z * x").unwrap());
         assert_ne!(a, Expr::parse("(x + y) * x").unwrap());
+    }
+
+    #[test]
+    fn tangent_interval_matches_scalar_domain_and_excludes_rounded_poles() {
+        use std::f64::consts::FRAC_PI_2;
+        let expr = Expr::parse("tan(x)").unwrap();
+        for k in [-100000, -4, -3, -1, 0, 2, 3, 100000] {
+            let pole = (2. * f64::from(k) + 1.) * FRAC_PI_2;
+            assert_eq!(
+                expr.continuity_on([pole, pole], |_| None),
+                Continuity::Undefined
+            );
+            for x in [pole.next_down(), pole.next_up()] {
+                let result = expr.eval(Some(x), |_| None).unwrap();
+                assert_eq!(
+                    expr.enclosure_on([x, x], |_| None),
+                    (Continuity::Continuous, Some([result, result]))
+                );
+            }
+            for interval in [
+                [pole.next_down(), pole],
+                [pole, pole.next_up()],
+                [pole.next_down(), pole.next_up()],
+            ] {
+                assert_eq!(
+                    expr.continuity_on(interval, |_| None),
+                    Continuity::Uncertain
+                );
+            }
+        }
+        for text in ["tan(5*pi/2)/1e16", "0*tan(7*pi/2)", "tan(1e100)"] {
+            assert_eq!(on(text, [-2., 2.]), Continuity::Undefined);
+        }
+        assert_eq!(on("tan(x)", [1e16, 1e16 + 10.]), Continuity::Undefined);
+        assert_eq!(on("tan(x)", [-1e16 - 10., -1e16]), Continuity::Undefined);
+        assert_eq!(on("if(0,tan(5*pi/2),x)", [-2., 2.]), Continuity::Continuous);
     }
 }

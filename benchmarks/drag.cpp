@@ -55,6 +55,7 @@ public:
 void measure(Studio &studio, Canvas *canvas, QPoint start, Mode mode, bool complex, int objects) {
     Profile::mark(mode == Mode::Latency ? "benchmark_latency_begin" :
                   mode == Mode::Pipeline ? "benchmark_pipeline_begin" : "benchmark_burst_begin", {}, objects);
+    Profile::mark("benchmark_target_paint_protocol", {}, 1);
     PaintCounter paints;
     canvas->installEventFilter(&paints);
     std::vector<QPointF> positions(samples);
@@ -71,6 +72,7 @@ void measure(Studio &studio, Canvas *canvas, QPoint start, Mode mode, bool compl
         matched = int(it - positions.begin()) + 1;
         paints.position = target(start, matched - 1, complex);
         paints.appliedKey = Profile::current();
+        Profile::mark("benchmark_preview_applied", paints.appliedKey);
         ++paints.applied;
         // Issue the next request before Qt paints the current response.
         if (mode == Mode::Pipeline && sent < samples)

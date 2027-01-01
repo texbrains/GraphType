@@ -32,6 +32,8 @@ public:
     void adopt(RecoveryCopy copy, const QJsonObject &contents);
     void update(const QJsonObject &document, const QString &source, const QString &origin);
     void flush();
+    // Complete the latest recovery snapshot without pumping the event loop.
+    void flushForExit();
     void clear();
 
 signals:
@@ -40,13 +42,15 @@ signals:
     void failed(const QString &reason);
 
 private:
+    struct WriteTask;
+    QString ensureActive();
+    void completed(const std::shared_ptr<WriteTask> &task);
     void retry(const QString &reason);
     QString directory;
     RecoveryCopy active;
     QTimer delay, deadline;
     QJsonObject latest;
-    quint64 generation = 0;
-    bool writing = false;
+    std::shared_ptr<WriteTask> inFlight;
     bool pending = false;
     bool rejectedInput = false;
     QThreadPool worker;
