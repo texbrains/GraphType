@@ -40,6 +40,7 @@ Construction construction(Canvas::Tool tool) {
     case Parallel:      return {u"parallel", u"p", {T::Point, T::Line}};
     case Perpendicular: return {u"perpendicular", u"n", {T::Point, T::Line}};
     case Bisector:      return {u"bisector", u"b", {T::Point, T::Point, T::Point}};
+    case LineBisector:  return {u"linebisector", u"b", {T::Line, T::Line}};
     case Tangent:       return {u"tangent", u"t", {T::Point, T::Circle}};
     case Angle:         return {u"angle", u"a", {T::Point, T::Point, T::Point}};
     case RightAngle:    return {u"rightangle", u"r", {T::Point, T::Point, T::Point}};
@@ -194,7 +195,7 @@ bool Canvas::accepts(const Fragment &part, Tool mode) const {
         return target == Target::Circle || target == Target::Curve;
     return (target == Target::Line || target == Target::Curve)
         && (kind == "line" || kind == "parallel" || kind == "perpendicular"
-            || kind == "bisector" || kind == "tangent");
+            || kind == "bisector" || kind == "linebisector" || kind == "tangent");
 }
 
 const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
@@ -292,6 +293,9 @@ QString Canvas::instruction() const {
     case Tool::Tangent:
         return start ? tr("Select a point on or outside a circle.")
                      : tr("Select the circle. Shift-click for the second tangent.");
+    case Tool::LineBisector:
+        return start ? tr("Select a line, segment or arrow.")
+                     : tr("Select another line, segment or arrow. Shift-click for the other bisector.");
     case Tool::Bisector:
     case Tool::Angle:
     case Tool::RightAngle:
@@ -336,7 +340,7 @@ void Canvas::construct(const Fragment &part, Qt::KeyboardModifiers modifiers) {
     const bool mark = tool == Tool::Ticks || tool == Tool::ParallelMark;
     if (mark && modifiers.testFlag(Qt::ControlModifier))
         args << "3";
-    else if ((mark || tool == Tool::Intersect || tool == Tool::Tangent)
+    else if ((mark || tool == Tool::Intersect || tool == Tool::Tangent || tool == Tool::LineBisector)
              && modifiers.testFlag(Qt::ShiftModifier))
         args << "2";
     setTool(tool);

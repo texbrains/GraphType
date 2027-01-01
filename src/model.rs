@@ -104,6 +104,7 @@ impl Kind {
             Self::Parallel(_) => ("parallel", "#59657d"),
             Self::Perpendicular(_) => ("perpendicular", "#59657d"),
             Self::Bisector(_) => ("bisector", "#3565ed"),
+            Self::LineBisector(..) => ("linebisector", "#3565ed"),
             Self::Tangent(..) => ("tangent", "#3565ed"),
             Self::Angle(_) => ("angle", "#e36545"),
             Self::RightAngle(_) => ("rightangle", "#e36545"),
@@ -243,6 +244,22 @@ impl Scene {
     }
     pub fn shape(&self, name: &str) -> Option<Shape> {
         self.geometry.shape(name)
+    }
+
+    /// Stable diagnostic identifiers without source text or object names.
+    /// A dependent whose input is undefined does not repeat its root warning.
+    pub fn geometry_diagnostics(&self) -> Vec<(u32, usize, &'static str)> {
+        self.decls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, decl)| {
+                Some((
+                    self.doc.objects[&decl.name].id,
+                    decl.line,
+                    self.geometry.warning_code(index)?,
+                ))
+            })
+            .collect()
     }
 
     pub fn quantity(&self, decl: &Declaration) -> Option<Quantity> {

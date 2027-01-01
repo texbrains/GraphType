@@ -83,8 +83,41 @@ bool Session::applyFrame(const QJsonObject &reply, bool preview, Change change) 
     if (!preview) {
         confirmed = std::move(next);
         logRevision = reply["revision"].toInteger(logRevision);
-        if (!reply["warnings"].toArray().isEmpty())
-            Diagnostics::event("geometry.warning", "warning", logSession, generation, ticket, logRevision);
+        // Log new root causes on accepted frames, not repeated warnings on
+        // every preview or drag. Ignore unknown reason codes from the wire.
+        if (change != Change::Edit)
+            loggedGeometryWarnings.clear();
+        QSet<QString> currentWarnings;
+        const auto warningDetails = reply["geometryDiagnostics"].toArray();
+        for (const auto &entry : warningDetails) {
+            const auto warning = entry.toObject();
+            const auto id = warning["objectId"].toInteger(-1);
+            const auto line = warning["line"].toInteger(-1);
+            const auto reason = warning["code"].toString();
+            if (id <= 0 || line <= 0)
+                continue;
+            const char *code = nullptr;
+            static constexpr std::pair<const char *, const char *> known[] = {
+                {"unstable", "geometry.unstable"}, {"coincident", "geometry.coincident"},
+                {"no_intersection", "geometry.no_intersection"}, {"no_tangent", "geometry.no_tangent"},
+                {"degenerate", "geometry.degenerate"}, {"not_right", "geometry.not_right"}};
+            for (const auto &[name, event] : known)
+                if (reason == QLatin1StringView(name))
+                    code = event;
+            if (!code)
+                continue;
+            const auto key = QString("%1:%2:%3").arg(id).arg(line).arg(reason);
+            currentWarnings.insert(key);
+            if (!loggedGeometryWarnings.contains(key))
+                Diagnostics::event(code, "warning", logSession, generation, ticket, logRevision, id, line);
+        }
+        if (!reply["publicationError"].toString().isEmpty()) {
+            const auto key = QStringLiteral("publication.unavailable");
+            currentWarnings.insert(key);
+            if (!loggedGeometryWarnings.contains(key))
+                Diagnostics::event("geometry.publication_unavailable", "warning", logSession, generation, ticket, logRevision);
+        }
+        loggedGeometryWarnings = std::move(currentWarnings);
         emit committed(reply, change);
     }
     return true;

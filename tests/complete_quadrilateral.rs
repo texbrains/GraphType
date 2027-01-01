@@ -287,3 +287,155 @@ fn common_intersections_follow_reflected_configuration() {
     .unwrap();
     assert!(dist(point(e.current(), "M"), (-m.0, m.1)) < 1e-8);
 }
+
+#[test]
+fn directed_branches_survive_parallel_chamber_crossing_and_endpoint_reversal() {
+    let mut e = drawing();
+    let original = e.current().document().clone();
+    let initial = DisplayList::build(e.current(), None).unwrap();
+    let move_q0 = |x, y| {
+        vec![Edit::Move {
+            name: "Q0".into(),
+            x,
+            y,
+        }]
+    };
+    // L0 is exactly parallel to L1 in the intermediate pose.
+    e.edit(move_q0(7., 4.), true, |s, _| {
+        assert!(s.shape("V01").is_none());
+        assert!(s.shape("B2a").is_none());
+        assert!(s.shape("B3a").is_none());
+        assert!(s.shape("I20").is_none());
+        assert!(s.shape("K0").is_none());
+        assert!(s.shape("M").is_none());
+        let incremental = DisplayList::build(s, Some(&initial)).unwrap();
+        let full = DisplayList::build(s, None).unwrap();
+        assert_eq!(incremental.export(Format::Svg), full.export(Format::Svg));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(e.current().document(), &original);
+    // Reproducer: internal/excenter indices used to swap here, leaving three
+    // points on each nominal eight-point circle and unequal Miquel powers.
+    let preview = e
+        .edit(move_q0(7., 5.), true, |s, _| {
+            verify(s);
+            Ok(s.document().clone())
+        })
+        .unwrap();
+    e.edit(move_q0(7., 5.), false, |s, _| {
+        verify(s);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(e.current().document(), &preview);
+    verify(&Scene::open(preview).unwrap());
+    let full = DisplayList::build(e.current(), None).unwrap();
+    let incremental = DisplayList::build(e.current(), Some(&initial)).unwrap();
+    assert_eq!(
+        incremental.export(Format::Svg).unwrap(),
+        full.export(Format::Svg).unwrap()
+    );
+    e.undo().unwrap();
+    verify(e.current());
+    assert_eq!(e.current().document(), &original);
+    // Reverse every line direction, preserving the signed-distance branches.
+    let before = e.current().clone();
+    let names = ["P0", "Q0", "P1", "Q1", "P2", "Q2", "P3", "Q3"];
+    let edits = names
+        .chunks_exact(2)
+        .flat_map(|pair| {
+            let a = point(&before, pair[0]);
+            let b = point(&before, pair[1]);
+            [
+                Edit::Move {
+                    name: pair[0].into(),
+                    x: b.0,
+                    y: b.1,
+                },
+                Edit::Move {
+                    name: pair[1].into(),
+                    x: a.0,
+                    y: a.1,
+                },
+            ]
+        })
+        .collect();
+    e.edit(edits, false, |s, _| {
+        verify(s);
+        for [n, ..] in TRIPLES {
+            assert!(dist(point(s, n), point(&before, n)) < 1e-8);
+        }
+        Ok(())
+    })
+    .unwrap();
+    e.undo().unwrap();
+    // Reversing one supporting line permutes signed-distance classes, but
+    // the fixed cross-triangle incidence system stays valid.
+    let a = point(e.current(), "P0");
+    let b = point(e.current(), "Q0");
+    e.edit(
+        vec![
+            Edit::Move {
+                name: "P0".into(),
+                x: b.0,
+                y: b.1,
+            },
+            Edit::Move {
+                name: "Q0".into(),
+                x: a.0,
+                y: a.1,
+            },
+        ],
+        false,
+        |s, _| {
+            verify(s);
+            Ok(())
+        },
+    )
+    .unwrap();
+}
+
+#[test]
+fn exact_three_line_concurrency_does_not_leave_stale_diameter_circles() {
+    let mut e = drawing();
+    let original = e.current().document().clone();
+    let initial = DisplayList::build(e.current(), None).unwrap();
+    // The first three oriented lines share an exactly representable origin.
+    let edits = [
+        ("P0", 0., 0.),
+        ("Q0", 1., 0.),
+        ("P1", 0., 0.),
+        ("Q1", 1., 1.),
+        ("P2", 0., 0.),
+        ("Q2", 1., -1.),
+        ("P3", 2., -2.),
+        ("Q3", 2., 2.),
+    ]
+    .into_iter()
+    .map(|(name, x, y)| Edit::Move {
+        name: name.into(),
+        x,
+        y,
+    })
+    .collect();
+    e.edit(edits, false, |s, _| {
+        for n in ["V01", "V02", "V12", "I30", "I31", "I32", "I33"] {
+            assert_eq!(s.shape(n), Some(Shape::Point((0., 0.))), "{n}");
+        }
+        for n in ["C301", "C302", "C303", "C312", "C313", "C323", "T3"] {
+            assert!(s.shape(n).is_none(), "{n}");
+        }
+        let full = DisplayList::build(s, None).unwrap();
+        let incremental = DisplayList::build(s, Some(&initial)).unwrap();
+        assert_eq!(
+            incremental.export(Format::Svg).unwrap(),
+            full.export(Format::Svg).unwrap()
+        );
+        Ok(())
+    })
+    .unwrap();
+    e.undo().unwrap();
+    verify(e.current());
+    assert_eq!(e.current().document(), &original);
+}

@@ -203,3 +203,78 @@ fn collapse_and_undo_restore_the_original_publication() {
         page.export(Format::Svg).unwrap()
     );
 }
+
+#[test]
+fn translated_feuerbach_contacts_remain_single_roots() {
+    let mut editor = drawing();
+    let seconds = ["inner", "exA", "exB", "exC"].map(|name| Edit::Append {
+        source: format!("second_{name}=intersect(nine,{name},2)"),
+    });
+    editor.edit(seconds.into(), false, |_, _| Ok(())).unwrap();
+    for name in ["inner", "exA", "exB", "exC"] {
+        editor.edit(vec![Edit::Append {
+            source: format!("reverse_{name}=intersect({name},nine)\nreverse_second_{name}=intersect({name},nine,2)"),
+        }],false,|_,_|Ok(())).unwrap();
+    }
+    let cases = [
+        [(0.625, 1.5), (0., 0.), (1.75, 0.)],
+        [(5., 12.), (0., 0.), (14., 0.)],
+        [(2., 5.), (0., 0.), (8., 0.)],
+        [(0., 0.), (3., 0.), (0., 4.)],
+        [(0., 0.), (0.003, 0.), (0., 0.004)],
+        [(0., 0.), (2., 0.), (1., 1.7420508075688772)],
+    ];
+    for base in cases {
+        for shift in [
+            (8192., 8192.),
+            (-8192., 8192.),
+            (8192., -8192.),
+            (-8192., -8192.),
+        ] {
+            for reflect in [1., -1.] {
+                let vertices = base.map(|(x, y)| (shift.0 + x, shift.1 + reflect * y));
+                editor.edit(moves(vertices), false, |_, _| Ok(())).unwrap();
+                let scene = editor.current();
+                verify(scene);
+                let reopened = Scene::open(scene.document().clone()).unwrap();
+                for (name, contact) in [("inner", "F"), ("exA", "Fa"), ("exB", "Fb"), ("exC", "Fc")]
+                {
+                    assert_eq!(
+                        scene.shape(&format!("second_{name}")),
+                        None,
+                        "{vertices:?} {name}"
+                    );
+                    assert_eq!(
+                        scene.shape(&format!("reverse_second_{name}")),
+                        None,
+                        "{vertices:?} {name} reversed"
+                    );
+                    assert!(
+                        distance(
+                            point(scene, contact),
+                            point(scene, &format!("reverse_{name}"))
+                        ) < 1e-10
+                    );
+                    assert_eq!(
+                        scene.shape(contact),
+                        reopened.shape(contact),
+                        "{vertices:?} {name} reopen"
+                    );
+                }
+            }
+        }
+    }
+    // Rounding a perfectly equilateral triangle's apex at a large
+    // translation must not invent a unique internal contact.
+    for shift in [(8192., 8192.), (-8192., -8192.)] {
+        let vertices =
+            [(0., 0.), (6., 0.), (3., 3. * 3_f64.sqrt())].map(|(x, y)| (shift.0 + x, shift.1 + y));
+        editor.edit(moves(vertices), false, |_, _| Ok(())).unwrap();
+        for name in ["F", "second_inner", "reverse_inner", "reverse_second_inner"] {
+            assert_eq!(editor.current().shape(name), None, "{vertices:?} {name}");
+        }
+        for name in ["Fa", "Fb", "Fc"] {
+            point(editor.current(), name);
+        }
+    }
+}

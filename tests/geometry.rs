@@ -276,3 +276,77 @@ fn common_intersection_selects_by_incidence_and_rejects_ambiguity() {
     assert!(editor.current().shape("T").is_none());
     assert!(editor.current().shape("U").is_none());
 }
+
+#[test]
+fn collinear_closed_segments_have_a_root_only_at_a_unique_shared_endpoint() {
+    let source = "\
+        A=(0,0)\nB=(2,2)\nC=(5,5)\nD=(1,1)\nE=(6,6)\nF=(7,7)\nT=(2,5)\n\
+        s=segment(A,B)\nsr=segment(B,A)\nq=segment(B,C)\nqr=segment(C,B)\n\
+        overlap=segment(D,C)\ndisjoint=segment(E,F)\nl=line(B,T)\nwhole=line(A,C)\n\
+        P=intersect(s,q)\nQ=intersect(q,s)\nR=intersect(sr,qr)\nS=intersect(qr,sr)\n\
+        second=intersect(s,q,2)\nO=intersect(s,overlap)\nU=intersect(s,disjoint)\n\
+        V=intersect(s,sr)\nW=intersect(s,whole)\n\
+        X0=common(s,q,l)\nX1=common(s,l,q)\nX2=common(q,s,l)\nX3=common(q,l,s)\n\
+        X4=common(l,s,q)\nX5=common(l,q,s)\nX6=common(sr,qr,overlap)\nX7=common(s,q,disjoint)";
+    let mut editor = drawing(source);
+    for name in ["P", "Q", "R", "S", "X0", "X1", "X2", "X3", "X4", "X5", "X6"] {
+        assert_eq!(
+            editor.current().shape(name),
+            Some(Shape::Point((2., 2.))),
+            "{name}"
+        );
+    }
+    for name in ["second", "O", "U", "V", "W", "X7"] {
+        assert_eq!(editor.current().shape(name), None, "{name}");
+    }
+    // With the same shared input endpoint but reversed vertical direction,
+    // closed segment membership still returns the exact editable point B.
+    for (name, point) in [("A", (2., 0.)), ("C", (2., 5.)), ("T", (3., 2.))] {
+        move_to(&mut editor, name, point);
+    }
+    for name in ["P", "Q", "R", "S", "X0", "X1", "X2", "X3", "X4", "X5"] {
+        assert_eq!(
+            editor.current().shape(name),
+            Some(Shape::Point((2., 2.))),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn near_parallel_and_near_touching_segments_are_not_promoted_to_collinear_contacts() {
+    let editor = drawing(
+        "A=(0,0)\nB=(2,0)\ns=segment(A,B)\n\
+        C=(2.000000001,0)\nD=(4,0)\nq=segment(C,D)\n\
+        E=(0,0.000001)\nF=(2,0.0000010000001)\np=segment(E,F)\n\
+        G=(0,-0.0000001)\nH=(2,0.0000001)\ncrossing=segment(G,H)\n\
+        J=intersect(s,q)\nK=intersect(s,p)\nL=intersect(p,s)\nX=intersect(s,crossing)\nY=intersect(crossing,s)",
+    );
+    for name in ["J", "K", "L"] {
+        assert_eq!(editor.current().shape(name), None, "{name}");
+    }
+    for name in ["X", "Y"] {
+        check_point(&editor, name, (1., 0.));
+    }
+}
+
+#[test]
+fn exact_shared_endpoint_of_nearly_parallel_segments_needs_no_unstable_solve() {
+    let editor = drawing(
+        "A=(0,0)\nB=(1,0)\nC=(2,0.0000000000001)\nD=(2,0)\nE=(0,1)\n\
+        s=segment(A,B)\nt=segment(A,C)\nr=segment(B,A)\nu=segment(C,A)\n\
+        overlap=segment(A,D)\nl=line(A,E)\n\
+        X=intersect(s,t)\nY=intersect(t,s)\nZ=intersect(r,u)\nT=common(s,t,l)\n\
+        O=intersect(s,overlap)\nP=intersect(overlap,r)\nsecond=intersect(s,t,2)",
+    );
+    for name in ["X", "Y", "Z", "T"] {
+        assert_eq!(
+            editor.current().shape(name),
+            Some(Shape::Point((0., 0.))),
+            "{name}"
+        );
+    }
+    for name in ["O", "P", "second"] {
+        assert_eq!(editor.current().shape(name), None, "{name}");
+    }
+}

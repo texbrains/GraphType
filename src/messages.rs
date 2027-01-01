@@ -422,6 +422,7 @@ message!(
      Use apply to replace the source, append to add declarations and fit to frame the drawing. \
      Write one declaration per line, e.g. A=(0,0), B=(4,0), M=midpoint(A,B), s=segment(A,B), c=circle(M,A). \
      Use line(A,B), foot(P,s), parallel(P,s), perpendicular(P,s) or bisector(A,B,C). \
+     Use linebisector(s,t) for the supporting-line bisector with equal signed distances; branch 2 takes opposite signed distances. Parallel supports are undefined. \
      Use intersect(s,c) or tangent(P,c) with an optional last argument 1 or 2 for the solution. \
      Mark angles with angle(A,B,C) or rightangle(A,B,C) at B, segments or arrows with ticks(s) or parallelmark(s) and an optional count 1–3. \
      The triangle, incircle and circumcircle constructions take three point names. Use #RRGGBB for colors. \
@@ -437,6 +438,7 @@ message!(
     "按当前修订号整批改图。preview 为 true 时只试算。apply 替换全文，append 追加声明，fit 适配画布。\
      每行一个声明，如 A=(0,0)、B=(4,0)、M=midpoint(A,B)、s=segment(A,B)、c=circle(M,A)。\
      可用 line(A,B)、foot(P,s)、parallel(P,s)、perpendicular(P,s)、bisector(A,B,C) 构造直线、垂足、平行线、垂线、角平分线。\
+     linebisector(s,t) 取有向支撑线等有符号距离的角平分线，分支 2 取相反距离；平行支撑线无定义。\
      intersect(s,c) 求交点，tangent(P,c) 作切线，可在末尾加 1 或 2 选解。\
      angle(A,B,C)、rightangle(A,B,C) 以 B 为顶点标记角。ticks(s)、parallelmark(s) 标记线段或箭头，可在末尾指定数量 1 至 3。\
      triangle、incircle、circumcircle 接受三个点名。颜色用 #RRGGBB。\

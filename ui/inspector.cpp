@@ -35,7 +35,7 @@ QString groupKind(const QString &kind) {
         return "points";
     if (kind == "circle" || kind == "incircle" || kind == "circumcircle")
         return "circles";
-    if (kind == "line" || kind == "parallel" || kind == "perpendicular" || kind == "bisector" ||
+    if (kind == "line" || kind == "parallel" || kind == "perpendicular" || kind == "bisector" || kind == "linebisector" ||
         kind == "tangent" || kind == "segment" || kind == "arrow")
         return "lines";
     if (kind == "triangle")
@@ -469,7 +469,7 @@ QString Inspector::arrangementIssue(int minimum) const {
             return tr("Arrange defined objects only.");
         const auto &kind = row.kind;
         if (kind == "line" || kind == "parallel" || kind == "perpendicular" ||
-            kind == "bisector" || kind == "tangent")
+            kind == "bisector" || kind == "linebisector" || kind == "tangent")
             return tr("Infinite lines cannot be arranged by finite bounds.");
         if (row.isLabel() != labels)
             return tr("Arrange geometry and annotations separately.");
@@ -899,7 +899,7 @@ QHash<QString, QString> Inspector::kindLabels() {
         {"text", tr("Text")}, {"line", tr("Line")}, {"intersect", tr("Intersection")},
         {"axis", tr("Axis")}, {"legend", tr("Legend")}, {"measure", tr("Measurement")},
         {"foot", tr("Foot of perpendicular")}, {"parallel", tr("Parallel line")},
-        {"perpendicular", tr("Perpendicular line")}, {"bisector", tr("Angle bisector")},
+        {"perpendicular", tr("Perpendicular line")}, {"bisector", tr("Angle bisector")}, {"linebisector", tr("Line angle bisector")},
         {"tangent", tr("Tangent")}, {"angle", tr("Angle")}, {"rightangle", tr("Right angle")},
         {"ticks", tr("Tick marks")}, {"parallelmark", tr("Parallel marks")}
     };
@@ -1142,7 +1142,7 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
     const auto result = value.isDouble() ? number(value) : tr("Undefined");
     const bool angle = kind == "angle" || kind == "rightangle";
     if (angle || kind == "line" || kind == "parallel" || kind == "perpendicular"
-              || kind == "bisector" || kind == "tangent")
+              || kind == "bisector" || kind == "linebisector" || kind == "tangent")
         return {angle ? tr("Angle") : tr("Direction"), value.isDouble() ? result + "°" : result};
     if (kind == "segment" || kind == "arrow" || kind == "ticks" || kind == "parallelmark" || kind == "axis")
         return {tr("Length"), result};

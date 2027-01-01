@@ -93,6 +93,17 @@ enum Warning {
 }
 
 impl Warning {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Unstable => "unstable",
+            Self::Coincident => "coincident",
+            Self::NoIntersection => "no_intersection",
+            Self::NoTangent => "no_tangent",
+            Self::Degenerate => "degenerate",
+            Self::NotRight => "not_right",
+        }
+    }
+
     fn text(self) -> &'static str {
         match self {
             Self::Unstable => msg::unstable_geometry(),
@@ -185,6 +196,10 @@ impl Construction {
                     .map(|s| msg::warning(name, s.text()))
             })
             .collect()
+    }
+
+    pub fn warning_code(&self, index: usize) -> Option<&'static str> {
+        self.results.get(index)?.warning.map(Warning::code)
     }
 
     pub fn evaluate(decls: &[Declaration], order: Vec<usize>, previous: Option<&Scene>) -> Self {
@@ -320,6 +335,16 @@ impl Construction {
                 Some(Shape::Line(
                     self.shape(s)?.axis()?.through(point(p)?, perpendicular),
                 ))
+            }
+            Kind::LineBisector([a, b], branch) => {
+                let bisector = self
+                    .shape(a)?
+                    .axis()?
+                    .directed_bisector(self.shape(b)?.axis()?, *branch);
+                if bisector.is_none() {
+                    warning = Some(Warning::Degenerate);
+                }
+                bisector.map(Shape::Line)
             }
             Kind::Tangent([p, c], branch) => {
                 let Shape::Circle(circle) = self.shape(c)? else {

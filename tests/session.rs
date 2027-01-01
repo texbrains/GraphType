@@ -150,6 +150,7 @@ fn session_recovers_from_bad_input_and_keeps_drag_previews_temporary() {
             "objects",
             "measurements",
             "warnings",
+            "geometryDiagnostics",
             "textEdit",
         ] {
             assert!(
@@ -814,8 +815,12 @@ fn session_switches_language_without_editing_or_resetting_history() {
     let source = json!({"op":"apply","source":"A=(0,0)\ns=segment(A,A)"});
     let before = app.request(&source);
     assert_eq!(before["warnings"], json!(["s: The two points coincide."]));
+    let expected = json!([{"objectId":before["document"]["objects"]["s"]["id"],
+                          "line":2,"code":"coincident"}]);
+    assert_eq!(before["geometryDiagnostics"], expected);
     let switched = app.request(json!({"op":"language","language":"zh_CN"}));
     assert_eq!(switched["ok"], true);
+    assert_eq!(switched["geometryDiagnostics"], expected);
     assert_eq!(switched["warnings"], json!(["s：两点重合"]));
     for field in ["revision", "canUndo", "canRedo"] {
         assert_eq!(before[field], switched[field]);
@@ -830,6 +835,8 @@ fn session_switches_language_without_editing_or_resetting_history() {
     assert_eq!(undo["ok"], true);
     let redo = app.request(json!({"op":"redo"}));
     assert_eq!(redo["warnings"], switched["warnings"]);
+    assert_eq!(redo["geometryDiagnostics"], expected);
+    assert_eq!(undo["geometryDiagnostics"], json!([]));
     let english = app.request(json!({"op":"language","language":"en"}));
     assert_eq!(english["warnings"], before["warnings"]);
     assert_eq!(english["revision"], redo["revision"]);

@@ -12,7 +12,8 @@ void start(const QString &directory, qint64 fileLimit = 5 * 1024 * 1024);
 void stop();
 quint64 newSession();
 void event(const char *code, const char *level = "info", quint64 session = 0,
-           quint64 generation = 0, quint64 request = 0, qint64 revision = -1);
+           quint64 generation = 0, quint64 request = 0, qint64 revision = -1,
+           qint64 objectId = -1, qint64 line = -1);
 // Collect persisted logs as JSONL. False means a busy or unreadable log store.
 bool bundle(QByteArray &bytes);
 }

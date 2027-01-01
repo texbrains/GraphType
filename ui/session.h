@@ -3,6 +3,7 @@
 #include "engine.h"
 #include "profile.h"
 #include "diagnostics.h"
+#include <QSet>
 #include <deque>
 #include <functional>
 
@@ -72,6 +73,7 @@ private:
     const quint64 traceSession = Profile::newSession();
     const quint64 logSession = Diagnostics::newSession();
     qint64 logRevision = -1;
+    QSet<QString> loggedGeometryWarnings;
     Profile::Key profileRequest;
     Reply response;
     QJsonObject confirmed;

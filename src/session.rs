@@ -15,6 +15,14 @@ fn decode<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, String> {
     serde_json::from_value(value).map_err(msg::decode)
 }
 
+fn geometry_diagnostics(scene: &Scene) -> Value {
+    json!(scene
+        .geometry_diagnostics()
+        .into_iter()
+        .map(|(id, line, code)| json!({"objectId": id, "line": line, "code": code}))
+        .collect::<Vec<_>>())
+}
+
 fn objects(scene: &Scene, desktop: bool) -> Value {
     let items = &scene.document().objects;
     let rows = scene.declarations().iter().map(|d| {
@@ -251,7 +259,7 @@ impl Session {
                 .collect();
             Ok(
                 json!({"source":scene.document().source,"objects":objects(scene,false),"points":points,
-                      "warnings":list.warnings,"publicationError":list.publication_error,
+                      "warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(scene),"publicationError":list.publication_error,
                       "center":list.frame.center,"scale":list.frame.scale,"publication":scene.document().publication}),
             )
         };
@@ -298,8 +306,7 @@ impl Session {
                     return Err(error);
                 }
             };
-            let mut reply =
-                json!({"warnings":list.warnings,"publicationError":list.publication_error});
+            let mut reply = json!({"warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(self.editor.current()),"publicationError":list.publication_error});
             self.status(&mut reply);
             return Ok(reply);
         }
@@ -495,6 +502,7 @@ impl Session {
         }
         if !preview {
             result["warnings"] = json!(next.warnings);
+            result["geometryDiagnostics"] = geometry_diagnostics(editor.current());
             result["publicationError"] = json!(next.publication_error);
         }
         self.status(&mut result);

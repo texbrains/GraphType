@@ -47,6 +47,8 @@ void checkConstructionTools() {
     construct(Tool::Parallel, {c, edge}, "parallel(C, s)");
     construct(Tool::Perpendicular, {b, line}, "perpendicular(B, l)");
     construct(Tool::Bisector, {b, a, c}, "bisector(B, A, C)");
+    construct(Tool::LineBisector, {edge, line}, "linebisector(s, l)");
+    construct(Tool::LineBisector, {edge, line}, "linebisector(s, l, 2)", Qt::ShiftModifier);
     construct(Tool::Tangent, {p, circle}, "tangent(P, c, 2)", Qt::ShiftModifier);
     construct(Tool::Angle, {b, a, c}, "angle(B, A, C)");
     construct(Tool::RightAngle, {c, a, b}, "rightangle(C, A, B)");

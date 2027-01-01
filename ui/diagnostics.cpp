@@ -50,7 +50,7 @@ bool validRow(const QJsonObject &row) {
 struct Record {
     const char *code;
     const char *level;
-    qint64 session, generation, request, revision;
+    qint64 session, generation, request, revision, objectId, line;
     QDateTime time;
 };
 
@@ -65,6 +65,10 @@ QByteArray encode(const Record &record, qint64 dropped = 0) {
         row["request"] = record.request;
     if (record.revision >= 0)
         row["revision"] = record.revision;
+    if (record.objectId > 0)
+        row["objectId"] = record.objectId;
+    if (record.line > 0)
+        row["line"] = record.line;
     if (dropped)
         row["dropped"] = dropped;
     return QJsonDocument(row).toJson(QJsonDocument::Compact) + '\n';
@@ -191,7 +195,7 @@ private:
             }
             std::deque<QByteArray> lines;
             if (lost)
-                lines.push_back(encode({"log.events_dropped", "warning", 0, 0, 0, -1,
+                lines.push_back(encode({"log.events_dropped", "warning", 0, 0, 0, -1, -1, -1,
                                         QDateTime::currentDateTimeUtc()}, lost));
             for (const auto &record : batch)
                 lines.push_back(encode(record));
@@ -232,8 +236,8 @@ quint64 newSession() {
     return ++sessions;
 }
 
-void event(const char *code, const char *level, quint64 session, quint64 generation, quint64 request, qint64 revision) {
-    writer().enqueue({code, level, qint64(session), qint64(generation), qint64(request), revision,
+void event(const char *code, const char *level, quint64 session, quint64 generation, quint64 request, qint64 revision, qint64 objectId, qint64 line) {
+    writer().enqueue({code, level, qint64(session), qint64(generation), qint64(request), revision, objectId, line,
                       QDateTime::currentDateTimeUtc()});
 }
 
@@ -264,7 +268,7 @@ bool bundle(QByteArray &bytes) {
             if (!validRow(row))
                 continue;
             QJsonObject filtered;
-            for (const auto key : {"event", "level", "time", "pid", "session", "generation", "request", "revision", "dropped"})
+            for (const auto key : {"event", "level", "time", "pid", "session", "generation", "request", "revision", "objectId", "line", "dropped"})
                 if (row.contains(key) && (row[key].isDouble() ||
                     QStringView(u"event") == QLatin1StringView(key) ||
                     QStringView(u"level") == QLatin1StringView(key) ||

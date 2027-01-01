@@ -51,6 +51,7 @@ pub enum Kind {
     Parallel([String; 2]),
     Perpendicular([String; 2]),
     Bisector([String; 3]),
+    LineBisector([String; 2], u8),
     Tangent([String; 2], u8),
     Angle([String; 3]),
     RightAngle([String; 3]),
@@ -72,6 +73,7 @@ impl Kind {
             | Self::Midpoint(p)
             | Self::Circle(p)
             | Self::Line(p)
+            | Self::LineBisector(p, _)
             | Self::Intersect(p, _)
             | Self::Foot(p)
             | Self::Parallel(p)
@@ -112,6 +114,7 @@ impl Kind {
                     | Self::Parallel(_)
                     | Self::Perpendicular(_)
                     | Self::Bisector(_)
+                    | Self::LineBisector(..)
                     | Self::Tangent(..)
             );
         let circle = matches!(
@@ -135,7 +138,8 @@ impl Kind {
                     return Err(msg::not_segment(name));
                 }
             }
-            (Self::Foot(_) | Self::Parallel(_) | Self::Perpendicular(_), 1) => {
+            (Self::Foot(_) | Self::Parallel(_) | Self::Perpendicular(_), 1)
+            | (Self::LineBisector(..), _) => {
                 if !linear {
                     return Err(msg::not_linear(name));
                 }
@@ -302,7 +306,7 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
     }
     let mut choice = 1;
     let mark = matches!(function, "ticks" | "parallelmark");
-    if mark || matches!(function, "intersect" | "tangent") {
+    if mark || matches!(function, "intersect" | "tangent" | "linebisector") {
         let input = &source[last.clone()];
         if let Some((reference, number)) = input.split_once(',') {
             last.end = last.start + reference.trim_end().len();
@@ -371,6 +375,7 @@ fn read_line(source: &str, code: Range<usize>, number: usize) -> Result<Line, St
             "parallel" => Kind::Parallel(pair()?),
             "perpendicular" => Kind::Perpendicular(pair()?),
             "bisector" => Kind::Bisector(triple()?),
+            "linebisector" => Kind::LineBisector(pair()?, choice),
             "tangent" => Kind::Tangent(pair()?, choice),
             "angle" => Kind::Angle(triple()?),
             "rightangle" => Kind::RightAngle(triple()?),

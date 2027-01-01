@@ -83,6 +83,14 @@
         <translation>选择圆。按住 Shift 点击可作第二条切线。</translation>
     </message>
     <message>
+        <source>Select a line, segment or arrow.</source>
+        <translation>选择一条直线、线段或箭头。</translation>
+    </message>
+    <message>
+        <source>Select another line, segment or arrow. Shift-click for the other bisector.</source>
+        <translation>选择另一条直线、线段或箭头。按住 Shift 单击可取另一条角平分线。</translation>
+    </message>
+    <message>
         <source>Select a point on the first arm of the angle.</source>
         <translation>在角的一条边上选择一个点。</translation>
     </message>
@@ -331,6 +339,10 @@
     <message>
         <source>Angle bisector</source>
         <translation>角平分线</translation>
+    </message>
+    <message>
+        <source>Line angle bisector</source>
+        <translation>两直线角平分线</translation>
     </message>
     <message>
         <source>Tangent</source>
@@ -1198,6 +1210,14 @@
     <message>
         <source>Choose three points to bisect the angle at the second point.</source>
         <translation>依次选择三个点，以第二个点为顶点作角平分线。</translation>
+    </message>
+    <message>
+        <source>Line angle bisector</source>
+        <translation>两直线角平分线</translation>
+    </message>
+    <message>
+        <source>Choose two directed lines, segments or arrows. Shift-click the second for the other bisector.</source>
+        <translation>选择两条有向直线、线段或箭头。按住 Shift 单击第二个对象可取另一条角平分线。</translation>
     </message>
     <message>
         <source>Tangent</source>

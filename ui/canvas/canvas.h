@@ -25,7 +25,7 @@ class Canvas final : public QWidget {
 public:
     enum class Tool {
         Select, Point, Segment, Midpoint, Circle, Arrow, Formula, Text,
-        Line, Intersect, Foot, Parallel, Perpendicular, Bisector, Tangent,
+        Line, Intersect, Foot, Parallel, Perpendicular, Bisector, LineBisector, Tangent,
         Angle, RightAngle, Ticks, ParallelMark
     };
     explicit Canvas(QWidget *parent);

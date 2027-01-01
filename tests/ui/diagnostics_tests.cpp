@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
     check(Diagnostics::newSession() != session, "Session IDs must be unique within a process");
     // Multiple rotations, including queue pressure; no document data is accepted.
     for (int i = 0; i < 400; ++i)
-        Diagnostics::event("test.rotation", "info", session, 2, i + 1, 3);
+        Diagnostics::event("test.rotation", "info", session, 2, i + 1, 3, 5, 7);
     Diagnostics::stop();
     const QDir dir(logs.path());
     const auto files = dir.entryInfoList({"events-*.jsonl"}, QDir::Files);
@@ -44,7 +44,8 @@ int main(int argc, char **argv) {
               "Sensitive fields must not be emitted");
         if (row["event"] == "test.rotation") {
             check(row["session"].toInteger() == qint64(session) && row["generation"].toInteger() == 2 &&
-                  row["revision"].toInteger() == 3, "Missing numeric context");
+                  row["revision"].toInteger() == 3 && row["objectId"].toInteger() == 5 &&
+                  row["line"].toInteger() == 7, "Missing numeric context");
             sawEvent = true;
         }
     }

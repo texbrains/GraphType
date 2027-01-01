@@ -241,6 +241,8 @@ void Studio::createCommands() {
          QT_TR_NOOP("Choose a point, then a line, segment or arrow to draw a perpendicular line."), c.constructions);
     tool("bisector", QT_TR_NOOP("Angle bisector"), {}, Icons::Bisector, Canvas::Tool::Bisector,
          QT_TR_NOOP("Choose three points to bisect the angle at the second point."), c.constructions);
+    tool("linebisector", QT_TR_NOOP("Line angle bisector"), {}, Icons::Bisector, Canvas::Tool::LineBisector,
+         QT_TR_NOOP("Choose two directed lines, segments or arrows. Shift-click the second for the other bisector."), c.constructions);
     tool("tangent", QT_TR_NOOP("Tangent"), {}, Icons::Tangent, Canvas::Tool::Tangent,
          QT_TR_NOOP("Choose a point, then a circle. Shift-click the circle for the other tangent."), c.constructions);
     c.marks = new QMenu(tr("Marks"), this);
