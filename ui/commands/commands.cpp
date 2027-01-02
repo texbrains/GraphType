@@ -490,6 +490,7 @@ void Studio::createCommands() {
     c.lock = add("lock", QT_TR_NOOP("Lock object"), {}, [this] {
         panel->setSelectedLock(panel->lockedCheck->checkState() != Qt::Checked);
     });
+    createSelectionCommands();
     c.dependents = add("dependents", QT_TR_NOOP("Check dependencies"), {}, [this] {
         checkDependencies(DependencyAction::Inspect);
     });
@@ -696,6 +697,7 @@ void Studio::updateCommands() {
     enable(c.color, object && !locked && panel->selectedHasRenderable(), unlock);
     enable(c.style, object && !locked && panel->selectedHasRenderable(), unlock);
     enable(c.addMeasurement, object && panel->selectedCanMeasure(), tr("Select an object with a measurement."));
+    updateSelectionCommands(drawing);
     enable(c.locate, object);
     for (auto *action : {c.apply, c.restore}) {
         action->setEnabled(ready && draft);
@@ -714,6 +716,10 @@ void Studio::showContextMenu(qint64 id, QPoint globalPosition) {
     menu->setAttribute(Qt::WA_DeleteOnClose);
     const auto &c = commands;
     if (id) {
+        const auto modes=selectionModes();
+        for(const auto &mode:modes.mid(0,3))if(c.selected.value(mode)&&c.selected[mode]->isEnabled())menu->addAction(c.selected[mode]);
+        if(modes.size()>3){auto *more=menu->addMenu(tr("More selected constructions"));for(const auto &mode:modes.mid(3))if(c.selected.value(mode)&&c.selected[mode]->isEnabled())more->addAction(c.selected[mode]);}
+        if(!modes.isEmpty())menu->addSeparator();
         menu->addActions({c.copy, c.paste});
         menu->addSeparator();
         menu->addActions({c.rename, c.color, c.style, c.locate});
@@ -735,7 +741,7 @@ void Studio::showContextMenu(qint64 id, QPoint globalPosition) {
         menu->addMenu(c.constructions);
         menu->addMenu(c.marks);
         menu->addSeparator();
-        menu->addActions({c.paste, c.selectAll, c.resetView, c.fitView, c.fit, c.paperPreview, c.sidebar, c.palette});
+        menu->addActions({c.paste, c.selectAll, c.resetView, c.fitView, c.fit, c.paperPreview, c.sidebar, c.palette,c.cleanupHelpers});
     }
     menu->addSeparator();
     menu->addActions({c.undo, c.redo});

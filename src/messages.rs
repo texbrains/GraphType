@@ -957,3 +957,9 @@ message!(
     "At most four trajectories are allowed per drawing.",
     "每个图稿最多四个轨迹。"
 );
+
+message!(
+    helper_preview,
+    "List unused, reclaimable automatic helper points without changing the document.",
+    "列出可安全回收的未使用自动辅助点，不修改图稿。"
+);

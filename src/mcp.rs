@@ -32,6 +32,9 @@ fn call(session: &mut Session, name: &str, args: &Map<String, Value>) -> Result<
         if !args.is_empty() {
             return Err(msg::no_args(name));
         }
+        if name == "scene.helperPreview" {
+            return Ok(session.request(json!({"op":"helperPreview"}))?.to_string());
+        }
         if name == "render.preview" {
             return session.export(graphtype::Format::Svg);
         }
@@ -82,7 +85,11 @@ pub fn respond(session: &mut Session, message: Value) -> Option<Value> {
             };
             if !matches!(
                 name,
-                "scene.inspect" | "scene.dependencies" | "scene.apply" | "render.preview"
+                "scene.inspect"
+                    | "scene.dependencies"
+                    | "scene.helperPreview"
+                    | "scene.apply"
+                    | "render.preview"
             ) {
                 return Some(error(id, -32602, msg::unknown_tool()));
             }

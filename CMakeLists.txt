@@ -40,7 +40,7 @@ target_link_libraries(GraphTypeSession PUBLIC Qt6::Core)
 add_library(GraphTypeUi STATIC
     ui/workspace/studio.cpp ui/workspace/studio.h ui/workspace/feedback.cpp ui/workspace/feedback.h ui/workspace/layout.cpp
     ui/workspace/theme.cpp ui/workspace/theme.h ui/workspace/translations.h ui/workspace/window_placement.h
-    ui/commands/commands.cpp ui/commands/palette.cpp ui/commands/deletion.cpp
+    ui/commands/commands.cpp ui/commands/palette.cpp ui/commands/deletion.cpp ui/commands/selection.cpp
     ui/commands/clipboard.cpp ui/commands/snap_controls.cpp
     ui/inspector/inspector.cpp ui/inspector/inspector.h ui/inspector/tree_roles.h
     ui/inspector/object_tree.cpp ui/inspector/properties.cpp

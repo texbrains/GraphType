@@ -28,7 +28,7 @@ void Studio::checkDependencies(DependencyAction action) {
                 if (children.isEmpty() && locked.isEmpty())
                     step.edit({{"op", "deleteMany"}, {"names", QJsonArray::fromStringList(selected)}});
                 else
-                    confirmMultiDeletion(selected, children, locked, step);
+                    confirmMultiDeletion(selected, children, locked, names(reply["helpers"]), step);
             });
         });
         return;
@@ -45,19 +45,19 @@ void Studio::checkDependencies(DependencyAction action) {
             }
             const auto children = names(reply["dependents"]);
             if (action == DependencyAction::Inspect) {
-                showDependents(name, children);
+                showDependents(name, children, names(reply["inputs"]));
                 step.finish(true);
             } else if (children.isEmpty()) {
                 step.edit({{"op", "delete"}, {"name", name}});
             } else {
-                confirmDeletion(name, children, names(reply["locked"]), step);
+                confirmDeletion(name, children, names(reply["locked"]), names(reply["helpers"]), step);
             }
         });
     });
 }
 
 void Studio::confirmDeletion(const QString &name, const QStringList &children,
-                             const QStringList &locked, Step step) {
+                             const QStringList &locked, const QStringList &helpers, Step step) {
     auto *box = new QMessageBox(this);
     box->setOption(QMessageBox::Option::DontUseNativeDialog);
     box->setObjectName("deleteConfirmation");
@@ -72,6 +72,7 @@ void Studio::confirmDeletion(const QString &name, const QStringList &children,
     QString info = tr("Dependent objects (%1)").arg(children.size()) + "\n" + affected;
     if (!locked.isEmpty())
         info += "\n\n" + tr("Unlock these objects first") + "\n" + blockers;
+    if(!helpers.isEmpty())info += "\n\n"+tr("Unused automatic points also removed (%1)").arg(helpers.size())+"\n"+helpers.join(", ");
     if (info.size() > 260) {
         box->setDetailedText(info);
         const auto &list = locked.isEmpty() ? affected : blockers;
@@ -109,7 +110,7 @@ void Studio::confirmDeletion(const QString &name, const QStringList &children,
 
 
 void Studio::confirmMultiDeletion(const QStringList &selection, const QStringList &children,
-                                  const QStringList &locked, Step step) {
+                                  const QStringList &locked, const QStringList &helpers, Step step) {
     auto *box = new QMessageBox(this);
     box->setOption(QMessageBox::Option::DontUseNativeDialog);
     box->setObjectName("deleteConfirmation");
@@ -123,6 +124,7 @@ void Studio::confirmMultiDeletion(const QStringList &selection, const QStringLis
     QString info = tr("Dependent objects (%1)").arg(children.size()) + "\n" + children.join(", ");
     if (!locked.isEmpty())
         info += "\n\n" + tr("Unlock these objects first") + "\n" + locked.join(", ");
+    if(!helpers.isEmpty())info += "\n\n"+tr("Unused automatic points also removed (%1)").arg(helpers.size())+"\n"+helpers.join(", ");
     if (info.size() > 260) {
         box->setDetailedText(info);
         info = info.left(160) + QStringLiteral("...");

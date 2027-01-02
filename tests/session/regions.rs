@@ -216,3 +216,32 @@ fn du1b_drawing_preview_does_not_emit_frame_or_consume_revision_and_annotations_
     }
     app.finish();
 }
+
+#[test]
+fn du2_helper_preview_and_selection_construction_use_same_mcp_transaction() {
+    let parse = |reply: Value| -> Value {
+        assert_eq!(reply["isError"], false, "{reply}");
+        serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let mut app = Client::start("--mcp", None);
+    let state = parse(app.tool(1, "scene.inspect", json!({})));
+    let r=parse(app.tool(2,"scene.apply",json!({"revision":state["revision"],"preview":false,"edits":[{"op":"draw","mode":"segment","points":[{"position":[0,0]},{"position":[4,0]}]}]})));
+    let sid = row(&r, "s")["id"].clone();
+    let deps = parse(app.tool(3, "scene.dependencies", json!({"name":"s"})));
+    assert_eq!(deps["inputs"], json!(["N", "N1"]));
+    assert_eq!(deps["helpers"], json!(["N", "N1"]));
+    let preview=parse(app.tool(4,"scene.apply",json!({"revision":r["revision"],"preview":true,"edits":[{"op":"construct","mode":"pointon","ids":[sid],"parameters":[0.5]}]})));
+    assert_eq!(preview["revision"], r["revision"]);
+    assert!(preview["objects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["kind"] == "pointon"));
+    let next=parse(app.tool(5,"scene.apply",json!({"revision":r["revision"],"preview":false,"edits":[{"op":"apply","source":"N = (0, 0)\nN1 = (4, 0)"}]})));
+    let helpers = parse(app.tool(6, "scene.helperPreview", json!({})));
+    assert_eq!(helpers["helpers"], json!(["N", "N1"]));
+    assert_eq!(helpers["revision"], next["revision"]);
+    let cleaned=parse(app.tool(7,"scene.apply",json!({"revision":next["revision"],"preview":false,"edits":[{"op":"cleanupHelpers","names":["N","N1"]}]})));
+    assert_eq!(cleaned["objects"].as_array().unwrap().len(), 0);
+    app.finish();
+}

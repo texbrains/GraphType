@@ -158,6 +158,7 @@ pub enum Kind {
         block: crate::text::Block,
     },
     Midpoint([String; 2]),
+    Center(String),
     Circle([String; 2]),
     Line([String; 2]),
     Intersect([String; 2], u8),
@@ -209,6 +210,7 @@ impl Kind {
             | Self::Perpendicular(p)
             | Self::Tangent(p, _) => p,
             Self::Measure(anchor)
+            | Self::Center(anchor)
             | Self::Formula { anchor, .. }
             | Self::Text { anchor, .. }
             | Self::Ticks(anchor, _)
@@ -293,6 +295,7 @@ impl Kind {
             Self::Point(..)
                 | Self::ExpressionPoint { .. }
                 | Self::Midpoint(_)
+                | Self::Center(_)
                 | Self::Intersect(..)
                 | Self::Common(_)
                 | Self::Foot(_)
@@ -621,7 +624,7 @@ impl Kind {
                     return Err(msg::not_curve(name));
                 }
             }
-            (Self::Tangent(..), 1) => {
+            (Self::Tangent(..), 1) | (Self::Center(_), _) => {
                 if !circle {
                     return Err(msg::not_circle(name));
                 }

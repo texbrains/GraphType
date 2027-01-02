@@ -168,13 +168,13 @@ void Studio::showPalette() {
     picker->open();
 }
 
-void Studio::showDependents(const QString &name, const QStringList &dependents) {
-    if (dependents.isEmpty()) {
-        showNotice(tr("No objects depend on %1.").arg(name));
+void Studio::showDependents(const QString &name, const QStringList &dependents, const QStringList &inputs) {
+    if (dependents.isEmpty()&&inputs.isEmpty()) {
+        showNotice(tr("No construction dependencies for %1.").arg(name));
         return;
     }
-    auto *picker = new Picker(this, "dependentObjects", tr("Objects that depend on %1").arg(name),
-                              tr("Search dependent objects"), [this](const QString &id) {
+    auto *picker = new Picker(this, "dependentObjects", tr("Dependencies of %1").arg(name),
+                              tr("Search related objects"), [this](const QString &id) {
         panel->show();
         panel->select(id.toLongLong());
     });
@@ -182,7 +182,11 @@ void Studio::showDependents(const QString &name, const QStringList &dependents) 
     for (const auto &dependent : dependents) {
         const auto id = items.value(dependent).toObject().value("id").toInteger();
         const auto detail = panel->objectTip(id);
-        picker->add(QString::number(id), detail.section('\n', 0, 0), detail.section('\n', 1));
+        picker->add(QString::number(id), tr("Dependent: %1").arg(detail.section('\n', 0, 0)), tr("Downstream dependent")+"\n"+detail.section('\n', 1));
+    }
+    for(const auto &input:inputs){
+        const auto id=items.value(input).toObject().value("id").toInteger();const auto detail=panel->objectTip(id);
+        picker->add(QString::number(id),tr("Input: %1").arg(detail.section('\n',0,0)),tr("Upstream input")+"\n"+detail.section('\n',1));
     }
     picker->open();
 }

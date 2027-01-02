@@ -474,6 +474,10 @@ impl Construction {
                 Some(Shape::Function)
             }
             Kind::Midpoint(names) => Some(Shape::Point(midpoint(pair(names)?))),
+            Kind::Center(name) => match self.shape(name)? {
+                Shape::Circle(c) => Some(Shape::Point(c.center)),
+                _ => None,
+            },
             Kind::Legend { inputs, .. } => Some(Shape::Formula(point(&inputs[0])?)),
             // A curve's equation is a valid annotation even when its numeric
             // dependencies or sampled domain currently have no defined values.

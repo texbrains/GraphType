@@ -231,3 +231,16 @@ void Canvas::paintConstructionPreview(QPainter &painter) const {
     }
     painter.restore();
 }
+
+bool Canvas::seedReference(qint64 id){
+    if(!geometricTool(tool)||!drawing.nodes.isEmpty())return false;
+    for(const auto *part:paintOrder){
+        if(part->id!=id||!part->ink||part->ink->vertices.isEmpty()||part->layer==3)continue;
+        const auto role=drawingRole(*part);
+        if(!drawingRoleAllowed(role))continue;
+        const auto p=part->ink->vertices.front();
+        pickDrawingNode({id,-1,widgetToWorld(toWidget(p)),part->name,role});
+        return true;
+    }
+    return false;
+}

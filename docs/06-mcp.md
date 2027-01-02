@@ -205,3 +205,10 @@ DU-1B 增加 mode：triangle / midpoint / perpendicularbisector / foot / paralle
     {"revision":5,"preview":false,"edits":[{"op":"draw","mode":"formula","points":[{"position":[3,2]}],"content":"\\frac{a}{b}"}]}
 
 中点/垂直平分线可由边或两点创建；点+线及点+圆允许不分先后；角类两边必须共享真实顶点。隐藏支撑对象属于原生依赖，不因隐藏而允许自动删除。桌面内部 `drawPreview` 请求只读，明确修订号和 draw 命令，返回紧凑世界坐标 ghost；MCP 客户端继续通过 `scene.apply` 的 `preview:true` 验证事务。
+
+
+### DU-2 选后构造与辅助点生命周期
+
+几何快捷入口继续使用 `draw` 的稳定 ID。曲线/区域的额外选后构造使用 `construct`：`mode` 为 `pointon`、`tangentat`、`trim`、`center`、`union`、`intersection`、`difference`、`xor`；`ids` 为明确顺序的稳定对象 ID 数组（单个曲线或圆，或两个闭合边界），前三项传 `parameters` 有限数字数组（分别 1、1、2 项）。`center` 原生求圆心；差集第一 ID 为被减区域。示例 `{ "op":"construct", "mode":"pointon", "ids":[12], "parameters":[0.5] }`。用 `scene.apply` 的 `preview:true` 预览，不改动正式历史。
+
+`scene.dependencies` 新增 `inputs`（传递上游）和 `helpers`（删除该对象与下游后可安全回收的自动点候选），原有 `dependents` / `locked` 不变。`scene.helperPreview` 无参数，返回当前修订和 `helpers`（无引用、明确自动、隐藏、未锁定的自由点名）。`scene.apply` 可执行 `{"op":"keepHelper","name":"N"}` 将仍隐藏的自动点保留为普通点；`{"op":"cleanupHelpers","names":["N1"]}` 重新检查指定点是否仍可安全回收，否则拒绝整笔。`delete`/`deleteMany` 默认仅回收受当前删除闭包影响且没有存活引用的 autoHelper，不删除其他孤点；有依赖仍须显式 cascade，锁定保护不变。桌面与 MCP 协议一致。

@@ -6,6 +6,7 @@
 #include "feedback.h"
 #include <QAction>
 #include <QJsonArray>
+#include <QMap>
 #include <QRectF>
 #include <QWidget>
 #include <optional>
@@ -69,13 +70,19 @@ private:
     void updateControls();
     void createCommands();
     void updateCommands();
+    void createSelectionCommands();
+    void updateSelectionCommands(bool ready);
+    QStringList selectionModes() const;
+    void runSelectionCommand(const QString &mode);
+    void parameterConstruction(const QString &mode, qint64 id);
+    void cleanupHelpers();
     void retranslateCommands();
     static void bindButton(QAbstractButton *button, QAction *command);
     enum class DependencyAction { Inspect, Delete };
     void checkDependencies(DependencyAction action);
-    void showDependents(const QString &name, const QStringList &dependents);
-    void confirmDeletion(const QString &name, const QStringList &dependents, const QStringList &locked, Step step);
-    void confirmMultiDeletion(const QStringList &selection, const QStringList &dependents, const QStringList &locked, Step step);
+    void showDependents(const QString &name, const QStringList &dependents, const QStringList &inputs);
+    void confirmDeletion(const QString &name, const QStringList &dependents, const QStringList &locked, const QStringList &helpers, Step step);
+    void confirmMultiDeletion(const QStringList &selection, const QStringList &dependents, const QStringList &locked, const QStringList &helpers, Step step);
     void copySelection();
     void pasteSelection();
     bool canPasteSelection() const;
@@ -164,6 +171,8 @@ private:
         QAction *copy, *paste, *selectAll;
         QAction *select, *cancel;
         QList<QAction *> tools, arrangements;
+        QMap<QString,QAction*> selected;
+        QAction *cleanupHelpers=nullptr;
         QMenu *constructions, *marks, *arrangeMenu;
     } commands;
 };

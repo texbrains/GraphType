@@ -65,7 +65,9 @@ pub(super) fn tools() -> Value {
             {"type":"object","additionalProperties":false,"required":["position"],"properties":{"position":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}}
         ]}},"arities":{"type":"array","maxItems":256,"items":{"type":"integer","minimum":1,"maximum":3}},"branch":{"type":"integer","minimum":1,"maximum":3},"content":{"type":"string","minLength":1}
     }});
+    let construction = json!({"type":"object","additionalProperties":false,"required":["op","mode","ids"],"properties":{"op":{"const":"construct"},"mode":{"enum":["pointon","tangentat","trim","union","intersection","difference","xor","center"]},"ids":{"type":"array","minItems":1,"maxItems":2,"uniqueItems":true,"items":{"type":"integer","minimum":1}},"parameters":{"type":"array","maxItems":2,"items":{"type":"number"}}}});
     json!({"tools":[
+        {"name":"scene.helperPreview","description":msg::helper_preview(),"inputSchema":empty},
         {"name":"scene.inspect", "description":msg::inspect(),"inputSchema":empty},
         {"name":"scene.dependencies","description":msg::dependencies(),
          "inputSchema":{"type":"object","additionalProperties":false,
@@ -78,6 +80,8 @@ pub(super) fn tools() -> Value {
                 "preview":{"type":"boolean"},
                 "edits":{"type":"array","minItems":1,"items":{"oneOf":[
                     drawing,
+                    construction,
+                    edit("keepHelper",&["name"]), edit("cleanupHelpers",&["names"]),
                     edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]), edit("publicationScale",&["publication"]), edit("mathFont",&["font"]),
                     edit("move",&["name","x","y"]), edit("setSlider",&["name","value"]), edit("setScalar",&["name","expression"]), edit("setFunction",&["name","expression"]), edit("setExpressionPoint",&["name","expressions"]), edit("setCurve",&["name","expressions","domain"]), edit("setPlaneCurve",&["name","expressions"]), edit("setPath",&["name","definition"]), edit("setRegion",&["name","definition"]), edit("setCurveOperation",&["name","definition"]),
                     edit("label",&["name","offset"]),

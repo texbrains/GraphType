@@ -3,6 +3,9 @@
 #include "tree_roles.h"
 
 #include <QContextMenuEvent>
+#include <QComboBox>
+#include <QAction>
+#include <QToolButton>
 #include <QCursor>
 #include <QHelpEvent>
 #include <QJsonArray>
@@ -24,7 +27,7 @@ using namespace InspectorDetail;
 
 namespace {
 QString groupKind(const QString &kind) {
-    if (kind == "point" || kind == "expressionpoint" || kind == "pointon" || kind == "curveintersect" || kind == "levelintersect" || kind == "midpoint" || kind == "intersect" || kind == "foot")
+    if (kind == "point" || kind == "expressionpoint" || kind == "pointon" || kind == "curveintersect" || kind == "levelintersect" || kind == "midpoint" || kind == "center" || kind == "intersect" || kind == "foot")
         return "points";
     if (kind == "circle" || kind == "incircle" || kind == "circumcircle")
         return "circles";
@@ -301,6 +304,21 @@ QStringList Inspector::curveNames() const {
     return names;
 }
 
+QString Inspector::kindOf(qint64 id) const { return byId.value(id).kind; }
+QList<qint64> Inspector::inputsOf(qint64 id) const {return byId.value(id).inputs;}
+bool Inspector::isPointId(qint64 id) const {return byId.contains(id)&&byId.value(id).isPoint();}
+bool Inspector::isHelper(qint64 id) const {return byId.contains(id)&&byId.value(id).autoHelper;}
+void Inspector::setSelectionActions(const QList<QAction*> &actions){
+    for(int i=0;i<quickActions.size();++i){
+        auto *button=quickActions[i];
+        if(i<actions.size()){
+            button->setDefaultAction(actions[i]);
+            button->setText(actions[i]->property("shortText").toString());
+            button->setVisible(true);
+        }else{button->setDefaultAction(nullptr);button->hide();}
+    }
+    selectionActions->setVisible(!actions.isEmpty());
+}
 QString Inspector::nameOf(qint64 id) const {
     auto *item = byId.value(id).item;
     return item ? item->text(0) : QString();
@@ -477,8 +495,10 @@ void Inspector::selectMany(const QList<qint64> &ids, qint64 primary) {
         reveal.append(id);
         filteredOut |= item->isHidden() || item->parent()->isHidden();
     }
-    if (filteredOut)
+    if (filteredOut) {
         objectSearch->clear();
+        objectFilter->setCurrentIndex(0);
+    }
     {
         const QSignalBlocker block(objects);
         restoreSelection(valid, primary);
@@ -516,10 +536,11 @@ void Inspector::filterObjects() {
         for (int j = 0; j < group->childCount(); ++j) {
             auto *item = group->child(j);
             const auto kind = byId.value(itemId(item)).kind;
-            const bool matches = query.isEmpty() || groupMatches ||
+            const bool roleMatches = objectFilter->currentIndex()==0 || (objectFilter->currentIndex()==1)==byId.value(itemId(item)).autoHelper;
+            const bool matches = roleMatches && (query.isEmpty() || groupMatches ||
                 item->text(0).contains(query, Qt::CaseInsensitive) ||
                 item->text(1).contains(query, Qt::CaseInsensitive) ||
-                kind.contains(query, Qt::CaseInsensitive);
+                kind.contains(query, Qt::CaseInsensitive));
             item->setHidden(!matches);
             matching += matches;
         }
@@ -554,7 +575,7 @@ void Inspector::expandGroups(bool expanded) {
 
 QHash<QString, QString> Inspector::kindLabels() {
     return {
-        {"point", tr("Free point")}, {"pointon",tr("Point on curve")},{"curveintersect",tr("Curve intersection")},{"levelintersect",tr("Implicit intersection")},{"tangentat",tr("Curve tangent")},{"leveltangent",tr("Implicit tangent")},{"trim",tr("Trimmed curve")},{"locus",tr("Trajectory")}, {"triangle", tr("Triangle")}, {"path",tr("Open path")}, {"closedpath",tr("Closed path")}, {"region",tr("Region")}, {"midpoint", tr("Midpoint")},
+        {"point", tr("Free point")}, {"pointon",tr("Point on curve")},{"curveintersect",tr("Curve intersection")},{"levelintersect",tr("Implicit intersection")},{"tangentat",tr("Curve tangent")},{"leveltangent",tr("Implicit tangent")},{"trim",tr("Trimmed curve")},{"locus",tr("Trajectory")}, {"triangle", tr("Triangle")}, {"path",tr("Open path")}, {"closedpath",tr("Closed path")}, {"region",tr("Region")}, {"midpoint", tr("Midpoint")}, {"center", tr("Circle center")},
         {"circle", tr("Circle")}, {"segment", tr("Segment")}, {"incircle", tr("Incircle")},
         {"circumcircle", tr("Circumcircle")}, {"arrow", tr("Arrow")}, {"formula", tr("Formula")},
         {"text", tr("Text")}, {"line", tr("Line")}, {"intersect", tr("Intersection")},
@@ -570,7 +591,7 @@ QHash<QString, QString> Inspector::kindLabels() {
 
 QHash<QString, QString> Inspector::groupTitles() {
     return {
-        {"points", tr("Points")}, {"lines", tr("Lines and edges")}, {"circles", tr("Circles")},
+        {"helpers", tr("Automatic helpers")}, {"points", tr("Points")}, {"lines", tr("Lines and edges")}, {"circles", tr("Circles")},
         {"shapes", tr("Shapes")}, {"marks", tr("Marks")}, {"labels", tr("Labels")},
         {"charts", tr("Charts")}, {"math", tr("Math objects")}, {"other", tr("Other")}
     };
@@ -589,6 +610,7 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
         activeFilter.clear();
         const QSignalBlocker searchBlock(objectSearch);
         objectSearch->clear();
+        const QSignalBlocker filterBlock(objectFilter);objectFilter->setCurrentIndex(0);
     }
     objects->clear();
     byId.clear();
@@ -604,7 +626,7 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
         const auto id = row["id"].toInteger();
         const auto kind = row["kind"].toString();
         const auto line = row["line"].toInt();
-        const auto key = groupKind(kind);
+        const auto key = row["autoHelper"].toBool()?QString("helpers"):groupKind(kind);
         auto *group = groups.value(key);
         if (!group) {
             group = new QTreeWidgetItem(objects);
@@ -619,7 +641,7 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
             group->setBackground(0, Theme::colors().groupBackground);
             groups.insert(key, group);
             if (!groupExpanded.contains(key))
-                groupExpanded.insert(key, rows.size() <= 40);
+                groupExpanded.insert(key, key!="helpers" && rows.size() <= 40);
         }
         auto *item = new QTreeWidgetItem(group, {row["name"].toString(), labels.value(kind, kind)});
         item->setData(0, Qt::UserRole, id);
@@ -644,4 +666,38 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
     filterObjects();
     objects->doItemsLayout();
     objects->verticalScrollBar()->setValue(newDocument ? 0 : scroll);
+}
+
+void Inspector::regroupHelpers(){
+    const auto selection=selectedIds();const auto primary=selectedId();
+    const QSignalBlocker block(objects);
+    QTreeWidgetItem *points=nullptr,*helpers=nullptr;
+    for(int i=0;i<objects->topLevelItemCount();++i){auto *g=objects->topLevelItem(i);const auto key=g->data(0,groupKeyRole).toString();if(key=="points")points=g;else if(key=="helpers")helpers=g;}
+    auto ensure=[&](QTreeWidgetItem *&group,const QString &key){
+        if(group)return;
+        group=new QTreeWidgetItem(objects);group->setFirstColumnSpanned(true);group->setFlags(Qt::ItemIsEnabled);
+        group->setData(0,groupKeyRole,key);group->setData(0,groupTitleRole,groupTitles().value(key));
+        auto font=objects->font();font.setBold(true);group->setFont(0,font);group->setForeground(0,Theme::colors().groupText);group->setBackground(0,Theme::colors().groupBackground);
+        if(!groupExpanded.contains(key))groupExpanded[key]=key!="helpers";
+    };
+    QList<qint64> moved;
+    for(auto it=byId.begin();it!=byId.end();++it){
+        if(it->kind!="point")continue;
+        auto *old=it->item->parent();const auto key=old->data(0,groupKeyRole).toString();
+        if((key=="helpers")==it->autoHelper)continue;
+        auto *&target=it->autoHelper?helpers:points;
+        ensure(target,it->autoHelper?"helpers":"points");
+        auto *item=old->takeChild(old->indexOfChild(it->item));
+        int pos=0;while(pos<target->childCount()&&byId.value(itemId(target->child(pos))).line<it->line)++pos;
+        target->insertChild(pos,item);moved.append(it.key());
+    }
+    for(auto *g:{points,helpers})if(g&&!g->childCount())delete objects->takeTopLevelItem(objects->indexOfTopLevelItem(g));
+    if(!moved.isEmpty()){
+        restoreSelection(selection,primary);
+        if(moved.contains(primary)){
+            objectFilter->setCurrentIndex(0);
+            groupExpanded[byId.value(primary).item->parent()->data(0,groupKeyRole).toString()]=true;
+        }
+    }
+    filterObjects();
 }

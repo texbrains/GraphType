@@ -509,3 +509,129 @@ impl Scene {
         Ok(())
     }
 }
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SelectionMode {
+    PointOn,
+    TangentAt,
+    Trim,
+    Union,
+    Intersection,
+    Difference,
+    Xor,
+    Center,
+}
+
+impl Scene {
+    pub(super) fn construct_selection(
+        &mut self,
+        mode: SelectionMode,
+        ids: Vec<u32>,
+        parameters: Vec<f64>,
+        last_id: &mut u32,
+    ) -> Result<(), String> {
+        use SelectionMode::*;
+        let invalid = || msg::drawing_input().to_string();
+        let region = matches!(mode, Union | Intersection | Difference | Xor);
+        if ids.len() != if region { 2 } else { 1 }
+            || (region && ids[0] == ids[1])
+            || parameters.len()
+                != match mode {
+                    PointOn | TangentAt => 1,
+                    Trim => 2,
+                    _ => 0,
+                }
+            || parameters.iter().any(|x| !x.is_finite())
+        {
+            return Err(invalid());
+        }
+        let names: Vec<_> = ids
+            .iter()
+            .map(|id| {
+                self.doc
+                    .objects
+                    .iter()
+                    .find(|(_, i)| i.id == *id)
+                    .map(|(n, _)| n.clone())
+                    .ok_or_else(invalid)
+            })
+            .collect::<Result<_, _>>()?;
+        let mut used: BTreeSet<_> = self.doc.objects.keys().cloned().collect();
+        let mut fresh = |prefix: &str| {
+            (0..)
+                .map(|i| {
+                    if i == 0 {
+                        prefix.to_owned()
+                    } else {
+                        format!("{prefix}{i}")
+                    }
+                })
+                .find(|n| used.insert(n.clone()))
+                .unwrap()
+        };
+        let mut lines = vec![];
+        let first = &names[0];
+        let mut args = names.clone();
+        let (prefix, function) = match mode {
+            PointOn | TangentAt | Trim => {
+                let curve = self.curve_geometry(first).ok_or_else(invalid)?;
+                if parameters
+                    .iter()
+                    .any(|&t| t < curve.domain[0] || t > curve.domain[1])
+                    || (mode == Trim && parameters[0] >= parameters[1])
+                {
+                    return Err(invalid());
+                }
+                args.extend(parameters.iter().map(ToString::to_string));
+                match mode {
+                    PointOn => ("P", "pointon"),
+                    TangentAt => ("t", "tangentat"),
+                    _ => ("cut", "trim"),
+                }
+            }
+            Center => {
+                if !matches!(self.shape(first), Some(Shape::Circle(_))) {
+                    return Err(invalid());
+                }
+                ("O", "center")
+            }
+            Union | Intersection | Difference | Xor => {
+                if names.iter().any(|n| {
+                    !matches!(
+                        self.shape(n),
+                        Some(Shape::Circle(_) | Shape::Triangle(_) | Shape::Region | Shape::Path)
+                    ) || matches!(self.shape(n), Some(Shape::Path))
+                        && self.decls[self.index(n).unwrap()].kind.appearance().0 != "closedpath"
+                }) {
+                    return Err(invalid());
+                }
+                (
+                    "R",
+                    match mode {
+                        Union => "union",
+                        Intersection => "intersection",
+                        Difference => "difference",
+                        _ => "xor",
+                    },
+                )
+            }
+        };
+        let root = fresh(prefix);
+        lines.push(format!("{root} = {function}({})", args.join(", ")));
+        self.update(
+            Edit::Append {
+                source: lines.join("\n"),
+            },
+            last_id,
+        )?;
+        if self.shape(&root).is_none() {
+            return Err(self
+                .geometry
+                .warning_text(self.index(&root)?)
+                .map(str::to_owned)
+                .unwrap_or_else(|| msg::drawing_degenerate().into()));
+        }
+        Ok(())
+    }
+}

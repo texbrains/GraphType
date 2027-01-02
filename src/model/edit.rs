@@ -30,6 +30,20 @@ pub enum Edit {
         #[serde(default)]
         content: Option<String>,
     },
+    #[serde(rename = "keepHelper")]
+    KeepHelper {
+        name: String,
+    },
+    #[serde(rename = "cleanupHelpers")]
+    CleanupHelpers {
+        names: Vec<String>,
+    },
+    Construct {
+        mode: super::drawing::SelectionMode,
+        ids: Vec<u32>,
+        #[serde(default)]
+        parameters: Vec<f64>,
+    },
     Fit,
     #[serde(rename = "setSlider")]
     SetSlider {
@@ -153,6 +167,21 @@ impl Scene {
                 branch,
                 content,
             } => return self.draw(mode, points, arities, branch, content, last_id),
+            Edit::Construct {
+                mode,
+                ids,
+                parameters,
+            } => return self.construct_selection(mode, ids, parameters, last_id),
+            Edit::KeepHelper { name } => {
+                self.editable(&name)?;
+                self.item_mut(&name)?.auto_helper = false;
+                return Ok(());
+            }
+            Edit::CleanupHelpers { names } => {
+                let text = self.cleanup_helpers_source(&names)?;
+                self.doc.frame = Some(self.frame());
+                text
+            }
             Edit::SetSlider { name, value } => {
                 self.editable(&name)?;
                 let source = syntax::set_slider(&self.doc.source, &name, value)?;

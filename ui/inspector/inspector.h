@@ -12,6 +12,9 @@
 #include <utility>
 #include <functional>
 
+class QAction;
+class QComboBox;
+class QToolButton;
 class QCheckBox;
 class QDialog;
 class QLabel;
@@ -63,6 +66,11 @@ public:
     void cancelSliderDrag();
     QMap<QString, QJsonObject> coordinateSystems() const;
     QString nameOf(qint64 id) const;
+    QString kindOf(qint64 id) const;
+    QList<qint64> inputsOf(qint64 id) const;
+    bool isPointId(qint64 id) const;
+    bool isHelper(qint64 id) const;
+    void setSelectionActions(const QList<QAction*> &actions);
     QString objectTip(qint64 id) const;
     void locateSource();
     void rename();
@@ -117,12 +125,13 @@ private:
         bool labelHidden = false;
         bool locked = false;
         bool manual = false;
+        bool autoHelper = false;
 
         bool isLabel() const {
             return kind == "formula" || kind == "text" || kind == "legend" || kind == "measure" || kind == "curvelabel";
         }
         bool isPoint() const {
-            return kind == "point" || kind == "expressionpoint" || kind == "pointon" || kind == "curveintersect" || kind == "levelintersect" || kind == "midpoint" || kind == "intersect" || kind == "foot";
+            return kind == "point" || kind == "expressionpoint" || kind == "pointon" || kind == "curveintersect" || kind == "levelintersect" || kind == "midpoint" || kind == "center" || kind == "intersect" || kind == "foot";
         }
         bool renderable() const { return kind != "scalar" && kind != "slider" && kind != "geometryvalue" && kind != "function"; }
         QColor color() const { return QColor(appearance.value("color").toString()); }
@@ -148,6 +157,7 @@ private:
     static QHash<QString, QString> kindLabels();
     static QHash<QString, QString> groupTitles();
     void filterObjects();
+    void regroupHelpers();
     void expandGroups(bool expanded);
     bool eventFilter(QObject *watched, QEvent *event) override;
     void hover(qint64 id);
@@ -171,6 +181,9 @@ private:
     QWidget *properties;
     QWidget *propertyDetails;
     QLineEdit *objectSearch;
+    QComboBox *objectFilter;
+    QWidget *selectionActions;
+    QList<QToolButton*> quickActions;
     QHash<QString, bool> groupExpanded;
     QHash<QString, bool> filteredExpanded;
     QString activeFilter;

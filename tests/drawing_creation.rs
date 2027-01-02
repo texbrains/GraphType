@@ -229,3 +229,132 @@ fn du1b_degenerate_and_ambiguous_roles_reject_whole_gesture() {
     e.undo().unwrap();
     assert_eq!(e.current().document(), &d);
 }
+
+#[test]
+fn du2_scoped_reclaim_protects_shared_user_locked_and_preserved_points() {
+    let mut e = Editor::default();
+    commit(&mut e, draw("point", json!([p(0., 0.)])));
+    let a = e.current().document().objects["A"].id;
+    commit(&mut e, draw("segment", json!([{"id":a},p(4.,0.)])));
+    let n = e.current().document().objects["N"].id;
+    commit(&mut e, draw("circle", json!([{"id":n},p(6.,0.)])));
+    assert!(e
+        .current()
+        .deletion_helpers(&["s".into()])
+        .unwrap()
+        .is_empty());
+    commit(&mut e, json!({"op":"delete","name":"s"}));
+    assert!(e.current().document().objects.contains_key("N"));
+    assert!(e.current().document().objects.contains_key("A"));
+    commit(&mut e, json!({"op":"lock","name":"N1","locked":true}));
+    let before = e.current().document().clone();
+    assert_eq!(e.current().deletion_helpers(&["c".into()]).unwrap(), ["N"]);
+    commit(&mut e, json!({"op":"delete","name":"c"}));
+    assert!(!e.current().document().objects.contains_key("N"));
+    assert!(e.current().document().objects["N1"].locked);
+    assert_eq!(e.current().document().objects.len(), 2);
+    e.undo().unwrap();
+    assert_eq!(e.current().document(), &before);
+    commit(&mut e, json!({"op":"keepHelper","name":"N"}));
+    assert!(
+        e.current().document().objects["N"].hidden
+            && !e.current().document().objects["N"].auto_helper
+    );
+    commit(&mut e, json!({"op":"delete","name":"c"}));
+    assert!(e.current().document().objects.contains_key("N"));
+    assert!(Scene::open(e.current().document().clone()).is_ok());
+}
+
+#[test]
+fn du2_cleanup_preview_preserves_unrelated_orphans_and_validates_live_references() {
+    let mut e = Editor::default();
+    commit(&mut e, draw("segment", json!([p(0., 0.), p(4., 0.)])));
+    // An explicit source edit can leave orphan helpers; do not silently delete them.
+    commit(
+        &mut e,
+        json!({"op":"apply","source":"N = (0, 0)\nN1 = (4, 0)\nA = (9,9)"}),
+    );
+    assert_eq!(e.current().orphan_helpers(), ["N", "N1"]);
+    commit(&mut e, draw("segment", json!([p(1., 1.), p(2., 2.)])));
+    commit(&mut e, json!({"op":"delete","name":"s"}));
+    assert_eq!(e.current().orphan_helpers(), ["N", "N1"]);
+    commit(&mut e, json!({"op":"append","source":"a=xcoord(N)"}));
+    assert_eq!(e.current().orphan_helpers(), ["N1"]);
+    reject(&mut e, json!({"op":"cleanupHelpers","names":["N","N1"]}));
+    reject(&mut e, json!({"op":"cleanupHelpers","names":["A"]}));
+    let before = e.current().document().clone();
+    commit(&mut e, json!({"op":"cleanupHelpers","names":["N1"]}));
+    assert!(e.current().document().objects.contains_key("N"));
+    assert!(e.current().document().objects.contains_key("A"));
+    e.undo().unwrap();
+    assert_eq!(e.current().document(), &before);
+    for _ in 0..100 {
+        commit(&mut e, draw("segment", json!([p(1., 1.), p(2., 2.)])));
+        commit(&mut e, json!({"op":"delete","name":"s"}));
+    }
+    assert_eq!(e.current().document().objects, before.objects);
+    assert_eq!(
+        e.current().document().source.trim_end(),
+        before.source.trim_end()
+    );
+}
+
+#[test]
+fn du2_selected_curve_and_region_operations_are_dynamic_and_atomic() {
+    let mut e = Editor::default();
+    commit(
+        &mut e,
+        json!({"op":"apply","source":"A=(0,0)\nB=(4,0)\nC=(0,3)\ns=segment(A,B)\nc=circle(A,B)\nd=circle(B,A)\nt=triangle(A,B,C)\nci=incircle(A,B,C)"}),
+    );
+    let doc = e.current().document().clone();
+    let id = |n: &str| doc.objects[n].id;
+    commit(
+        &mut e,
+        json!({"op":"construct","mode":"pointon","ids":[id("s")],"parameters":[0.5]}),
+    );
+    assert_eq!(e.current().shape("P"), Some(Shape::Point((2., 0.))));
+    commit(
+        &mut e,
+        json!({"op":"construct","mode":"tangentat","ids":[id("c")],"parameters":[0.0]}),
+    );
+    commit(
+        &mut e,
+        json!({"op":"construct","mode":"trim","ids":[id("s")],"parameters":[0.2,0.8]}),
+    );
+    reject(
+        &mut e,
+        json!({"op":"construct","mode":"trim","ids":[id("s")],"parameters":[0.8,0.2]}),
+    );
+    reject(
+        &mut e,
+        json!({"op":"construct","mode":"pointon","ids":[id("s")],"parameters":[9.0]}),
+    );
+    reject(
+        &mut e,
+        json!({"op":"construct","mode":"union","ids":[id("s"),id("c")]}),
+    );
+    for mode in ["union", "intersection", "difference", "xor"] {
+        commit(
+            &mut e,
+            json!({"op":"construct","mode":mode,"ids":[id("c"),id("d")]}),
+        );
+    }
+    commit(
+        &mut e,
+        json!({"op":"construct","mode":"center","ids":[id("ci")]}),
+    );
+    let Some(Shape::Point(center)) = e.current().shape("O") else {
+        panic!()
+    };
+    assert!((center.0 - 1.).abs() < 1e-12 && (center.1 - 1.).abs() < 1e-12);
+    assert!(e.current().document().source.contains("O = center(ci)"));
+    assert_eq!(e.current().dependents("ci").unwrap(), ["O"]);
+    reject(&mut e, json!({"op":"append","source":"bad=center(s)"}));
+    commit(&mut e, json!({"op":"move","name":"B","x":8,"y":0}));
+    assert_eq!(e.current().shape("P"), Some(Shape::Point((4., 0.))));
+    let Some(Shape::Circle(circle)) = e.current().shape("ci") else {
+        panic!()
+    };
+    assert_eq!(e.current().shape("O"), Some(Shape::Point(circle.center)));
+    assert!(Scene::open(e.current().document().clone()).is_ok());
+}

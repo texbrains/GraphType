@@ -34,6 +34,7 @@ public:
     };
     explicit Canvas(QWidget *parent);
     void setTool(Tool next);
+    bool seedReference(qint64 id);
     void setSelection(qint64 id, const QList<qint64> &inputs);
     void setSelectionSet(const QList<qint64> &ids, qint64 primary, const QList<qint64> &inputs);
     QList<qint64> visibleObjectIds() const;

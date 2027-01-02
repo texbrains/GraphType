@@ -301,6 +301,7 @@
 </context>
 <context>
     <name>Inspector</name>
+    <message><source>Circle center</source><translation>圆心</translation></message>
     <message><source>Region</source><translation>区域</translation></message>
     <message><source>%1 components, %2 holes</source><translation>%1 个连通分量，%2 个孔洞</translation></message>
     <message><source>Estimated area: %1</source><translation>估计面积：%1</translation></message>
@@ -949,6 +950,26 @@ Parameter interval: %1 to %2</source><translation>
     <message><source>The curve operation was rejected. Check inputs and parameters.</source><translation>曲线运算未被接受。请检查输入和参数。</translation></message>
     <message><source>Drawing approximation: %1 world units</source><translation>绘制近似分辨率：%1 世界单位</translation></message>
     <message><source>Curve parameter</source><translation>曲线参数</translation></message>
+    <message>
+        <source>All objects</source>
+        <translation>全部对象</translation>
+    </message>
+    <message>
+        <source>Automatic helpers</source>
+        <translation>自动辅助点</translation>
+    </message>
+    <message>
+        <source>Regular objects</source>
+        <translation>普通对象</translation>
+    </message>
+    <message>
+        <source>Filter by object role</source>
+        <translation>按对象角色筛选</translation>
+    </message>
+    <message>
+        <source>Automatic helper</source>
+        <translation>自动辅助点</translation>
+    </message>
 </context>
 <context>
     <name>PrintPreview</name>
@@ -1212,6 +1233,9 @@ Parameter interval: %1 to %2</source><translation>
 </context>
 <context>
     <name>Studio</name>
+    <message><source>Input: %1</source><translation>输入：%1</translation></message>
+    <message><source>Dependent: %1</source><translation>依赖对象：%1</translation></message>
+    <message><source>More selected constructions</source><translation>更多选后构造</translation></message>
     <message><source>Region name</source><translation>区域名称</translation></message>
     <message><source>Regions</source><translation>区域</translation></message>
     <message><source>Regions and Boolean operations</source><translation>区域与布尔运算</translation></message>
@@ -3042,6 +3066,170 @@ Parameter interval: %1 to %2</source><translation>
     <message>
         <source>Choose two points to measure their distance.</source>
         <translation>请选择两点以测量距离。</translation>
+    </message>
+    <message>
+        <source>Circle (choose center)</source>
+        <translation>圆（选择圆心）</translation>
+    </message>
+    <message>
+        <source>Arrow (choose start)</source>
+        <translation>箭头（选择起点）</translation>
+    </message>
+    <message>
+        <source>Angle (choose vertex)</source>
+        <translation>角（选择顶点）</translation>
+    </message>
+    <message>
+        <source>Right angle (choose vertex)</source>
+        <translation>直角（选择顶点）</translation>
+    </message>
+    <message>
+        <source>Angle bisector (choose vertex)</source>
+        <translation>角平分线（选择顶点）</translation>
+    </message>
+    <message>
+        <source>Intersection (branch 1)</source>
+        <translation>交点（分支 1）</translation>
+    </message>
+    <message>
+        <source>Intersection (branch 2)</source>
+        <translation>交点（分支 2）</translation>
+    </message>
+    <message>
+        <source>Line bisector (branch 1)</source>
+        <translation>两线角平分线（分支 1）</translation>
+    </message>
+    <message>
+        <source>Line bisector (branch 2)</source>
+        <translation>两线角平分线（分支 2）</translation>
+    </message>
+    <message>
+        <source>Tangent (branch 1)</source>
+        <translation>切线（分支 1）</translation>
+    </message>
+    <message>
+        <source>Tangent (branch 2)</source>
+        <translation>切线（分支 2）</translation>
+    </message>
+    <message>
+        <source>Circle center</source>
+        <translation>圆心</translation>
+    </message>
+    <message>
+        <source>Point on curve</source>
+        <translation>曲线上点</translation>
+    </message>
+    <message>
+        <source>Tangent at parameter</source>
+        <translation>参数位置切线</translation>
+    </message>
+    <message>
+        <source>Trim curve</source>
+        <translation>修剪曲线</translation>
+    </message>
+    <message>
+        <source>Region union</source>
+        <translation>区域并集</translation>
+    </message>
+    <message>
+        <source>Region intersection</source>
+        <translation>区域交集</translation>
+    </message>
+    <message>
+        <source>Region difference</source>
+        <translation>区域差集</translation>
+    </message>
+    <message>
+        <source>Region exclusive or</source>
+        <translation>区域异或</translation>
+    </message>
+    <message>
+        <source>Keep as regular point</source>
+        <translation>保留为普通点</translation>
+    </message>
+    <message>
+        <source>Clean unused automatic helpers</source>
+        <translation>清理未使用辅助点</translation>
+    </message>
+    <message>
+        <source>Selected: %1</source>
+        <translation>选后构造：%1</translation>
+    </message>
+    <message>
+        <source>Use the current selection as construction inputs.</source>
+        <translation>使用当前选区作为构造输入。</translation>
+    </message>
+    <message>
+        <source>Select a defined visible reference line first.</source>
+        <translation>请先选择已定义且可见的参考线。</translation>
+    </message>
+    <message>
+        <source>Choose the vertex of the angle.</source>
+        <translation>请选择角的顶点。</translation>
+    </message>
+    <message>
+        <source>Choose the circle center.</source>
+        <translation>请选择圆心。</translation>
+    </message>
+    <message>
+        <source>Choose the arrow start.</source>
+        <translation>请选择箭头的起点。</translation>
+    </message>
+    <message>
+        <source>Choose the region to subtract from.</source>
+        <translation>请选择被减区域。</translation>
+    </message>
+    <message>
+        <source>Native parameter range: %1 to %2</source>
+        <translation>原生参数范围：%1 至 %2</translation>
+    </message>
+    <message>
+        <source>End parameter</source>
+        <translation>终止参数</translation>
+    </message>
+    <message>
+        <source>Start parameter</source>
+        <translation>起始参数</translation>
+    </message>
+    <message>
+        <source>Enter a finite parameter within the displayed range.</source>
+        <translation>请输入显示范围内的有限参数。</translation>
+    </message>
+    <message>
+        <source>The end parameter must exceed the start parameter.</source>
+        <translation>终止参数必须大于起始参数。</translation>
+    </message>
+    <message>
+        <source>No unused automatic helpers.</source>
+        <translation>没有未使用的自动辅助点。</translation>
+    </message>
+    <message>
+        <source>Remove %1 unused automatic points? Ordinary, locked and referenced points will be kept.</source>
+        <translation>删除 %1 个未使用的自动点？普通点、锁定点和有引用的点将保留。</translation>
+    </message>
+    <message>
+        <source>Unused automatic points also removed (%1)</source>
+        <translation>同时回收未使用的自动点（%1）</translation>
+    </message>
+    <message>
+        <source>No construction dependencies for %1.</source>
+        <translation>%1 没有构造依赖。</translation>
+    </message>
+    <message>
+        <source>Dependencies of %1</source>
+        <translation>%1 的依赖关系</translation>
+    </message>
+    <message>
+        <source>Search related objects</source>
+        <translation>搜索相关对象</translation>
+    </message>
+    <message>
+        <source>Downstream dependent</source>
+        <translation>下游依赖对象</translation>
+    </message>
+    <message>
+        <source>Upstream input</source>
+        <translation>上游输入对象</translation>
     </message>
 </context>
 <context>

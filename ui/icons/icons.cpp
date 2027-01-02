@@ -157,7 +157,7 @@ QIcon Icons::object(const QString &kind, const QColor &color) {
             return icon(render(pathFor(shape), color));
     if (kind == "triangle")
         return icon(render("M12 3 22 20H2Z", color));
-    const bool point = kind == "point" || kind == "midpoint";
+    const bool point = kind == "point" || kind == "midpoint" || kind == "center";
     QPixmap image(48, 48);
     image.fill(Qt::transparent);
     QPainter p(&image);

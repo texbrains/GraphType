@@ -615,7 +615,7 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
     }
     // Keep references first for renaming. A legend separates its captions below.
     let required = match function {
-        "ticks" | "parallelmark" | "measure" => 1,
+        "ticks" | "parallelmark" | "measure" | "center" => 1,
         "axis" => 5,
         "triangle" | "incircle" | "circumcircle" | "angle" | "rightangle" | "bisector"
         | "common" => 3,
@@ -693,6 +693,7 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
             "measure" => Kind::Measure(reference(0)?),
             "arrow" => Kind::Arrow(pair()?),
             "midpoint" => Kind::Midpoint(pair()?),
+            "center" => Kind::Center(reference(0)?),
             "circle" => Kind::Circle(pair()?),
             "line" => Kind::Line(pair()?),
             "intersect" => Kind::Intersect(pair()?, choice),

@@ -21,17 +21,17 @@ void checkLargeObjectGroups() {
     panel.resize(390, 700);
     panel.show();
     QJsonArray rows;
-    for (int i = 1; i <= 511; ++i)
+    for (int i = 1; i <= 2046; ++i)
         rows.append(QJsonObject{{"id", i}, {"name", QString("P%1").arg(i)}, {"kind", "point"},
                                 {"line", i}, {"color", "#252d41"}, {"measure", QJsonArray{i, 0}}});
     panel.updateScene({{"objects", rows}}, true);
     auto *tree = panel.objects;
     auto *group = tree->topLevelItem(0);
-    check(tree->topLevelItemCount() == 1 && group->childCount() == 511 && !group->isExpanded(),
+    check(tree->topLevelItemCount() == 1 && group->childCount() == 2046 && !group->isExpanded(),
           "Large scenes should open with compact, counted object groups");
-    panel.select(511);
+    panel.select(2046);
     QApplication::processEvents();
-    check(group->isExpanded() && panel.selectedId() == 511, "Cannot reveal a distant object");
+    check(group->isExpanded() && panel.selectedId() == 2046, "Cannot reveal a distant object");
     const int scroll = tree->verticalScrollBar()->value();
     check(scroll > 0, "Selecting the last object did not scroll to its row");
     panel.updateScene({{"objects", rows}}, false);
@@ -39,19 +39,19 @@ void checkLargeObjectGroups() {
     group = tree->topLevelItem(0);
     check(tree->verticalScrollBar()->value() == scroll, "Scene rebuild lost the object-list scroll position");
     group->setExpanded(false);
-    check(panel.selectedId() == 511, "Folding the selected object's group changed the selection");
+    check(panel.selectedId() == 2046, "Folding the selected object's group changed the selection");
     panel.updateScene({{"objects", rows}}, false);
-    check(!tree->topLevelItem(0)->isExpanded() && panel.selectedId() == 511,
+    check(!tree->topLevelItem(0)->isExpanded() && panel.selectedId() == 2046,
           "Restoring a selected object during rebuild opened its collapsed group");
-    panel.select(511);
+    panel.select(2046);
     check(tree->topLevelItem(0)->isExpanded(), "Repeated canvas selection did not reveal a folded group");
     auto *search = panel.findChild<QLineEdit *>("objectSearch");
-    search->setText("P511");
-    check(objectItem(tree, "P1")->isHidden() && !objectItem(tree, "P511")->isHidden(),
+    search->setText("P2046");
+    check(objectItem(tree, "P1")->isHidden() && !objectItem(tree, "P2046")->isHidden(),
           "Search did not narrow the large scene to its matching object");
     tree->topLevelItem(0)->setExpanded(false);
     panel.updateScene({{"objects", rows}}, false);
-    check(search->text() == "P511" && !tree->topLevelItem(0)->isExpanded(),
+    check(search->text() == "P2046" && !tree->topLevelItem(0)->isExpanded(),
           "Rebuild reset a folded group while filtering");
     search->clear();
     check(tree->topLevelItem(0)->isExpanded() && !objectItem(tree, "P1")->isHidden(),

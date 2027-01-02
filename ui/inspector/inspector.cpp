@@ -4,6 +4,7 @@
 #include "icons/icons.h"
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialog>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -108,6 +109,7 @@ Inspector::Inspector(QWidget *parent)
     tabs->setDocumentMode(true);
     tabs->setIconSize({17, 17});
     side->addWidget(tabs, 1);
+    connect(tabs,&QTabWidget::currentChanged,this,[this]{updatePropertyBudget();});
 
     auto *list = new QWidget;
     auto *body = new QVBoxLayout(list);
@@ -118,7 +120,18 @@ Inspector::Inspector(QWidget *parent)
     objectSearch->setClearButtonEnabled(true);
     objectSearch->setPlaceholderText(tr("Search objects"));
     objectSearch->setAccessibleName(tr("Search objects"));
-    body->addWidget(objectSearch);
+    auto *searchRow=new QHBoxLayout;
+    searchRow->setContentsMargins(0,0,0,0);
+    searchRow->setSpacing(4);
+    searchRow->addWidget(objectSearch,1);
+    objectFilter = new QComboBox;
+    objectFilter->setObjectName("objectRoleFilter");
+    objectFilter->addItems({tr("All objects"),tr("Automatic helpers"),tr("Regular objects")});
+    objectFilter->setAccessibleName(tr("Filter by object role"));
+    objectFilter->setMaximumWidth(122);
+    searchRow->addWidget(objectFilter);
+    body->addLayout(searchRow);
+    connect(objectFilter,&QComboBox::currentIndexChanged,this,[this]{filterObjects();});
     auto *groupActions = new QHBoxLayout;
     groupActions->setContentsMargins(0, 0, 0, 0);
     auto *expand = new QPushButton(tr("Expand all"));
@@ -302,7 +315,8 @@ void Inspector::updatePropertyBudget() {
     // At a 600px window, the sidebar receives roughly 500 px. Reserve about
     // 345 px for the active tab, including its controls. At large sizes the
     // properties may use up to 45% of the available sidebar height.
-    const int limit = qMax(56, qMin(height() * 45 / 100, height() - 345));
+    const bool sourceTab = tabs && tabs->currentIndex()==1;
+    const int limit = qMax(56, qMin(height() * (sourceTab ? 33 : 45) / 100, height() - (sourceTab ? 365 : 345)));
     propertyScroll->setMaximumHeight(limit);
     propertyScroll->updateGeometry();
 }
@@ -330,6 +344,21 @@ void Inspector::buildProperties() {
     toggle->setToolTip(toggle->accessibleName());
     heading->addWidget(toggle);
     group->addLayout(heading);
+    selectionActions = new QWidget;
+    selectionActions->setObjectName("selectionActions");
+    auto *quickLayout = new QGridLayout(selectionActions);
+    quickLayout->setContentsMargins(0,0,0,0);
+    quickLayout->setSpacing(4);
+    for(int i=0;i<3;++i){
+        auto *button=new QToolButton(selectionActions);
+        button->setObjectName(QString("selectionQuick%1").arg(i));
+        button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        button->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+        quickLayout->addWidget(button,i/2,i%2);
+        quickActions.append(button);
+    }
+    selectionActions->hide();
+    group->addWidget(selectionActions);
     propertyDetails = new QWidget;
     propertyDetails->setObjectName("propertyDetails");
     auto *details = new QVBoxLayout(propertyDetails);
@@ -468,6 +497,10 @@ void Inspector::retranslate() {
     restore->setText(tr("Revert source"));
     objectSearch->setPlaceholderText(tr("Search objects"));
     objectSearch->setAccessibleName(tr("Search objects"));
+    objectFilter->setItemText(0,tr("All objects"));
+    objectFilter->setItemText(1,tr("Automatic helpers"));
+    objectFilter->setItemText(2,tr("Regular objects"));
+    objectFilter->setAccessibleName(tr("Filter by object role"));
     objects->setAccessibleName(tr("Objects"));
     source->setAccessibleName(tr("Drawing source"));
     tabs->setTabText(0, tr("Objects"));

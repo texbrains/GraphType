@@ -123,6 +123,7 @@ void checkConstructionTools();
 void checkPathTools();
 void checkDirectDrawing();
 void checkDirectConstruction1B();
+void checkSelectionConstruction2();
 void checkStyles();
 void checkFeedback();
 void checkTheme();

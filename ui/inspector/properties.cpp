@@ -140,13 +140,17 @@ void Inspector::updateScene(const QJsonObject &reply, bool newDocument) {
         }
     }
     if (reply.contains("itemUpdates")) {
+        bool regroup=false;
         const auto updates = reply["itemUpdates"].toObject();
         for (const auto value : updates) {
             const auto item = value.toObject();
             auto row = byId.find(item["id"].toInteger());
-            if (row != byId.end())
+            if (row != byId.end()) {
+                regroup|=row->autoHelper!=item["autoHelper"].toBool();
                 updateAppearance(*row, item);
+            }
         }
+        if(regroup)regroupHelpers();
         showSelection();
         return;
     }
@@ -229,6 +233,7 @@ void Inspector::locateDiagnosticLine(int line) {
 }
 
 void Inspector::updateAppearance(Object &row, const QJsonObject &item) {
+    row.autoHelper = item["autoHelper"].toBool();
     row.hidden = item["hidden"].toBool();
     row.locked = item["locked"].toBool();
     row.labelHidden = item["labelHidden"].toBool();
@@ -281,7 +286,7 @@ void Inspector::showSelection() {
     name->setToolTip(multi ? tr("Primary object: %1").arg(text) : text);
     symbol->setPixmap((multi ? Icons::get(Icons::Objects) : row->item->icon(0))
                           .pixmap({24, 24}, devicePixelRatioF()));
-    type->setText(row->item->text(1));
+    type->setText(row->autoHelper?tr("Automatic helper"):row->item->text(1));
     type->setVisible(!multi);
     editName->setVisible(!multi);
     arrangeButton->setVisible(multi);

@@ -85,7 +85,7 @@ impl Session {
             .iter()
             .filter(|child| scene.document().objects[*child].locked)
             .collect();
-        let mut result = json!({"dependents":dependents,"locked":locked});
+        let mut result = json!({"dependents":dependents,"locked":locked,"inputs":scene.inputs_of(name)?,"helpers":scene.deletion_helpers(&[name.to_owned()])?});
         self.status(&mut result);
         Ok(result)
     }
@@ -153,6 +153,26 @@ impl Session {
             self.status(&mut result);
             return Ok(result);
         }
+        if op == "curveDomain" {
+            let id: u32 = decode(request["id"].take())?;
+            let scene = self.editor.current();
+            let name = scene
+                .document()
+                .objects
+                .iter()
+                .find(|(_, item)| item.id == id)
+                .map(|(n, _)| n)
+                .ok_or_else(msg::drawing_input)?;
+            let curve = scene.curve_geometry(name).ok_or_else(msg::drawing_input)?;
+            let mut result = json!({"domain":curve.domain});
+            self.status(&mut result);
+            return Ok(result);
+        }
+        if op == "helperPreview" {
+            let mut result = json!({"helpers":self.editor.current().orphan_helpers()});
+            self.status(&mut result);
+            return Ok(result);
+        }
         if op == "dependencies" {
             if request.get("names").is_some() {
                 let names: Vec<String> = decode(request["names"].take())?;
@@ -163,7 +183,7 @@ impl Session {
                     .chain(&dependents)
                     .filter(|name| scene.document().objects[*name].locked)
                     .collect();
-                let mut result = json!({"dependents":dependents,"locked":locked});
+                let mut result = json!({"dependents":dependents,"locked":locked,"helpers":scene.deletion_helpers(&names)?});
                 self.status(&mut result);
                 return Ok(result);
             }
@@ -233,7 +253,7 @@ impl Session {
                 let edits: Vec<Edit> = decode(request["edits"].take())?;
                 editor.edit(edits, preview, prepare)?
             }
-            "draw" => {
+            "draw" | "construct" => {
                 let edit: Edit = decode(request)?;
                 editor.edit(vec![edit], false, |draft, before| {
                     let (list, mut result) = prepare(draft, before)?;

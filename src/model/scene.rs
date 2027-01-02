@@ -198,6 +198,82 @@ impl Scene {
             .collect())
     }
 
+    fn reclaimable_helper(&self, name: &str) -> bool {
+        self.doc
+            .objects
+            .get(name)
+            .is_some_and(|item| item.auto_helper && item.hidden && !item.locked)
+            && self
+                .index(name)
+                .is_ok_and(|i| matches!(self.decls[i].kind, Kind::Point(..)))
+    }
+
+    /// Compute real references, including invisible, undefined and numerical objects.
+    /// An unrelated existing orphan is never reclaimed as a side effect of deletion.
+    pub fn deletion_helpers(&self, names: &[String]) -> Result<Vec<String>, String> {
+        let mut removed: HashSet<_> = names.iter().cloned().collect();
+        removed.extend(self.dependents_many(names)?);
+        let candidates: HashSet<_> = self
+            .decls
+            .iter()
+            .filter(|d| removed.contains(&d.name))
+            .flat_map(|d| d.kind.references())
+            .collect();
+        let live: HashSet<_> = self
+            .decls
+            .iter()
+            .filter(|d| !removed.contains(&d.name))
+            .flat_map(|d| d.kind.references())
+            .collect();
+        Ok(self
+            .decls
+            .iter()
+            .filter(|d| {
+                !removed.contains(&d.name)
+                    && candidates.contains(&d.name)
+                    && !live.contains(&d.name)
+                    && self.reclaimable_helper(&d.name)
+            })
+            .map(|d| d.name.clone())
+            .collect())
+    }
+
+    pub fn orphan_helpers(&self) -> Vec<String> {
+        let live: HashSet<_> = self
+            .decls
+            .iter()
+            .flat_map(|d| d.kind.references())
+            .collect();
+        self.decls
+            .iter()
+            .filter(|d| !live.contains(&d.name) && self.reclaimable_helper(&d.name))
+            .map(|d| d.name.clone())
+            .collect()
+    }
+
+    pub fn inputs_of(&self, name: &str) -> Result<Vec<String>, String> {
+        let mut inputs = self.closure(&[name.to_owned()], false)?;
+        inputs.remove(name);
+        Ok(self
+            .decls
+            .iter()
+            .filter(|d| inputs.contains(&d.name))
+            .map(|d| d.name.clone())
+            .collect())
+    }
+
+    pub(super) fn cleanup_helpers_source(&self, names: &[String]) -> Result<String, String> {
+        let eligible: HashSet<_> = self.orphan_helpers().into_iter().collect();
+        if names.is_empty() || names.iter().any(|n| !eligible.contains(n)) {
+            return Err(msg::drawing_input().into());
+        }
+        let lines = names
+            .iter()
+            .map(|n| self.index(n).map(|i| self.decls[i].line))
+            .collect::<Result<HashSet<_>, _>>()?;
+        Ok(syntax::remove_lines(&self.doc.source, &lines))
+    }
+
     pub(super) fn delete_many_source(
         &self,
         names: &[String],
@@ -211,23 +287,18 @@ impl Scene {
             return Err(msg::in_use(names.join(", "), dependents.join(", ")));
         }
         let mut lines = HashSet::new();
-        for name in names.iter().chain(dependents.iter()) {
+        for name in names
+            .iter()
+            .chain(dependents.iter())
+            .chain(self.deletion_helpers(names)?.iter())
+        {
             lines.insert(self.decls[self.editable(name)?].line);
         }
         Ok(syntax::remove_lines(&self.doc.source, &lines))
     }
 
     pub(super) fn delete_source(&self, name: &str, cascade: bool) -> Result<String, String> {
-        let index = self.editable(name)?;
-        let dependents = self.dependents(name)?;
-        if !cascade && !dependents.is_empty() {
-            return Err(msg::in_use(name, dependents.join(", ")));
-        }
-        let mut lines = HashSet::from([self.decls[index].line]);
-        for child in dependents {
-            lines.insert(self.decls[self.editable(&child)?].line);
-        }
-        Ok(syntax::remove_lines(&self.doc.source, &lines))
+        self.delete_many_source(&[name.to_owned()], cascade)
     }
 
     pub fn open(doc: Document) -> Result<Self, String> {

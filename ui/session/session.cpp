@@ -220,7 +220,7 @@ void Session::accept(const QJsonObject &command, const QJsonObject &reply, Reply
         emit problem(reply["error"].toString());
         emit requestRejected(op, reply["error"].toString(), reply["errorLine"].toInt(),
                              preview, ticket, logRevision);
-    } else if (op != "dependencies" && op != "export" && op != "language" && op != "copy") {
+    } else if (op != "dependencies" && op != "export" && op != "language" && op != "copy" && op != "curveDomain" && op != "helperPreview") {
         const auto change = op == "open" || op == "new" ? Change::Replace : Change::Edit;
         if (!applyFrame(reply, preview, change)) {
             // A missing base invalidates both the display patch and the document

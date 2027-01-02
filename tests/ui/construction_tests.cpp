@@ -4,6 +4,10 @@
 #include "inspector.h"
 #include "editor/source_editor.h"
 #include <QComboBox>
+#include <QDialogButtonBox>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
 #include <QTableWidget>
 #include <QCheckBox>
 #include <QDialog>
@@ -456,4 +460,73 @@ void checkDirectConstruction1B(){
     check(*done&&source->sourceText()==before,"DU-1B native reopen changed the drawing");
     done.reset();studio.exportFile(folder.filePath("du1b.pdf"),"pdf",[&](bool ok){done=ok;});
     waitFor([&]{return done.has_value();},"DU-1B export timeout");check(*done,"DU-1B publication failed");
+}
+
+void checkSelectionConstruction2(){
+    Studio studio;studio.setAttribute(Qt::WA_DontShowOnScreen);studio.resize(1240,840);studio.show();waitIdle(studio);
+    auto *view=studio.findChild<Canvas*>();auto *panel=studio.findChild<Inspector*>();auto *source=panel->source;
+    auto action=[&](const QString &key){auto *a=studio.findChild<QAction*>(key);check(a,"DU-2 action missing");return a;};
+    auto run=[&](const QString &key){auto *a=action(key);check(a->isEnabled(),"DU-2 action disabled");a->trigger();waitIdle(studio);};
+    auto id=[&](const QString &name){return objectItem(panel->objects,name)->data(0,Qt::UserRole).toLongLong();};
+    auto select=[&](const QString &name){panel->select(id(name));QApplication::processEvents();};
+    auto apply=[&](const QString &text){source->setPlainText(text);run("apply");};
+    apply("A=(0,0)\nB=(4,0)\nC=(0,3)\ns=segment(A,B)\ntri=triangle(A,B,C)\nc=circle(A,B)\nd=circle(B,A)");
+    const auto initial=source->sourceText();
+    select("s");
+    const auto shot=qEnvironmentVariable("GRAPHTYPE_DU2_SCREENSHOT");
+    if(!shot.isEmpty())check(studio.grab().save(shot+"-selected.png"),"Selection screenshot failed");
+    auto *quick=studio.findChild<QToolButton*>("selectionQuick0");
+    check(quick&&quick->isVisible()&&quick->defaultAction()==action("selected_midpoint"),"Segment midpoint is not first quick action");
+    QTest::mouseClick(quick,Qt::LeftButton);waitIdle(studio);
+    check(source->sourceText().contains("M = midpoint(A, B)"),"Selected midpoint did not use actual segment endpoints");
+    run("undo");select("tri");
+    check(quick->defaultAction()==action("selected_incircle"),"Triangle quick action missing incircle");
+    QTest::mouseClick(quick,Qt::LeftButton);waitIdle(studio);check(source->sourceText().contains("ci = incircle(A, B, C)"),"Selected incircle failed");
+    run("undo");
+    panel->selectMany({id("A"),id("B"),id("s")},id("A"));
+    check(!action("selected_midpoint")->isVisible()&&!action("selected_segment")->isVisible(),"Mixed selection silently discarded a role");
+    panel->selectMany({id("A"),id("B"),id("C")},id("B"));
+    action("selected_angle")->trigger();
+    auto *role=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());check(role&&role->objectName()=="selectionRoleInput","Angle vertex was inferred rather than requested");
+    role->setTextValue("B");role->accept();waitIdle(studio);
+    check(source->sourceText().contains("angle(A, B, C)"),"Explicit vertex did not control angle");run("undo");
+    select("s");run("selected_perpendicular");
+    // Partial selected reference supplies only its own role. Complete on canvas.
+    const auto pos=view->toWidget({570,250});mouse(view,QEvent::MouseButtonPress,pos);mouse(view,QEvent::MouseButtonRelease,pos);waitIdle(studio);
+    check(source->sourceText().contains("perpendicular("),"Selected reference did not seed the point step");run("undo");
+    select("c");run("selected_center");check(panel->selectedId()==id("A"),"Circle center should locate existing input instead of duplicate");
+    select("s");run("selected_pointon");
+    auto *param=studio.findChild<QDialog*>("selectionParameterInput");check(param&&param->isVisible(),"Selected curve parameter dialog missing");
+    auto *field=param->findChild<QLineEdit*>("selectionParameter0");check(field,"Curve parameter missing");field->setText("0.5");
+    auto *buttons=param->findChild<QDialogButtonBox*>();QTest::mouseClick(buttons->button(QDialogButtonBox::Ok),Qt::LeftButton);waitIdle(studio);
+    check(source->sourceText().contains("pointon(s, 0.5)"),"Selected parameter construction failed");run("undo");
+    panel->selectMany({id("c"),id("d")},id("d"));run("selected_union");check(source->sourceText().contains("union(c, d)"),"Selected region union failed");run("undo");
+    select("s");run("dependents");
+    auto *picker=studio.findChild<QDialog*>("dependentObjects");check(picker&&picker->isVisible(),"Upstream navigation missing");
+    auto *results=picker->findChild<QListWidget*>("results");check(results&&results->count()==2,"Upstream picker did not list both actual endpoints");picker->reject();waitIdle(studio);
+    // Starting a normal tool still ignores the auto-selected previous result.
+    run("segment");auto a=view->toWidget({615,320}),b=view->toWidget({765,400});
+    mouse(view,QEvent::MouseButtonPress,a);mouse(view,QEvent::MouseButtonRelease,a);waitIdle(studio);
+    mouse(view,QEvent::MouseButtonPress,b);mouse(view,QEvent::MouseButtonRelease,b);waitIdle(studio);
+    check(source->sourceText().contains("s1 = segment(N, N1)"),"Selection was accidentally consumed by fresh toolbar gesture");
+    const auto beforeDelete=source->sourceText();select("s1");run("deleteObject");
+    check(source->sourceText().trimmed()==initial.trimmed(),"Delete left automatic free points or removed a user object");run("undo");
+    check(source->sourceText()==beforeDelete,"Undo did not restore graphic and endpoints together");
+    auto *filter=panel->findChild<QComboBox*>("objectRoleFilter");filter->setCurrentIndex(1);
+    check(!objectItem(panel->objects,"N")->isHidden()&&objectItem(panel->objects,"A")->isHidden(),"Helper role filter did not distinguish provenance");
+    select("N");run("selected_keepHelper");
+    check(!panel->isHelper(id("N"))&&!objectItem(panel->objects,"N")->isHidden(),"Promotion lost selection or retained auto provenance");
+    select("s1");run("deleteObject");
+    check(source->sourceText().contains("N = (")&&!source->sourceText().contains("N1 = ("),"Selective reclaim failed to protect promoted point");
+    run("undo");
+    // Source edit intentionally leaves an unrelated orphan; show explicit cleanup preview.
+    auto edited=source->sourceText();edited.replace("s1 = segment(N, N1)","");apply(edited);
+    action("cleanupHelpers")->trigger();
+    waitFor([]{return QApplication::activeModalWidget()!=nullptr;},"Cleanup preview dialog missing");
+    auto *box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());check(box&&box->objectName()=="cleanupHelperConfirmation"&&box->detailedText()=="N1","Cleanup preview did not list exactly the orphan helper");
+    QTest::mouseClick(box->button(QMessageBox::Cancel),Qt::LeftButton);waitIdle(studio);check(source->sourceText().contains("N1 = ("),"Cancelling cleanup changed source");
+    action("cleanupHelpers")->trigger();waitFor([]{return QApplication::activeModalWidget()!=nullptr;},"Cleanup confirmation missing");box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+    QTest::mouseClick(box->button(QMessageBox::Ok),Qt::LeftButton);waitIdle(studio);
+    check(!source->sourceText().contains("N1 = (")&&source->sourceText().contains("N = ("),"Confirmed cleanup removed wrong points");
+    run("undo");check(source->sourceText().contains("N1 = ("),"Cleanup undo missing orphan");
 }

@@ -369,6 +369,15 @@ void applyPalette(QApplication &app) {
         QPushButton[iconOnly="true"] { padding: 0; }
         QToolButton { padding: 3px; font-size: 12px; }
         QWidget#tools QToolButton { min-width: 34px; }
+        /* Contextual construction actions are commands, not static labels. */
+        QWidget#selectionActions QToolButton {
+            background: %{raised}; border-color: %{borderMuted}; padding: 3px 5px;
+        }
+        QWidget#selectionActions QToolButton:hover { background: %{hover}; border-color: %{border}; }
+        QWidget#selectionActions QToolButton:pressed { background: %{pressed}; }
+        QWidget#selectionActions QToolButton:focus { border-color: %{accent}; }
+        QWidget#selectionActions QToolButton:disabled { color: %{disabled}; background: %{surface}; }
+
 
         /* Only real primary actions and persistent checked tools are blue.
            A darker focus outline is independent from that selected state. */

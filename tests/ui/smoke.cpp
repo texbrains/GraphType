@@ -248,6 +248,11 @@ int main(int argc, char **argv) {
     const auto exitFixture = qEnvironmentVariable("GRAPHTYPE_TEST_EXIT_FIXTURE");
     if (!exitFixture.isEmpty())
         return autosaveExitChild(exitFixture, qEnvironmentVariable("GRAPHTYPE_TEST_EXIT_MODE"));
+    if (qEnvironmentVariableIsSet("GRAPHTYPE_TEST_DU2_ONLY")) {
+        checkSelectionConstruction2();
+        qInfo("GraphType DU-2 smoke passed");
+        return 0;
+    }
     if (qEnvironmentVariableIsSet("GRAPHTYPE_TEST_CLOSEOUT_ONLY")) {
         checkReviewCloseout();
         checkLanguageSwitch();
@@ -476,6 +481,7 @@ int main(int argc, char **argv) {
     checkPathTools();
     checkDirectDrawing();
     checkDirectConstruction1B();
+    checkSelectionConstruction2();
     checkStyles();
     checkFeedback();
     checkTheme();
