@@ -118,3 +118,30 @@ fn mcp_region_edit_and_metadata() {
     assert_eq!(row(&next, "r")["regionInfo"]["form"]["relation"], "lt");
     app.finish();
 }
+
+#[test]
+fn mcp_explicit_no_fill_and_uncertain_region_gate() {
+    let mut app = Client::start("--mcp", None);
+    let parse = |r: Value| {
+        assert_eq!(r["isError"], false, "{r}");
+        serde_json::from_str::<Value>(r["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let first=parse(app.tool(1,"scene.apply",json!({"revision":0,"preview":false,"edits":[{"op":"apply","source":"O=(0,0)\nA=(2,0)\nc=circle(O,A)\nr=region(c)"}]})));
+    let old = app.tool(2, "render.preview", json!({}));
+    assert!(old["content"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("#d9e6fb"));
+    let red=parse(app.tool(3,"scene.apply",json!({"revision":first["revision"],"preview":false,"edits":[{"op":"style","name":"r","fill":"#ff0000"}]})));
+    let none=parse(app.tool(4,"scene.apply",json!({"revision":red["revision"],"preview":false,"edits":[{"op":"style","name":"r","fill":"none"}]})));
+    assert_eq!(row(&none, "r")["fill"], "none");
+    let svg = app.tool(5, "render.preview", json!({}));
+    assert_eq!(svg["isError"], false);
+    let svg = svg["content"][0]["text"].as_str().unwrap();
+    assert!(!svg.contains("#d9e6fb") && !svg.contains("#ff0000"));
+    let bad=parse(app.tool(6,"scene.apply",json!({"revision":none["revision"],"preview":false,"edits":[{"op":"apply","source":"O=(0,0)\ncs=coords(O,-4,4,-4,4,1,1)\nr=inequality(cs,min(abs(x)-0.03125,abs(x-0.102)-0.001),le)"}]})));
+    // The current bounded sampler cannot honestly publish the hidden strip.
+    assert!(!bad["publicationError"].is_null());
+    assert_eq!(app.tool(7, "render.preview", json!({}))["isError"], true);
+    app.finish();
+}

@@ -290,6 +290,30 @@ fn binary(op: Binary, a: Interval, b: Interval) -> Enclosure {
 // bounds at zero, without assuming sign from finite probes. Only the region
 // enclosure uses this tightening; legacy curve sampling is unchanged.
 fn binary_sign(op: Binary, a: Interval, b: Interval, tight: bool) -> Enclosure {
+    if tight && op == Binary::Power && b.is_exact() && b.lo == 2. && !a.is_exact() {
+        let square = |x: f64| {
+            let p = x * x;
+            if !p.is_finite() {
+                return None;
+            }
+            // A normal exact square has a representable FMA residual
+            // (except near underflow, where we retain outward padding).
+            let exact = x == 0. || (p > f64::MIN_POSITIVE * 1e32 && x.mul_add(x, -p) == 0.);
+            Some(if exact {
+                [p, p]
+            } else {
+                [p.next_down().max(0.), p.next_up()]
+            })
+        };
+        if let (Some(l), Some(h)) = (square(a.lo), square(a.hi)) {
+            let lo = if a.contains_zero() {
+                0.
+            } else {
+                l[0].min(h[0])
+            };
+            return Enclosure::rounded(Interval::new(lo, l[1].max(h[1])));
+        }
+    }
     let result = binary(op, a, b);
     if !tight {
         return result;
@@ -428,13 +452,45 @@ impl Expr {
             tight_trig: local != "x",
             tight_sign: false,
         };
-        match self.enclose(self.root, local, &resolve, &functions, &mut remaining) {
+        match self.enclose(
+            self.root,
+            local,
+            &|n| resolve(n).filter(|v| v.is_finite()).map(Interval::exact),
+            &functions,
+            &mut remaining,
+        ) {
             Enclosure::Defined(v) => (Continuity::Continuous, Some([v.lo, v.hi])),
             Enclosure::Undefined => (Continuity::Undefined, None),
             Enclosure::Uncertain => (Continuity::Uncertain, None),
         }
     }
 
+    pub(crate) fn enclosure_with_ranges(
+        &self,
+        resolve: impl Fn(&str) -> Option<[f64; 2]>,
+        functions: impl Fn(&str) -> Option<Arc<BoundFunction>>,
+    ) -> Option<[f64; 2]> {
+        let mut remaining = MAX_EVAL_STEPS;
+        // An empty local name cannot occur in a validated expression.
+        let local = LocalRange {
+            name: "",
+            interval: Interval::exact(0.),
+            second: None,
+            tight_trig: true,
+            tight_sign: false,
+        };
+        let v = defined(self.enclose(
+            self.root,
+            local,
+            &|n| {
+                let r = resolve(n)?;
+                Interval::new(r[0], r[1])
+            },
+            &functions,
+            &mut remaining,
+        ))?;
+        Some([v.lo, v.hi])
+    }
     /// Screen an actual two-dimensional local box; captured scalars and bound
     /// named functions remain in their existing closed lexical environments.
     pub fn enclosure_box_with_functions(
@@ -476,7 +532,13 @@ impl Expr {
             tight_trig: false,
             tight_sign,
         };
-        match self.enclose(self.root, local, &resolve, &functions, &mut remaining) {
+        match self.enclose(
+            self.root,
+            local,
+            &|n| resolve(n).filter(|v| v.is_finite()).map(Interval::exact),
+            &functions,
+            &mut remaining,
+        ) {
             Enclosure::Defined(v) => (Continuity::Continuous, Some([v.lo, v.hi])),
             Enclosure::Undefined => (Continuity::Undefined, None),
             Enclosure::Uncertain => (Continuity::Uncertain, None),
@@ -491,7 +553,7 @@ impl Expr {
         &self,
         index: usize,
         local: LocalRange<'_>,
-        resolve: &(impl Fn(&str) -> Option<f64> + ?Sized),
+        resolve: &(impl Fn(&str) -> Option<Interval> + ?Sized),
         functions: &(impl Fn(&str) -> Option<Arc<BoundFunction>> + ?Sized),
         remaining: &mut usize,
     ) -> Enclosure {
@@ -508,11 +570,7 @@ impl Expr {
                 } else if let Some((_, value)) = local.second.filter(|(n, _)| *n == name) {
                     Enclosure::Defined(value)
                 } else {
-                    resolve(name)
-                        .filter(|v| v.is_finite())
-                        .map_or(Enclosure::Undefined, |v| {
-                            Enclosure::Defined(Interval::exact(v))
-                        })
+                    resolve(name).map_or(Enclosure::Undefined, Enclosure::Defined)
                 }
             }
             NodeKind::Negate(child) => {
@@ -545,8 +603,14 @@ impl Expr {
                 else {
                     return Enclosure::Undefined;
                 };
-                let capture: &dyn Fn(&str) -> Option<f64> =
-                    &|name| binding.captures.get(name).copied();
+                let capture: &dyn Fn(&str) -> Option<Interval> = &|name| {
+                    binding
+                        .captures
+                        .get(name)
+                        .copied()
+                        .filter(|v| v.is_finite())
+                        .map(Interval::exact)
+                };
                 let no_calls: &dyn Fn(&str) -> Option<Arc<BoundFunction>> = &|_| None;
                 binding.expression.enclose(
                     binding.expression.root,
@@ -599,6 +663,14 @@ impl Expr {
         }
     }
 }
+
+fn defined(value: Enclosure) -> Option<Interval> {
+    match value {
+        Enclosure::Defined(v) => Some(v),
+        _ => None,
+    }
+}
+mod derivative;
 
 /// Bound polar radius*cos(theta), radius*sin(theta) using the same
 /// outward-rounded interval policy as expression screening.

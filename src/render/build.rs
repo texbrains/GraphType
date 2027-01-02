@@ -189,7 +189,13 @@ impl DisplayList {
             }
             if shape == Shape::Region {
                 let r = scene.region_geometry(name).expect("evaluated region");
-                let issue = if r.unresolved_cells > 0 {
+                let issue = if r.underresolved_components > 0 {
+                    Some((
+                        "region_underresolved",
+                        msg::region_underresolved(name, r.underresolved_components),
+                        true,
+                    ))
+                } else if r.unresolved_cells > 0 || r.incomplete_operands {
                     Some((
                         "region_unresolved",
                         msg::region_unresolved(name, r.unresolved_cells),

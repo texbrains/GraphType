@@ -84,3 +84,26 @@ fn undefined_curve_operations_gate_publication_and_recover() {
         true
     );
 }
+
+#[test]
+fn uncertain_crossings_and_poles_never_reach_publication() {
+    let mut app = Client::start("--session", None);
+    for source in [
+        "O=(0,0)\ncs=coords(O,-5,5,-5,5,1,1)\nf=plot(cs,x^2+1,-2,2)\nA=(-2,1)\nB=(2,1)\nl=segment(A,B)\nI=curveintersect(f,l,1,0.7)\nU=uparam(I)\nW=scalar(1/U)\nP=point(W,0)",
+        "a=slider(0,0,1,0.01)\nP=point(a,0.01/(a-0.3))\nL=locus(P,a,0,1)",
+    ] {
+        let r=app.request(json!({"op":"new","source":source}));
+        assert_eq!(r["ok"],true);
+        assert!(!r["publicationError"].is_null());
+        for format in ["svg","svg-text","svg-embedded","pdf","emf","tikz"] {
+            assert_eq!(app.request(json!({"op":"export","format":format}))["ok"],false,"{format}");
+        }
+        let mut doc=r["document"].clone();
+        doc["frame"]=json!({"center":[50,-40],"scale":12});
+        let reopened=app.request(json!({"op":"open","document":doc}));
+        assert_eq!(reopened["ok"],true);
+        assert!(!reopened["publicationError"].is_null());
+        assert_eq!(app.request(json!({"op":"export","format":"pdf"}))["ok"],false);
+    }
+    app.finish();
+}

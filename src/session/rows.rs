@@ -94,6 +94,8 @@ pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Optio
                 "resolution":region.as_ref().map(|r|r.resolution),
                 "unresolvedCells":region.as_ref().map(|r|r.unresolved_cells),
                 "unresolvedFraction":region.as_ref().map(|r|r.unresolved_fraction),
+                "unresolvedArea":region.as_ref().map(|r|r.unresolved_area),
+                "underresolvedComponents":region.as_ref().map(|r|r.underresolved_components),
                 "incompleteOperands":region.as_ref().is_some_and(|r|r.incomplete_operands),
                 "publishable":region.as_ref().is_some_and(|r|r.publishable())
             }}))

@@ -495,7 +495,12 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     });
     connect(panel, &Inspector::sliderCancelled, &session, &Session::cancelDrag);
     connect(panel, &Inspector::expressionEditRequested, this, [this](const QJsonObject &cmd, Completion done) {
-        session.submit(cmd, std::move(done));
+        // Keep rejected modal edits in history, not in the current banner.
+        // Also clear a previous operation failure on a successful retry.
+        session.submit(cmd, [this, code = "engine." + cmd["op"].toString(), done = std::move(done)](bool ok) {
+            if (ok && feedback) feedback->resolve(code);
+            if (done) done(ok);
+        });
     });
     connect(panel, &Inspector::curvePreviewRequested, this, &Studio::previewCurve);
     connect(panel, &Inspector::editRequested, this, [this](const QJsonObject &cmd) { session.submit(cmd); });

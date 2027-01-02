@@ -513,3 +513,36 @@ fn named_function_inherits_parameterized_trig_enclosure_and_exact_work_limit() {
         Err(EvalError::Budget)
     );
 }
+
+#[test]
+fn interval_jets_bound_smooth_derivatives_and_reject_nonsmooth_neighborhoods() {
+    for (text, r) in [
+        ("x^3+sin(x)", [-0.4, 0.7]),
+        ("sqrt(x)+ln(x)", [0.8, 1.8]),
+        ("tan(x)", [0.1, 0.6]),
+        ("exp(x)/(1+x^2)", [-0.1, 0.3]),
+        ("x^(-2)", [-3., -2.]),
+        ("abs(sin(x))", [0.2, 0.8]),
+    ] {
+        let e = Expr::parse_with_calls(text).unwrap();
+        let [lo, hi] = e.derivative_range("x", r, |_| None, |_| None).unwrap();
+        for j in 0..=64 {
+            let x = (r[1] - r[0]).mul_add(j as f64 / 64., r[0]);
+            let (_, d) = e.derivative("x", x, |_| None, |_| None).unwrap();
+            assert!(lo <= d && d <= hi, "{text}: {d} not in [{lo},{hi}]");
+        }
+    }
+    for (text, x) in [
+        ("abs(sin(x))", std::f64::consts::PI),
+        ("floor(x)", 0.),
+        ("sqrt(x)", 0.),
+        ("min(x,-x)", 0.),
+    ] {
+        let e = Expr::parse_with_calls(text).unwrap();
+        assert!(
+            e.derivative_range("x", [x - 1e-5, x + 1e-5], |_| None, |_| None)
+                .is_none(),
+            "{text}"
+        );
+    }
+}

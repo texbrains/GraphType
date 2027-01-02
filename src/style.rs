@@ -230,7 +230,7 @@ impl StyleEdit {
         old.width = s.width.or(old.width).filter(|w| *w != kind.default_width());
         old.dash = s.dash.or(old.dash).filter(|d| *d != Dash::Solid);
         if let Some(fill) = s.fill {
-            old.fill = (fill != "none").then_some(fill);
+            old.fill = (fill != "none" || matches!(kind, Kind::Region { .. })).then_some(fill);
         }
         old.opacity = s.opacity.or(old.opacity).filter(|o| *o != 1.);
         old.fill_opacity = s.fill_opacity.or(old.fill_opacity).filter(|o| *o != 1.);

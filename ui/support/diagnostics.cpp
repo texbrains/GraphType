@@ -247,7 +247,7 @@ const char *geometryEvent(QStringView reason) {
         {"budget", "numeric.budget"}, {"plot_budget", "numeric.plot_budget"},
         {"plot_unresolved", "numeric.plot_unresolved"}, {"plot_undefined", "numeric.plot_undefined"},
         {"curve_operation_failed","geometry.curve_operation_failed"},{"curve_operation_undefined","geometry.curve_operation_undefined"},{"locus_sampled","geometry.locus_sampled"},{"region_budget","geometry.region_budget"}, {"region_precision","geometry.region_precision"},
-        {"region_domain","geometry.region_domain"}, {"region_undefined","geometry.region_undefined"}, {"region_unresolved","geometry.region_unresolved"}, {"region_empty","geometry.region_empty"},
+        {"region_domain","geometry.region_domain"}, {"region_undefined","geometry.region_undefined"}, {"region_unresolved","geometry.region_unresolved"}, {"region_underresolved","geometry.region_underresolved"}, {"region_empty","geometry.region_empty"},
         {"path_degenerate","geometry.path_degenerate"}, {"path_undefined","geometry.path_undefined"},
         {"conic_parameters","numeric.conic_parameters"}, {"conic_uncertain","numeric.conic_uncertain"},
         {"conic_whole_plane","numeric.conic_whole_plane"}, {"implicit_unresolved","numeric.implicit_unresolved"},

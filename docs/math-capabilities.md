@@ -325,4 +325,4 @@ G1、G2 与 G3 已完成；P1-H 已接入局部可验证曲线交点、切线、
 
 ### P1-H 曲线几何与数值联动
 
-已实现 pointon、tangentat、curveintersect、levelintersect、leveltangent、uparam/vparam、trim 和 locus，共用数学参数、依赖与出版体系。实际示例 [curve_operations.gtype](../examples/curve_operations.gtype) 组合显函数横截交点、动态切线、原生 Bezier 精确修剪、隐式交点和参数轨迹。局部交点不冒充全域根求解，通用数值轨迹不认证拓扑；相切根的通用隔离、边界面自动识别、导数/积分误差认证作为后续拓展专项。在此基础上推进 GGB 可编辑导入及 UX-2，继而 P1-I 数据科学。
+已实现 pointon、tangentat、curveintersect、levelintersect、leveltangent、uparam/vparam、trim 和 locus，共用数学参数、依赖与出版体系。实际示例 [curve_operations.gtype](../examples/curve_operations.gtype) 组合显函数横截交点、动态切线、原生 Bezier 精确修剪、隐式交点和参数轨迹。复核后局部交点采用区间雅可比及严格局部包含检查，切线采用区间正则性、闭合路径接头及隐式法向见证，区域应用相对遗漏面积和碎片宽度闸门，表达式轨迹逐段检查连续性。局部交点不冒充全域根求解，通用数值轨迹不认证拓扑；相切根的通用隔离、边界面自动识别、导数/积分误差认证作为后续拓展专项。在此基础上推进 GGB 可编辑导入及 UX-2，继而 P1-I 数据科学。

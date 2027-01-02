@@ -140,6 +140,10 @@ pub struct RegionGeometry {
     pub resolution: f64,
     pub unresolved_cells: usize,
     pub unresolved_fraction: f64,
+    /// World area of omitted cells, not a bound on polygonization error.
+    pub unresolved_area: f64,
+    /// Components with an effective width below a quarter sampling cell.
+    pub underresolved_components: usize,
     /// Omitted input cells may change the topology of the entire Boolean result.
     pub incomplete_operands: bool,
 }
@@ -158,7 +162,13 @@ impl RegionGeometry {
     }
     pub fn publishable(&self) -> bool {
         !self.incomplete_operands
-            && (self.unresolved_cells == 0 || (!self.empty() && self.unresolved_fraction <= 0.005))
+            && self.underresolved_components == 0
+            && (self.unresolved_cells == 0
+                || (self.components.len() == 1
+                    && self.unresolved_fraction <= 0.005
+                    && self
+                        .area_estimate()
+                        .is_some_and(|area| area > 0. && self.unresolved_area <= 0.01 * area)))
     }
     pub fn boundary(&self) -> BezPath {
         let mut path = BezPath::new();
@@ -298,7 +308,16 @@ impl RegionGeometry {
             resolution: self.resolution.max(other.resolution) + quantization,
             unresolved_cells: self.unresolved_cells.saturating_add(other.unresolved_cells),
             unresolved_fraction: (self.unresolved_fraction + other.unresolved_fraction).min(1.),
-            incomplete_operands: self.unresolved_cells != 0 || other.unresolved_cells != 0,
+            unresolved_area: self.unresolved_area + other.unresolved_area,
+            underresolved_components: self
+                .underresolved_components
+                .saturating_add(other.underresolved_components),
+            incomplete_operands: self.incomplete_operands
+                || other.incomplete_operands
+                || self.unresolved_cells != 0
+                || other.unresolved_cells != 0
+                || self.underresolved_components != 0
+                || other.underresolved_components != 0,
         })
     }
 }
@@ -440,6 +459,35 @@ fn overlay(
             let p = ring[i];
             let q = ring[(i + 1) % ring.len()];
             boxes.push((p.x.min(q.x), p.x.max(q.x), p.y.min(q.y), p.y.max(q.y)));
+        }
+    }
+    // Pick the cheaper sweep direction by counting projected overlap
+    // pairs in O(n log n). Vertical and horizontal constructions must
+    // not have different resource limits just because of orientation.
+    let projected_pairs = |axis: usize| {
+        let mut starts: Vec<_> = boxes
+            .iter()
+            .map(|b| if axis == 0 { b.0 } else { b.2 })
+            .collect();
+        let mut ends: Vec<_> = boxes
+            .iter()
+            .map(|b| if axis == 0 { b.1 } else { b.3 })
+            .collect();
+        starts.sort_unstable();
+        ends.sort_unstable();
+        let mut pairs = 0u64;
+        let mut active_end = 0usize;
+        for (i, start) in starts.into_iter().enumerate() {
+            while active_end < ends.len() && ends[active_end] < start {
+                active_end += 1;
+            }
+            pairs += (i - active_end) as u64;
+        }
+        pairs
+    };
+    if projected_pairs(1) < projected_pairs(0) {
+        for b in &mut boxes {
+            *b = (b.2, b.3, b.0, b.1);
         }
     }
     boxes.sort_unstable_by_key(|b| b.0);

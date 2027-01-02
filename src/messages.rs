@@ -895,6 +895,11 @@ message!(
     "区域“{name}”：已省略 {count} 个未解决单元；数值拓扑未经认证。"
 );
 message!(
+    region_underresolved(name, count),
+    "Region '{name}': {count} components are below the supported sampling width; refine the coordinate domain before publication.",
+    "区域“{name}”：{count} 个分量低于支持的采样宽度；请缩小坐标域后再出版。"
+);
+message!(
     region_empty(name),
     "Region '{name}' is empty at the available resolution.",
     "区域“{name}”在当前分辨率下为空。"

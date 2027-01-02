@@ -145,7 +145,7 @@ void Studio::reportRejection(const QString &op, const QString &message, int line
         showPublicationBlock();
         return;
     }
-    const bool inlineDialog = printDialog || op == "setCurve" || op == "setPlaneCurve" || op == "setPath" || op=="setRegion" || op == "setFunction" ||
+    const bool inlineDialog = printDialog || op == "setCurve" || op == "setPlaneCurve" || op == "setPath" || op=="setRegion" || op == "setCurveOperation" || op == "setFunction" ||
                               op == "setScalar" || op == "setExpressionPoint";
     feedback->post(entry, !inlineDialog);
 }

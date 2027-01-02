@@ -8,6 +8,8 @@ use crate::{
 use kurbo::{BezPath, ParamCurve, ParamCurveDeriv, PathSeg, Shape as _};
 use std::{collections::BTreeMap, f64::consts::TAU, sync::Arc};
 
+mod validation;
+
 pub const MAX_CURVE_OPERATIONS: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CurveOp {
@@ -125,6 +127,55 @@ fn scaled_range(range: [f64; 2], scale: f64, origin: f64) -> [f64; 2] {
         range[1].mul_add(scale, origin).next_up(),
     ]
 }
+type Range = [f64; 2];
+type Velocity = [Range; 2];
+fn radd(a: Range, b: Range) -> Range {
+    [(a[0] + b[0]).next_down(), (a[1] + b[1]).next_up()]
+}
+fn rneg(a: Range) -> Range {
+    [-a[1], -a[0]]
+}
+fn rsub(a: Range, b: Range) -> Range {
+    radd(a, rneg(b))
+}
+fn rmul(a: Range, b: Range) -> Range {
+    let v = [a[0] * b[0], a[0] * b[1], a[1] * b[0], a[1] * b[1]];
+    if !v.into_iter().all(f64::is_finite) {
+        return [f64::NAN; 2];
+    }
+    [
+        v.into_iter().fold(f64::INFINITY, f64::min).next_down(),
+        v.into_iter().fold(f64::NEG_INFINITY, f64::max).next_up(),
+    ]
+}
+fn rscale(a: Range, b: f64) -> Range {
+    rmul(a, [b, b])
+}
+fn excludes_zero(r: Range) -> bool {
+    r.into_iter().all(f64::is_finite) && (r[0] > 0. || r[1] < 0.)
+}
+fn nonzero(v: Velocity) -> bool {
+    v.into_iter().any(excludes_zero)
+}
+fn hull<const N: usize>(p: [kurbo::Point; N]) -> Velocity {
+    let range = |f: fn(kurbo::Point) -> f64| {
+        [
+            p.into_iter()
+                .map(f)
+                .fold(f64::INFINITY, f64::min)
+                .next_down(),
+            p.into_iter()
+                .map(f)
+                .fold(f64::NEG_INFINITY, f64::max)
+                .next_up(),
+        ]
+    };
+    [range(|p| p.x), range(|p| p.y)]
+}
+fn local_radius(t: f64) -> f64 {
+    1e-5 * (1. + t.abs())
+}
+
 impl CurveGeometry {
     pub fn path(path: Arc<BezPath>) -> Option<Self> {
         let n = path.segments().count();
@@ -214,21 +265,42 @@ impl CurveGeometry {
                 (cs.map(p), (d.0 * cs.scale[0], d.1 * cs.scale[1]))
             }
             CurveBody::Path(path) => {
-                let (seg, u, i) = Self::segment(path, t)?;
+                let (mut seg, mut u, mut i) = Self::segment(path, t)?;
+                let n = path.segments().count();
+                // A restricted path has a one-sided derivative at an endpoint.
+                // At a full closed seam, both endpoint representations must
+                // instead agree, as at any interior join.
+                if derivative && t == self.domain[1] && u == 0. && i > 0 {
+                    i -= 1;
+                    seg = path.segments().nth(i)?;
+                    u = 1.;
+                }
                 let tangent = |seg: PathSeg, u: f64| match seg {
                     PathSeg::Line(v) => vector(v.deriv().eval(u).to_vec2()),
                     PathSeg::Quad(v) => vector(v.deriv().eval(u).to_vec2()),
                     PathSeg::Cubic(v) => vector(v.deriv().eval(u).to_vec2()),
                 };
                 let d = tangent(seg, u);
-                if derivative && u == 0. && i > 0 {
-                    let prior = tangent(path.segments().nth(i - 1)?, 1.);
-                    if norm(prior) == 0.
-                        || norm(d) == 0.
-                        || cross(prior, d).abs() > 1e-10 * norm(prior) * norm(d)
-                        || prior.0 * d.0 + prior.1 * d.1 <= 0.
-                    {
-                        return None;
+                let same_direction = |a: Point, b: Point| {
+                    norm(a) > 0.
+                        && norm(b) > 0.
+                        && cross(a, b).abs() <= 1e-10 * norm(a) * norm(b)
+                        && a.0 * b.0 + a.1 * b.1 > 0.
+                };
+                if derivative {
+                    if u == 0. && i > 0 && t > self.domain[0] {
+                        let prior = tangent(path.segments().nth(i - 1)?, 1.);
+                        if !same_direction(prior, d) {
+                            return None;
+                        }
+                    }
+                    let closed = matches!(path.elements().last(), Some(kurbo::PathEl::ClosePath));
+                    if closed && self.domain == [0., n as f64] && (t == 0. || t == n as f64) {
+                        let first = tangent(path.segments().next()?, 0.);
+                        let last = tangent(path.segments().last()?, 1.);
+                        if !same_direction(first, last) {
+                            return None;
+                        }
                     }
                 }
                 (xy(seg.eval(u)), d)
@@ -309,21 +381,24 @@ impl CurveGeometry {
                 let y = interval(a.1, b.1);
                 Some([(x[0], y[0]), (x[1], y[1])])
             }
-            // Conservative enclosure based on arc-length upper bound.
             CurveBody::Circle(c) => {
-                let mid = self.point(limits[0].midpoint(limits[1]))?;
-                let r = c.radius * (limits[1] - limits[0]) * 0.5;
-                Some([sub(mid, (r, r)), add(mid, (r, r))])
+                let [x, y] = polar_enclosure([c.radius, c.radius], limits)?;
+                let x = scaled_range(x, 1., c.center.0);
+                let y = scaled_range(y, 1., c.center.1);
+                Some([(x[0], y[0]), (x[1], y[1])])
             }
             CurveBody::Ellipse {
-                coordinates, u, v, ..
+                coordinates,
+                center,
+                u,
+                v,
             } => {
-                let mid = self.point(limits[0].midpoint(limits[1]))?;
-                let r = (norm(*u) + norm(*v))
-                    * coordinates.scale[0].max(coordinates.scale[1])
-                    * (limits[1] - limits[0])
-                    * 0.5;
-                Some([sub(mid, (r, r)), add(mid, (r, r))])
+                let [c, s] = polar_enclosure([1., 1.], limits)?;
+                let x = radd([center.0; 2], radd(rscale(c, u.0), rscale(s, v.0)));
+                let y = radd([center.1; 2], radd(rscale(c, u.1), rscale(s, v.1)));
+                let x = scaled_range(x, coordinates.scale[0], coordinates.origin.0);
+                let y = scaled_range(y, coordinates.scale[1], coordinates.origin.1);
+                Some([(x[0], y[0]), (x[1], y[1])])
             }
         }
         .filter(|[a, b]| finite(*a) && finite(*b) && a.0 <= b.0 && a.1 <= b.1)
@@ -448,14 +523,7 @@ impl CurveGeometry {
             let tol =
                 1e-11 + 32. * f64::EPSILON * a.0.abs().max(a.1.abs()).max(b.0.abs()).max(b.1.abs());
             if err <= tol && (du.abs() * norm(da)).max(dv.abs() * norm(db)) <= tol * 4. {
-                // Screen a finite neighborhood of each parameter against discontinuity.
-                let screen = |curve: &Self, u: f64| {
-                    let h = 1e-7 * (1. + u.abs());
-                    curve
-                        .enclosure([(u - h).max(curve.domain[0]), (u + h).min(curve.domain[1])])
-                        .is_some()
-                };
-                if screen(self, t[0]) && screen(other, t[1]) {
+                if self.verify_crossing(other, t, da, db) {
                     return Some((mul(add(a, b), 0.5), t, err));
                 }
                 return None;
@@ -627,6 +695,7 @@ impl FieldGeometry {
         if v.abs() / n > tol {
             return None;
         }
+        self.normal_witness(p, g)?;
         let d = (-g.1 / n, g.0 / n);
         let b = add(p, d);
         (p != b).then_some([p, b])
@@ -676,6 +745,10 @@ impl FieldGeometry {
         }
         let residual = v.abs() / norm(g);
         let tol = 1e-11 + 32. * f64::EPSILON * p.0.abs().max(p.1.abs());
-        (residual <= tol).then_some((p, t, residual))
+        if residual > tol {
+            return None;
+        }
+        self.crossing_witness(curve, t)?;
+        Some((p, t, residual))
     }
 }

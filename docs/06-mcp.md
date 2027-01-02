@@ -185,8 +185,8 @@ Conic and implicit rows use the same `plot` metadata with `form` and `expression
 
 ### 区域
 
-对象行 `kind: "region"` 的 `regionInfo` 含 definition、form、defined、components、holes、areaEstimate、resolution、unresolvedCells、unresolvedFraction、incompleteOperands、publishable。空区域 defined 为 true、components 为0，不能把空集误判为失败。`{"op":"setRegion","name":"r","definition":"difference(A,B)"}` 在 scene.apply 中可事务修改现有区域公式，保留对象 ID、样式与引用；可用 region/union/intersection/difference/xor/clip/inequality，与桌面相同验证。数值面积与分辨率来自引擎而非 Qt，属于估计而非解析测量；检查 publicationError 和诊断。
+对象行 `kind: "region"` 的 `regionInfo` 含 definition、form、defined、components、holes、areaEstimate、resolution、unresolvedCells、unresolvedFraction、unresolvedArea、underresolvedComponents、incompleteOperands、publishable。空区域 defined 为 true、components 为0，不能把空集误判为失败。`{"op":"setRegion","name":"r","definition":"difference(A,B)"}` 在 scene.apply 中可事务修改现有区域公式，保留对象 ID、样式与引用；可用 region/union/intersection/difference/xor/clip/inequality，与桌面相同验证。数值面积与分辨率来自引擎而非 Qt，属于估计而非解析测量；unresolvedArea 为遗漏单元世界面积上界，underresolvedComponents 为采样宽度不足的分量数。检查 publicationError 和诊断；region 的 fill 缺省表示默认色，显式 none 表示不填充。
 
 ### 曲线运算
 
-曲线运算对象行的 `curveOperationInfo` 包含 operation、definition、operands、parameters、defined、rootParameters、residual、domain、approximationResolution 和 sampledLocus。交点残差以世界坐标尺度衡量（隐式场使用梯度归一化）；rootParameters 对 levelintersect 只有单一参数。新增 `{"op":"setCurveOperation","name":"I","definition":"curveintersect(f,l,-0.8,0.3)"}` 编辑同一种运算，保留身份、样式、注释与依赖。若需更换运算类型，显式改源码并验证关联类型。uparam/vparam 是普通 geometry value，不依赖渲染，支持 rename、复制及后续 trim。MCP 和桌面共用同一事务。
+曲线运算对象行的 `curveOperationInfo` 包含 operation、definition、operands、parameters、defined、rootParameters、residual、domain、approximationResolution 和 sampledLocus。候选交点需通过局部区间存在性/横截性筛查；残差以世界坐标尺度衡量（隐式场使用梯度归一化），不保证全域根或符号精确值；rootParameters 对 levelintersect 只有单一参数。新增 `{"op":"setCurveOperation","name":"I","definition":"curveintersect(f,l,-0.8,0.3)"}` 编辑同一种运算，保留身份、样式、注释与依赖。若需更换运算类型，显式改源码并验证关联类型。uparam/vparam 是普通 geometry value，不依赖渲染，支持 rename、复制及后续 trim。MCP 和桌面共用同一事务。

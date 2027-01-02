@@ -284,6 +284,93 @@ impl Construction {
         {
             return None;
         }
+        // Screen each interval, rather than just the 129 sampled parameter
+        // values. A varying scalar capture must supply its entire range;
+        // substituting the current slider value can hide a pole. Unsupported
+        // varying captures are uncertain, not constants.
+        let screen = |r: [f64; 2]| -> Option<()> {
+            let mut ranges = BTreeMap::from([(slider, r)]);
+            for &j in &varying {
+                let resolve = |n: &str| {
+                    let i = self.index(n)?;
+                    if let Some(r) = ranges.get(&i) {
+                        return Some(*r);
+                    }
+                    if changed.contains(&i) {
+                        return None;
+                    }
+                    match self.shape(n)? {
+                        Shape::Scalar(v) => Some([v, v]),
+                        _ => None,
+                    }
+                };
+                let calls = |n: &str| {
+                    let i = self.index(n)?;
+                    if changed.contains(&i) {
+                        return None;
+                    }
+                    self.bound_function(n)
+                };
+                let enclose = |e: &crate::numeric::Expr| e.enclosure_with_ranges(resolve, calls);
+                match &decls[j].kind {
+                    Kind::Scalar { expression, .. } => {
+                        let r = enclose(expression)?;
+                        ranges.insert(j, r);
+                    }
+                    Kind::ExpressionPoint {
+                        x_expression,
+                        y_expression,
+                        ..
+                    } => {
+                        for e in [x_expression, y_expression] {
+                            let r = enclose(e)?;
+                            if !r.into_iter().all(|v| crate::syntax::coordinate(v).is_ok()) {
+                                return None;
+                            }
+                        }
+                    }
+                    Kind::CurveOperation {
+                        op: CurveOp::Point,
+                        parameters,
+                        inputs,
+                    } => {
+                        let r = enclose(&parameters[0])?;
+                        let ci = self.index(&inputs[0])?;
+                        if !changed.contains(&ci) {
+                            self.curve_geometry(&inputs[0])?.enclosure(r)?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Some(())
+        };
+        let at = |i: usize| {
+            if i == 128 {
+                limits[1]
+            } else {
+                (limits[1] - limits[0]).mul_add(i as f64 / 128., limits[0])
+            }
+        };
+        let mut pending: Vec<_> = (0..128).map(|i| ([at(i), at(i + 1)], 0u8)).collect();
+        let mut work = 0usize;
+        while let Some((r, depth)) = pending.pop() {
+            work += 1;
+            if work > 1024 {
+                return None;
+            }
+            if screen(r).is_none() {
+                if depth >= 4 {
+                    return None;
+                }
+                let m = r[0].midpoint(r[1]);
+                if m == r[0] || m == r[1] {
+                    return None;
+                }
+                pending.push(([r[0], m], depth + 1));
+                pending.push(([m, r[1]], depth + 1));
+            }
+        }
         let mut snapshot = self.clone();
         let mut path = kurbo::BezPath::new();
         let mut first = None;

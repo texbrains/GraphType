@@ -7,6 +7,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QFile>
+#include <QFrame>
 #include <QJsonDocument>
 #include <QInputDialog>
 #include <QLabel>
@@ -1083,6 +1084,22 @@ void checkRegionDialogs() {
     run("undo");
     check(source->sourceText().contains("cut = difference(p, q)"),"Region undo failed");
     check(fileAction(studio,&Studio::saveFile,file)&&fileAction(studio,&Studio::openFile,file),"Region save/re-open failed");
+    panel->objects->setCurrentItem(objectItem(panel->objects,"cut"));
+    QApplication::processEvents();
+    panel->editStyleButton->click();
+    auto *style=studio.findChild<QDialog*>("styleEditor");
+    check(style&&style->isVisible(),"Region style editor unavailable");
+    auto *fillEnabled=style->findChild<QCheckBox*>("fillEnabled");
+    check(fillEnabled&&fillEnabled->isChecked(),"Default region fill missing");
+    fillEnabled->click();
+    style->findChild<QPushButton*>("apply")->click();waitIdle(studio);
+    check(fileAction(studio,&Studio::saveFile,file)&&fileAction(studio,&Studio::openFile,file),"Region none fill save/re-open failed");
+    panel->objects->setCurrentItem(objectItem(panel->objects,"cut"));QApplication::processEvents();
+    panel->editStyleButton->click();
+    style=qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    check(style&&style->objectName()=="styleEditor"&&!style->findChild<QCheckBox*>("fillEnabled")->isChecked(),
+          "Region none fill reverted to blue after reopen");
+    style->findChild<QPushButton*>("cancelStyle")->click();waitIdle(studio);
     const auto svg=folder.filePath("region.svg");
     std::optional<bool> exported;
     studio.exportFile(svg,"svg",[&](bool ok){exported=ok;});
@@ -1119,8 +1136,17 @@ void checkCurveOperationDialogs(){
     check(dialog&&dialog->isVisible(),"Curve operation edit dialog missing");
     const auto shot=qEnvironmentVariable("GRAPHTYPE_CURVE_SCREENSHOT");
     if(!shot.isEmpty())check(dialog->grab().save(shot+"-edit.png"),"Curve dialog screenshot failed");
+    auto *feedback=studio.findChild<QFrame*>("feedbackBar");
+    check(feedback&&!feedback->isVisible(),"Valid curve operation already has an error banner");
+    const auto before=source->sourceText();
+    enter(dialog,"curveParameter0","a+");
+    dialog->findChild<QPushButton*>("curveOperationApply")->click();waitIdle(studio);
+    check(dialog->isVisible() && dialog->isEnabled() && source->sourceText()==before,
+          "Rejected curve edit changed the confirmed drawing or closed the dialog");
+    check(!feedback->isVisible(),"Rejected modal curve edit leaked into current feedback");
     enter(dialog,"curveParameter0","-0.8");enter(dialog,"curveParameter1","0.3");
     dialog->findChild<QPushButton*>("curveOperationApply")->click();waitIdle(studio);
+    check(!feedback->isVisible(),"Repaired curve edit left a stale error banner");
     check(source->sourceText().contains("I = curveintersect(f, l, -0.8, 0.3)")&&objectItem(panel->objects,"I")->data(0,Qt::UserRole).toLongLong()==id,"Curve operation property edit lost identity");
     dialog=openMath(studio,9);enter(dialog,"operationName","trace");
     op=dialog->findChild<QComboBox*>("curveOperation");op->setCurrentIndex(op->findData("locus"));

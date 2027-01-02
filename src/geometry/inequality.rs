@@ -258,10 +258,24 @@ impl<F: Fn(Point) -> Option<f64>, G: Fn([f64; 2], [f64; 2]) -> (Continuity, Opti
             self.unresolved(c);
             return Ok(());
         };
-        if values
+        let same_corners = values
             .iter()
-            .all(|v| self.relation.inside(*v) == self.relation.inside(mid))
-        {
+            .all(|v| self.relation.inside(*v) == self.relation.inside(values[0]));
+        if same_corners && self.relation.inside(values[0]) != self.relation.inside(mid) {
+            // A feature invisible on all four edges can be an island, a
+            // hole, or a thin strip connecting neighboring cells. A fan of
+            // triangles would invent disconnected diamonds. Refine within
+            // the existing work/edge limits, then explicitly omit uncertainty.
+            if depth < DEPTH + 2 {
+                for child in c.children() {
+                    self.visit(child, depth + 1)?;
+                }
+            } else {
+                self.unresolved(c);
+            }
+            return Ok(());
+        }
+        if same_corners {
             // Interval still crosses zero: could hide a tiny island/hole or
             // even root. Do not invent full coverage from identical signs.
             let inside = self.relation.inside(mid);
@@ -332,5 +346,39 @@ pub(crate) fn inequality(
     let mut region = normalize(s.contours, step, true)?;
     region.unresolved_cells = s.unresolved;
     region.unresolved_fraction = s.uncertain_area.min(1.);
+    region.unresolved_area = region.unresolved_fraction * (b.0 - a.0) * (b.1 - a.1);
+    // Screen very narrow or fragmented polygons, including those created
+    // by mixed leaves containing a hidden feature. Work in cell units so
+    // swapping/scaling coordinates cannot change the quality classification.
+    let dx = (b.0 - a.0) / N;
+    let dy = (b.1 - a.1) / N;
+    region.underresolved_components = region
+        .components
+        .iter()
+        .filter(|component| {
+            let Some(ring) = component.first() else {
+                return true;
+            };
+            let Some(&origin) = ring.first() else {
+                return true;
+            };
+            let p = |v: Point| ((v.0 - origin.0) / dx, (v.1 - origin.1) / dy);
+            let mut area = 0.;
+            let mut perimeter = 0.;
+            for i in 0..ring.len() {
+                let a = p(ring[i]);
+                let b = p(ring[(i + 1) % ring.len()]);
+                area += a.0 * b.1 - a.1 * b.0;
+                perimeter += (a.0 - b.0).hypot(a.1 - b.1);
+            }
+            !area.is_finite()
+                || !perimeter.is_finite()
+                || perimeter == 0.
+                || area.abs() / perimeter < 0.25
+        })
+        .count();
+    if !region.unresolved_area.is_finite() {
+        return Err(RegionError::Precision);
+    }
     Ok(region)
 }

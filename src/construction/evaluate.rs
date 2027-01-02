@@ -159,7 +159,7 @@ impl Construction {
                     match op {
                         CurveOp::Point => a.point(p[0]).map(Shape::Point),
                         CurveOp::Tangent => {
-                            let (at, d) = a.jet(p[0])?;
+                            let (at, d) = a.regular_jet(p[0])?;
                             let n = d.0.hypot(d.1);
                             if n == 0. || !n.is_finite() {
                                 return None;
