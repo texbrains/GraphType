@@ -68,43 +68,53 @@ bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
             fill = QBrush(shade);
         }
     }
-    if (layer == 1) {
-        if (const auto commands = body["path"_L1]; !commands.isUndefined()) {
-            if (!commands.isArray()) return false;
-            const auto values = commands.toArray();
-            if (values.size() < 6 || values.size() > 3 + 256 * 7 + 1 || values[0].toDouble(-1) != 0.) return false;
-            geometryPath.setFillRule(Qt::WindingFill);
-            bool closed = false;
-            int segments = 0;
-            for (qsizetype i=0; i<values.size();) {
-                const auto opValue=values[i++];
-                const int op=opValue.toInt(-1);
-                constexpr int counts[]={2,2,4,6,0};
-                if (op<0 || op>4 || !opValue.isDouble() || opValue.toDouble()!=op ||
-                    (op==0 && i!=1) || (op==4 && i!=values.size()) ||
-                    values.size()-i<counts[op] || closed) return false;
-                double p[6]{};
-                for (int j=0;j<counts[op];++j) {
-                    if (!values[i].isDouble() || !std::isfinite(values[i].toDouble())) return false;
-                    p[j]=values[i++].toDouble();
-                }
-                switch(op) {
-                case 0: geometryPath.moveTo(p[0],p[1]); break;
-                case 1: geometryPath.lineTo(p[0],p[1]); ++segments; break;
-                case 2:
-                    controlGuides.append(QLineF(geometryPath.currentPosition(),QPointF(p[0],p[1])));
-                    controlGuides.append(QLineF(QPointF(p[0],p[1]),QPointF(p[2],p[3])));
-                    geometryPath.quadTo(p[0],p[1],p[2],p[3]); ++segments; break;
-                case 3:
-                    controlGuides.append(QLineF(geometryPath.currentPosition(),QPointF(p[0],p[1])));
-                    controlGuides.append(QLineF(QPointF(p[2],p[3]),QPointF(p[4],p[5])));
-                    geometryPath.cubicTo(p[0],p[1],p[2],p[3],p[4],p[5]); ++segments; break;
-                case 4: geometryPath.closeSubpath(); closed=true; break;
-                }
+    if (const auto commands=body["path"_L1];!commands.isUndefined()) {
+        region=body["region"_L1].toBool(false);
+        if(!commands.isArray() || (region?layer!=0:layer!=1)) return false;
+        const auto values=commands.toArray();
+        const int maximum=region?4*8192:3+256*7+1;
+        if(values.size()<6||values.size()>maximum||values[0].toDouble(-1)!=0.)return false;
+        geometryPath.setFillRule(Qt::WindingFill);
+        bool started=false,closed=false;
+        int segments=0,subsegments=0,edges=0;
+        QPolygonF ring;
+        for(qsizetype i=0;i<values.size();) {
+            const auto opValue=values[i++];
+            const int op=opValue.toInt(-1);
+            constexpr int counts[]={2,2,4,6,0};
+            if(op<0||op>4||!opValue.isDouble()||opValue.toDouble()!=op||
+               values.size()-i<counts[op])return false;
+            if(op==0) {
+                if(started && (!region||!closed))return false;
+                started=true;closed=false;subsegments=0;ring.clear();
+            } else if(!started||closed||(region&&(op==2||op==3)))return false;
+            double p[6]{};
+            for(int j=0;j<counts[op];++j){
+                if(!values[i].isDouble()||!std::isfinite(values[i].toDouble()))return false;
+                p[j]=values[i++].toDouble();
             }
-            return segments>0 && segments<=256 && !geometryPath.isEmpty()
-                   && (closed || fill.style()==Qt::NoBrush);
+            switch(op){
+            case 0: geometryPath.moveTo(p[0],p[1]);if(region)ring<<QPointF(p[0],p[1]);break;
+            case 1: geometryPath.lineTo(p[0],p[1]);if(region)ring<<QPointF(p[0],p[1]);++segments;++subsegments;++edges;break;
+            case 2:
+                controlGuides.append(QLineF(geometryPath.currentPosition(),QPointF(p[0],p[1])));
+                controlGuides.append(QLineF(QPointF(p[0],p[1]),QPointF(p[2],p[3])));
+                geometryPath.quadTo(p[0],p[1],p[2],p[3]);++segments;++subsegments;break;
+            case 3:
+                controlGuides.append(QLineF(geometryPath.currentPosition(),QPointF(p[0],p[1])));
+                controlGuides.append(QLineF(QPointF(p[2],p[3]),QPointF(p[4],p[5])));
+                geometryPath.cubicTo(p[0],p[1],p[2],p[3],p[4],p[5]);++segments;++subsegments;break;
+            case 4:
+                if(subsegments<(region?2:1))return false;
+                geometryPath.closeSubpath();closed=true;
+                if(region){ring<<ring.front();strokes<<ring;++edges;}
+                break;
+            }
         }
+        return !geometryPath.isEmpty() && (region?(closed&&edges<=8192):
+            segments>0&&segments<=256&&(closed||fill.style()==Qt::NoBrush));
+    }
+    if(layer==1) {
         if (const auto lines = body["strokes"_L1]; !lines.isUndefined()) {
             for (const auto line : lines.toArray()) {
                 QPolygonF path;

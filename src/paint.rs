@@ -39,6 +39,8 @@ pub(crate) enum Paint {
     Path {
         #[serde(serialize_with = "crate::geometry::serialize_elements")]
         path: Vec<kurbo::PathEl>,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        region: bool,
         stroke: String,
         width: f64,
         fill: String,
@@ -168,6 +170,7 @@ impl Paint {
                 stroke,
                 width,
                 fill,
+                ..
             } => {
                 use kurbo::PathEl::*;
                 svg.push_str(r#"<path d=""#);

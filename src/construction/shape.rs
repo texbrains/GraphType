@@ -12,6 +12,7 @@ pub enum Shape {
     Implicit,
     FunctionDefinition,
     Path,
+    Region,
     Segment([Point; 2]),
     Arrow([Point; 2]),
     Line([Point; 2]),
@@ -74,7 +75,8 @@ impl Shape {
             | Self::Conic(_)
             | Self::Implicit
             | Self::FunctionDefinition
-            | Self::Path => true,
+            | Self::Path
+            | Self::Region => true,
             Self::Circle(c) => valid(c.center) && c.radius.is_finite() && c.radius > 0.,
             Self::Line([p, q]) | Self::Segment([p, q]) | Self::Arrow([p, q]) => {
                 (q.0 - p.0).hypot(q.1 - p.1).is_finite() && p != q

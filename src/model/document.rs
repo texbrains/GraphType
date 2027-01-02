@@ -122,6 +122,7 @@ impl Kind {
             Self::Ticks(..) => ("ticks", "#252d41"),
             Self::ParallelMark(..) => ("parallelmark", "#252d41"),
             Self::Midpoint(_) => ("midpoint", "#8756c5"),
+            Self::Region { .. } => ("region", "#4774ca"),
             Self::Path { spec, .. } => (if spec.closed { "closedpath" } else { "path" }, "#3565ed"),
             Self::Segment(_) => ("segment", "#59657d"),
             Self::Arrow(_) => ("arrow", "#3565ed"),

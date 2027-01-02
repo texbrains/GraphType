@@ -102,3 +102,6 @@ mod publication;
 
 #[path = "session/paths.rs"]
 mod paths;
+
+#[path = "session/regions.rs"]
+mod regions;

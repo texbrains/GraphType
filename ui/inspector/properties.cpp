@@ -8,6 +8,7 @@
 #include "expression_input.h"
 #include "math_preview.h"
 #include "plane_curve_fields.h"
+#include "region_input.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -385,6 +386,13 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
             detail += "\n" + tr("Undefined inputs");
         return {tr("Coordinate bounds"), detail};
     }
+    if (object.kind=="region") {
+        const auto info=object.numerical["regionInfo"].toObject();
+        if(!info["defined"].toBool())return {tr("Region"),tr("Undefined inputs")};
+        auto text=tr("%1 components, %2 holes").arg(info["components"].toInt()).arg(info["holes"].toInt());
+        if(info["areaEstimate"].isDouble())text+="\n"+tr("Estimated area: %1").arg(QString::number(info["areaEstimate"].toDouble(),'g',7));
+        return {tr("Region"),text};
+    }
     if (object.kind=="path" || object.kind=="closedpath") {
         const auto info=object.numerical["pathInfo"].toObject();
         return {tr("Path segments"),tr("%1 segments, %2 point references").arg(info["segments"].toArray().size()).arg(info["pointIds"].toArray().size())};
@@ -510,7 +518,7 @@ void Inspector::editStyle() {
                 if (object.kind == "arrow")
                     result.insert("arrow");
                 if (object.kind == "circle" || object.kind == "incircle" ||
-                    object.kind == "circumcircle" || object.kind == "triangle" || object.kind == "closedpath")
+                    object.kind == "circumcircle" || object.kind == "triangle" || object.kind == "closedpath" || object.kind=="region")
                     result.unite({"fill", "fillOpacity"});
             }
             if (object.kind == "measure")
@@ -527,7 +535,7 @@ void Inspector::editStyle() {
             if (key == "opacity" || key == "fillOpacity" || key == "strokeOpacity") return 1.;
             if (key == "dash") return "solid";
             if (key == "arrow") return "end";
-            if (key == "fill") return "none";
+            if (key == "fill") return object.kind=="region"?"#d9e6fb":"none";
             if (key == "precision") return 2;
             if (key == "unit") return style["quantity"].toString() == "angle" ? "deg" : "none";
             return QJsonValue();
@@ -739,6 +747,7 @@ void Inspector::updateNumericalControls() {
     const bool slider = single && row->kind == "slider";
     const bool curve = single && curveKind(row->kind);
     const bool path = single && (row->kind=="path" || row->kind=="closedpath");
+    const bool region=single&&row->kind=="region";
     const bool linked = single && row->kind == "curvelabel";
     const bool scalar = single && row->kind == "scalar" && row->numerical["expression"].isString();
     const bool point = single && row->kind == "expressionpoint";
@@ -747,11 +756,11 @@ void Inspector::updateNumericalControls() {
     if (sliderGesture && !slider)
         cancelSliderDrag();
     sliderControls->setVisible(slider);
-    curveExpression->setVisible(curve || path || linked || scalar || point || getter || function);
-    curveEditButton->setVisible(curve || path);
-    curveEditButton->setText(path ? tr("Edit path…") : tr("Edit curve…"));
+    curveExpression->setVisible(curve || path || region || linked || scalar || point || getter || function);
+    curveEditButton->setVisible(curve || path || region);
+    curveEditButton->setText(region?tr("Edit region…"):path ? tr("Edit path…") : tr("Edit curve…"));
     expressionEditButton->setVisible(scalar || point || function);
-    numericalControls->setVisible(slider || curve || path || linked || scalar || point || getter || function);
+    numericalControls->setVisible(slider || curve || path || region || linked || scalar || point || getter || function);
     updatePropertyBudget();
     if (slider && !sliderGesture) {
         const auto limits = row->numerical["slider"].toObject();
@@ -781,8 +790,8 @@ void Inspector::updateNumericalControls() {
         sliderExact->setText(exactNumber(sliderCommitted));
         updateSliderHint();
     }
-    if (path) {
-        const auto text=row->numerical["pathInfo"].toObject()["definition"].toString();
+    if (path || region) {
+        const auto text=row->numerical[region?"regionInfo":"pathInfo"].toObject()["definition"].toString();
         curveExpression->setText(text.size()>220?text.left(220)+QStringLiteral("…"):text);
         curveExpression->setToolTip(text);
     }
@@ -987,8 +996,37 @@ void Inspector::editPath() {
 }
 
 
+void Inspector::editRegion(){
+    const auto row=byId.constFind(selectedId());
+    if(busy||draft||selectedIds().size()!=1||row==byId.cend()||row->locked)return;
+    const auto regionName=nameOf(selectedId());
+    auto boundaries=regionBoundaryNames();boundaries.removeAll(regionName);
+    auto *dialog=new QDialog(this);dialog->setObjectName("regionEditDialog");dialog->setWindowTitle(tr("Edit region…"));
+    auto *layout=new QVBoxLayout(dialog);
+    auto *input=new RegionInput(boundaries,coordinateSystems().keys(),valueNames(),functionNames(),false);
+    input->initialize(row->numerical["regionInfo"].toObject()["form"].toObject());
+    auto *scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(input);layout->addWidget(scroll,1);
+    auto *error=new QLabel;error->setObjectName("regionError");error->setWordWrap(true);Theme::setTone(error,"error");layout->addWidget(error);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName("regionApply");
+    buttons->button(QDialogButtonBox::Ok)->setProperty("uiRole","primary");layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,dialog,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::accepted,this,[this,dialog,input,error,regionName]{
+        QString message;const auto definition=input->definition(input->coordinate->currentData().toString(),message);
+        if(!message.isEmpty()){error->setText(message);return;}
+        const QPointer<QDialog> guard(dialog);
+        dialog->setEnabled(false);
+        emit expressionEditRequested({{"op","setRegion"},{"name",regionName},{"definition",definition}},[guard,error](bool ok){
+            if(!guard)return;guard->setEnabled(true);
+            if(ok)guard->accept();else error->setText(tr("The region was rejected. Check the operands and expression."));
+        });
+    });
+    dialog->resize(500,420);openInput(dialog);
+}
+
 void Inspector::editCurve() {
     const auto row = byId.constFind(selectedId());
+    if(row!=byId.cend()&&row->kind=="region"){editRegion();return;}
     if (row!=byId.cend() && (row->kind=="path" || row->kind=="closedpath")) { editPath(); return; }
     if (busy || draft || selectedIds().size() != 1 || row == byId.cend() ||
         row->locked || !curveKind(row->kind))

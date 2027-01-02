@@ -245,7 +245,7 @@ const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
                 inside = part;
             if (part->strokeOpacity <= 0.) continue;
             double distance;
-            if (!ink.geometryPath.isEmpty()) {
+            if (!ink.geometryPath.isEmpty() && !ink.region) {
                 QPainterPathStroker stroker;
                 stroker.setJoinStyle(Qt::RoundJoin);
                 stroker.setCapStyle(Qt::RoundCap);
@@ -536,7 +536,7 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
         emit selectionSetRequested(ids, ids.contains(part->id) ? part->id : ids.value(0));
         return;
     }
-    const bool pathBody=part->kind=="path" || part->kind=="closedpath";
+    const bool pathBody=part->kind=="path" || part->kind=="closedpath" || part->kind=="region";
     if ((selection.size() > 1 && selectionIds.contains(part->id)) || pathBody) {
         if (pathBody && !selectionIds.contains(part->id)) emit selected(part->id);
         if (part->locked) return;

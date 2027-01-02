@@ -40,6 +40,31 @@ pub(super) fn undefined_objects(scene: &Scene) -> Value {
 pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Option<Value> {
     let items = &scene.document().objects;
     match &d.kind {
+        Kind::Region { spec, inputs } => {
+            let region = scene.region_geometry(&d.name);
+            let form = match spec {
+                graphtype::RegionSpec::Boolean(op) => {
+                    json!({"operation":op.name(),"operands":inputs})
+                }
+                graphtype::RegionSpec::Inequality {
+                    expression,
+                    relation,
+                } => {
+                    json!({"operation":"inequality","coordinate":inputs[0],"expression":expression.source(),"relation":relation.name()})
+                }
+            };
+            Some(json!({"regionInfo":{
+                "definition":spec.source(inputs),"form":form,"defined":region.is_some(),
+                "components":region.as_ref().map(|r|r.components.len()),
+                "holes":region.as_ref().map(|r|r.holes()),
+                "areaEstimate":region.as_ref().and_then(|r|r.area_estimate()),
+                "resolution":region.as_ref().map(|r|r.resolution),
+                "unresolvedCells":region.as_ref().map(|r|r.unresolved_cells),
+                "unresolvedFraction":region.as_ref().map(|r|r.unresolved_fraction),
+                "incompleteOperands":region.as_ref().is_some_and(|r|r.incomplete_operands),
+                "publishable":region.as_ref().is_some_and(|r|r.publishable())
+            }}))
+        }
         Kind::Path { spec, inputs } => Some(json!({"pathInfo":{
             "definition":spec.source(inputs),"closed":spec.closed,"segments":spec.verbs.iter().map(|v|v.name()).collect::<Vec<_>>(),
             "pointIds":inputs.iter().map(|name| items[name].id).collect::<Vec<_>>(),

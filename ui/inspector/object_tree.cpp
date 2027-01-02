@@ -31,7 +31,7 @@ QString groupKind(const QString &kind) {
     if (kind == "line" || kind == "parallel" || kind == "perpendicular" || kind == "bisector" || kind == "linebisector" ||
         kind == "tangent" || kind == "segment" || kind == "arrow")
         return "lines";
-    if (kind == "triangle" || kind == "path" || kind == "closedpath")
+    if (kind == "triangle" || kind == "path" || kind == "closedpath" || kind == "region")
         return "shapes";
     if (kind == "angle" || kind == "rightangle" || kind == "ticks" || kind == "parallelmark")
         return "marks";
@@ -267,6 +267,14 @@ QMap<QString, QJsonObject> Inspector::coordinateSystems() const {
         if (it->kind == "coords")
             result.insert(nameOf(it.key()), it->numerical["coord"].toObject());
     return result;
+}
+
+QStringList Inspector::regionBoundaryNames() const {
+    QStringList names;
+    for(auto it=byId.cbegin();it!=byId.cend();++it)
+        if(it->kind=="region"||it->kind=="closedpath"||it->kind=="triangle"||it->kind=="circle"||it->kind=="incircle"||it->kind=="circumcircle")
+            names.append(nameOf(it.key()));
+    names.sort();return names;
 }
 
 QStringList Inspector::curveNames() const {
@@ -531,7 +539,7 @@ void Inspector::expandGroups(bool expanded) {
 
 QHash<QString, QString> Inspector::kindLabels() {
     return {
-        {"point", tr("Free point")}, {"triangle", tr("Triangle")}, {"path",tr("Open path")}, {"closedpath",tr("Closed path")}, {"midpoint", tr("Midpoint")},
+        {"point", tr("Free point")}, {"triangle", tr("Triangle")}, {"path",tr("Open path")}, {"closedpath",tr("Closed path")}, {"region",tr("Region")}, {"midpoint", tr("Midpoint")},
         {"circle", tr("Circle")}, {"segment", tr("Segment")}, {"incircle", tr("Incircle")},
         {"circumcircle", tr("Circumcircle")}, {"arrow", tr("Arrow")}, {"formula", tr("Formula")},
         {"text", tr("Text")}, {"line", tr("Line")}, {"intersect", tr("Intersection")},
@@ -608,7 +616,7 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
         }
         QJsonObject numerical;
         for (const auto numericKey : {"value", "expression", "coord", "plot", "slider", "curveLabel",
-                               "geometryValue", "pointExpression", "function", "numericQueries", "pathInfo"})
+                               "geometryValue", "pointExpression", "function", "numericQueries", "pathInfo", "regionInfo"})
             if (row.contains(numericKey)) numerical.insert(numericKey, row[numericKey]);
         auto object = byId.insert(id, Object{item, kind, refs, row["measure"], row["display"].toString(), line, {},
                                             std::move(numerical)});

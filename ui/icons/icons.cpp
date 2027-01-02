@@ -144,7 +144,7 @@ QIcon Icons::object(const QString &kind, const QColor &color) {
         return result;
     };
     static constexpr std::pair<QStringView, Shape> shapes[] = {
-        {u"segment", Segment}, {u"path", Bezier}, {u"closedpath", Polygon}, {u"arrow", Arrow}, {u"formula", Formula}, {u"text", Text},
+        {u"segment", Segment}, {u"path", Bezier}, {u"closedpath", Polygon}, {u"region", Polygon}, {u"arrow", Arrow}, {u"formula", Formula}, {u"text", Text},
         {u"axis", Axis}, {u"legend", Legend}, {u"measure", Measure},
         {u"scalar", Formula}, {u"geometryvalue", Formula}, {u"function", Formula}, {u"expressionpoint", Point}, {u"coords", Axis}, {u"plot", Line},
         {u"slider", Formula}, {u"parametric", Line}, {u"polar", Line}, {u"conic", Circle}, {u"implicit", Line}, {u"curvelabel", Formula},

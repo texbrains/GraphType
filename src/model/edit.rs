@@ -40,6 +40,11 @@ pub enum Edit {
         name: String,
         expressions: Vec<String>,
     },
+    #[serde(rename = "setRegion")]
+    SetRegion {
+        name: String,
+        definition: String,
+    },
     #[serde(rename = "setPath")]
     SetPath {
         name: String,
@@ -152,6 +157,14 @@ impl Scene {
             Edit::SetExpressionPoint { name, expressions } => {
                 self.editable(&name)?;
                 let source = syntax::set_expression_point(&self.doc.source, &name, &expressions)?;
+                if source == self.doc.source {
+                    return Ok(());
+                }
+                source
+            }
+            Edit::SetRegion { name, definition } => {
+                self.editable(&name)?;
+                let source = syntax::set_region(&self.doc.source, &name, &definition)?;
                 if source == self.doc.source {
                     return Ok(());
                 }

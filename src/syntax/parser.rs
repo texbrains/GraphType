@@ -160,6 +160,52 @@ fn arguments_with_limit(
     Err(msg::missing(')'))
 }
 
+fn region_construction(
+    source: &str,
+    range: Range<usize>,
+    function: &str,
+) -> Result<NumericParts, String> {
+    use crate::{RegionOp, RegionSpec, Relation, MAX_REGION_INPUTS};
+    let parts = arguments_with_limit(source, range, MAX_REGION_INPUTS, msg::region_syntax)?;
+    let mut arguments = Vec::new();
+    let mut inputs = Vec::new();
+    let spec = if function == "inequality" {
+        if parts.len() != 3 {
+            return Err(msg::region_syntax().into());
+        }
+        identifier(&source[parts[0].clone()])?;
+        inputs.push(source[parts[0].clone()].to_owned());
+        arguments.push(parts[0].clone());
+        let expression = crate::numeric::Expr::parse_with_calls(&source[parts[1].clone()])?;
+        for (name, span, _) in expression.plane_references() {
+            identifier(name)?;
+            inputs.push(name.to_owned());
+            arguments.push(parts[1].start + span.start..parts[1].start + span.end);
+        }
+        let relation = Relation::parse(&source[parts[2].clone()]).ok_or_else(msg::region_syntax)?;
+        RegionSpec::Inequality {
+            expression,
+            relation,
+        }
+    } else {
+        let op = RegionOp::parse(function).ok_or_else(msg::region_syntax)?;
+        if !op.accepts(parts.len()) {
+            return Err(msg::region_syntax().into());
+        }
+        for p in &parts {
+            identifier(&source[p.clone()])?;
+            inputs.push(source[p.clone()].to_owned());
+            arguments.push(p.clone());
+        }
+        RegionSpec::Boolean(op)
+    };
+    Ok(NumericParts {
+        kind: Kind::Region { spec, inputs },
+        arguments,
+        edit_fields: parts,
+    })
+}
+
 fn path_construction(
     source: &str,
     range: Range<usize>,
@@ -462,6 +508,23 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
     let name = take('=')?;
     identifier(&source[name.clone()])?;
     let function = &source[take('(')?];
+    if function == "inequality" || crate::RegionOp::parse(function).is_some() {
+        let NumericParts {
+            kind,
+            arguments,
+            edit_fields,
+        } = region_construction(source, start..code.end, function)?;
+        return Ok(Line {
+            declaration: Declaration {
+                name: source[name.clone()].into(),
+                kind,
+                line: number,
+            },
+            name,
+            arguments,
+            edit_fields,
+        });
+    }
     if matches!(function, "path" | "polyline" | "polygon" | "bezier") {
         let NumericParts {
             kind,

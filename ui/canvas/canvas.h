@@ -128,6 +128,7 @@ private:
         QBrush fill;
         QPolygonF vertices;
         QPainterPath geometryPath;
+        bool region=false;
         QList<QLineF> controlGuides;
         QList<QPolygonF> strokes;
         QPolygonF tail;

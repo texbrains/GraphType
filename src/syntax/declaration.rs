@@ -117,6 +117,10 @@ pub enum Kind {
     CurveLabel {
         inputs: [String; 2],
     },
+    Region {
+        spec: crate::RegionSpec,
+        inputs: Vec<String>,
+    },
     Path {
         spec: crate::PathSpec,
         inputs: Vec<String>,
@@ -175,7 +179,8 @@ impl Kind {
             | Self::Polar { inputs, .. }
             | Self::Conic { inputs, .. }
             | Self::Implicit { inputs, .. }
-            | Self::Path { inputs, .. } => inputs,
+            | Self::Path { inputs, .. }
+            | Self::Region { inputs, .. } => inputs,
             Self::CurveLabel { inputs } => inputs,
             Self::Coordinates { origin, .. } => std::slice::from_ref(origin),
             Self::GeometryValue { target, .. } => std::slice::from_ref(target),
@@ -232,6 +237,16 @@ impl Kind {
         })
     }
 
+    pub fn is_region_boundary(&self) -> bool {
+        matches!(
+            self,
+            Self::Region { .. }
+                | Self::Triangle(_)
+                | Self::Circle(_)
+                | Self::Incircle(_)
+                | Self::Circumcircle(_)
+        ) || matches!(self,Self::Path{spec,..} if spec.closed)
+    }
     pub fn is_point(&self) -> bool {
         matches!(
             self,
@@ -304,7 +319,11 @@ impl Kind {
                 .flat_map(|e| e.references(None))
                 .nth(index - 1)
                 .is_some_and(|(_, _, call)| call),
-            Self::Implicit { expression, .. } if index > 0 => expression
+            Self::Implicit { expression, .. }
+            | Self::Region {
+                spec: crate::RegionSpec::Inequality { expression, .. },
+                ..
+            } if index > 0 => expression
                 .plane_references()
                 .nth(index - 1)
                 .is_some_and(|(_, _, call)| call),
@@ -336,7 +355,11 @@ impl Kind {
                 None,
             ],
             Self::Conic { expressions, .. } => std::array::from_fn(|i| expressions.get(i)),
-            Self::Implicit { expression, .. } => [Some(expression), None, None, None, None, None],
+            Self::Implicit { expression, .. }
+            | Self::Region {
+                spec: crate::RegionSpec::Inequality { expression, .. },
+                ..
+            } => [Some(expression), None, None, None, None, None],
             _ => [None; 6],
         }
     }
@@ -370,6 +393,39 @@ impl Kind {
             Self::Circle(_) | Self::Incircle(_) | Self::Circumcircle(_)
         );
         match (self, index) {
+            (
+                Self::Region {
+                    spec: crate::RegionSpec::Inequality { .. },
+                    ..
+                },
+                0,
+            ) => {
+                if !matches!(target, Self::Coordinates { .. }) {
+                    return Err(msg::not_coordinate_system(name));
+                }
+            }
+            (
+                Self::Region {
+                    spec: crate::RegionSpec::Inequality { .. },
+                    ..
+                },
+                1..,
+            ) => {
+                if !target.is_scalar() {
+                    return Err(msg::not_scalar(name));
+                }
+            }
+            (
+                Self::Region {
+                    spec: crate::RegionSpec::Boolean(_),
+                    ..
+                },
+                _,
+            ) => {
+                if !target.is_region_boundary() {
+                    return Err(msg::not_region_boundary(name));
+                }
+            }
             (Self::Legend { .. }, 1..) => {} // Swatches reference appearance, not geometry.
             (Self::Coordinates { .. }, _) => {
                 if !matches!(target, Self::Point(..)) {

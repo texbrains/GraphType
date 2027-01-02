@@ -9,6 +9,8 @@ pub(super) struct ResultShape {
     pub(super) shape: Option<Shape>,
     pub(super) warning: Option<Warning>,
     pub(super) bound: Option<Arc<BoundFunction>>,
+    pub(super) path: Option<Arc<kurbo::BezPath>>,
+    pub(super) region: Option<Arc<crate::RegionGeometry>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -24,6 +26,7 @@ pub(super) enum Warning {
     GeometryValueUndefined,
     ConicParameters,
     PathDegenerate,
+    Region(crate::RegionError),
     Numeric(&'static str),
 }
 
@@ -41,6 +44,9 @@ impl Warning {
             Self::GeometryValueUndefined => "geometry_value_undefined",
             Self::ConicParameters => "conic_parameters",
             Self::PathDegenerate => "path_degenerate",
+            Self::Region(crate::RegionError::Budget) => "region_budget",
+            Self::Region(crate::RegionError::Precision) => "region_precision",
+            Self::Region(crate::RegionError::Undefined) => "region_domain",
             Self::Numeric(code) => code,
         }
     }
@@ -58,6 +64,9 @@ impl Warning {
             Self::GeometryValueUndefined => msg::geometry_value_undefined(),
             Self::ConicParameters => msg::conic_parameters(),
             Self::PathDegenerate => msg::path_degenerate(),
+            Self::Region(crate::RegionError::Budget) => msg::region_budget(),
+            Self::Region(crate::RegionError::Precision) => msg::region_precision(),
+            Self::Region(crate::RegionError::Undefined) => msg::region_domain(),
             Self::Numeric(code) => crate::numeric::EvalError::generic_message(code),
         }
     }
@@ -79,6 +88,8 @@ impl Construction {
                 shape: None,
                 warning: Some(Warning::Unstable),
                 bound: None,
+                path: None,
+                region: None,
             };
         }
         result
@@ -104,6 +115,8 @@ impl Construction {
         };
         let mut warning = None;
         let mut bound = None;
+        let mut path = None;
+        let mut region = None;
         let shape = match kind {
             Kind::Point(x, y) => Some(Shape::Point((*x, *y))),
             Kind::Path { spec, inputs } => {
@@ -111,11 +124,81 @@ impl Construction {
                     .iter()
                     .map(|name| point(name))
                     .collect::<Option<Vec<_>>>()?;
-                if spec.build(&points).is_some() {
+                if let Some(value) = spec.build(&points) {
+                    path = Some(Arc::new(value));
                     Some(Shape::Path)
                 } else {
                     warning = Some(Warning::PathDegenerate);
                     None
+                }
+            }
+            Kind::Region { spec, inputs } => {
+                use crate::{RegionError, RegionGeometry, RegionSpec};
+                let boundary = |name: &str| -> Option<Result<RegionGeometry, RegionError>> {
+                    Some(match self.shape(name)? {
+                        Shape::Region => Ok((*self.region(name)?).clone()),
+                        Shape::Path => RegionGeometry::from_path(self.path(name)?.as_ref()),
+                        Shape::Circle(c) => RegionGeometry::from_circle(c.center, c.radius),
+                        Shape::Triangle(c) => RegionGeometry::from_triangle(c),
+                        _ => Err(RegionError::Undefined),
+                    })
+                };
+                let result = match spec {
+                    RegionSpec::Boolean(op) => {
+                        let mut values = inputs
+                            .iter()
+                            .map(|name| boundary(name))
+                            .collect::<Option<Vec<_>>>()?
+                            .into_iter();
+                        let seed = values.next().expect("region operand");
+                        seed.and_then(|first| {
+                            values
+                                .try_fold(first, |a, value| value.and_then(|b| a.combine(&b, *op)))
+                        })
+                    }
+                    RegionSpec::Inequality {
+                        expression,
+                        relation,
+                    } => {
+                        let Shape::Coordinates(cs) = self.shape(&inputs[0])? else {
+                            return None;
+                        };
+                        if !inputs[1..].iter().all(numeric_available) {
+                            return None;
+                        }
+                        match expression.expanded_node_count(function) {
+                            Some(cost) => crate::geometry::inequality(
+                                cs,
+                                *relation,
+                                cost,
+                                |(x, y)| {
+                                    expression
+                                        .eval_local_with_functions(
+                                            "x",
+                                            x,
+                                            |n| if n == "y" { Some(y) } else { scalar(n) },
+                                            function,
+                                        )
+                                        .ok()
+                                },
+                                |x, y| {
+                                    expression
+                                        .enclosure_region_with_functions(x, y, scalar, function)
+                                },
+                            ),
+                            None => Err(RegionError::Budget),
+                        }
+                    }
+                };
+                match result {
+                    Ok(value) => {
+                        region = Some(Arc::new(value));
+                        Some(Shape::Region)
+                    }
+                    Err(error) => {
+                        warning = Some(Warning::Region(error));
+                        None
+                    }
                 }
             }
             Kind::NamedFunction { expression, inputs } => {
@@ -374,6 +457,8 @@ impl Construction {
             shape,
             warning,
             bound,
+            path,
+            region,
         })
     }
 }

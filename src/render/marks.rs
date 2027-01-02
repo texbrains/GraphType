@@ -151,6 +151,33 @@ pub(super) fn project_path(
         .ok_or_else(|| msg::point_projection(&decl.name))
 }
 
+pub(super) fn project_region(
+    scene: &Scene,
+    frame: Frame,
+    order: usize,
+) -> Result<kurbo::BezPath, String> {
+    let name = &scene.decls[order].name;
+    let region = scene
+        .region_geometry(name)
+        .ok_or_else(|| msg::region_undefined(name))?;
+    let mut path = kurbo::BezPath::new();
+    for ring in region.components.iter().flatten() {
+        for (i, &point) in ring.iter().enumerate() {
+            let p = frame.project(point);
+            if !p.0.is_finite() || !p.1.is_finite() {
+                return Err(msg::point_projection(name));
+            }
+            if i == 0 {
+                path.move_to(p)
+            } else {
+                path.line_to(p)
+            }
+        }
+        path.close_path();
+    }
+    Ok(path)
+}
+
 pub(super) fn project_mark(
     scene: &Scene,
     frame: Frame,
@@ -193,6 +220,39 @@ pub(super) fn project_mark(
         | Shape::FunctionDefinition => {
             unreachable!("handled by numerical display")
         }
+        Shape::Region => {
+            use kurbo::{PathSeg, Shape as _};
+            let path = project_region(scene, frame, order)?;
+            if path.elements().is_empty() {
+                return Ok(None);
+            }
+            let b = path.bounding_box();
+            // Label avoidance only; no approximation is used for actual fill,
+            // boundary hit testing, or export.
+            let stride = (path.elements().len() / 512).max(1);
+            for (i, segment) in path.segments().enumerate() {
+                if let PathSeg::Line(line) = segment {
+                    if i % stride == 0 && line.p0 != line.p1 {
+                        obstacles.push(Obstacle::Edge(
+                            (line.p0.x, line.p0.y),
+                            (line.p1.x, line.p1.y),
+                            width / 2.,
+                        ));
+                    }
+                }
+            }
+            (
+                0,
+                [b.x0 - pad, b.y0 - pad, b.x1 + pad, b.y1 + pad],
+                Paint::Path {
+                    path: path.elements().to_vec(),
+                    region: true,
+                    stroke: color.clone(),
+                    width,
+                    fill: item.style.fill.clone().unwrap_or_else(|| "#d9e6fb".into()),
+                },
+            )
+        }
         Shape::Path => {
             use kurbo::{ParamCurve, Shape as _};
             let crate::Kind::Path { spec, .. } = &decl.kind else {
@@ -222,6 +282,7 @@ pub(super) fn project_mark(
                 [bbox.x0 - pad, bbox.y0 - pad, bbox.x1 + pad, bbox.y1 + pad],
                 Paint::Path {
                     path: path.elements().to_vec(),
+                    region: false,
                     stroke: color.clone(),
                     width,
                     fill: if spec.closed { fill() } else { "none".into() },

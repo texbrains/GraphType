@@ -167,6 +167,7 @@ struct LocalRange<'a> {
     interval: Interval,
     second: Option<(&'a str, Interval)>,
     tight_trig: bool,
+    tight_sign: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -285,6 +286,35 @@ fn binary(op: Binary, a: Interval, b: Interval) -> Enclosure {
     }
 }
 
+// Exact sign implications remove artificial negative/positive subnormal
+// bounds at zero, without assuming sign from finite probes. Only the region
+// enclosure uses this tightening; legacy curve sampling is unchanged.
+fn binary_sign(op: Binary, a: Interval, b: Interval, tight: bool) -> Enclosure {
+    let result = binary(op, a, b);
+    if !tight {
+        return result;
+    }
+    let Enclosure::Defined(mut v) = result else {
+        return result;
+    };
+    let same = (a.lo >= 0. && b.lo >= 0.) || (a.hi <= 0. && b.hi <= 0.);
+    let opposite = (a.lo >= 0. && b.hi <= 0.) || (a.hi <= 0. && b.lo >= 0.);
+    let (nonnegative, nonpositive) = match op {
+        Binary::Add => (a.lo >= -b.lo, a.hi <= -b.hi),
+        Binary::Subtract => (a.lo >= b.hi, a.hi <= b.lo),
+        Binary::Multiply | Binary::Divide => (same, opposite),
+        Binary::Power if b.is_exact() && b.lo.fract() == 0. && b.lo % 2. == 0. => (true, false),
+        _ => (false, false),
+    };
+    if nonnegative {
+        v.lo = v.lo.max(0.)
+    }
+    if nonpositive {
+        v.hi = v.hi.min(0.)
+    }
+    Enclosure::Defined(v)
+}
+
 fn unary(function: Function, x: Interval, tight_trig: bool) -> Enclosure {
     if x.is_exact() {
         return Enclosure::from_value(function.unary(x.lo));
@@ -396,6 +426,7 @@ impl Expr {
             interval: x,
             second: None,
             tight_trig: local != "x",
+            tight_sign: false,
         };
         match self.enclose(self.root, local, &resolve, &functions, &mut remaining) {
             Enclosure::Defined(v) => (Continuity::Continuous, Some([v.lo, v.hi])),
@@ -413,6 +444,27 @@ impl Expr {
         resolve: impl Fn(&str) -> Option<f64>,
         functions: impl Fn(&str) -> Option<Arc<BoundFunction>>,
     ) -> (Continuity, Option<[f64; 2]>) {
+        self.enclosure_box_mode(x, y, resolve, functions, false)
+    }
+
+    pub(crate) fn enclosure_region_with_functions(
+        &self,
+        x: [f64; 2],
+        y: [f64; 2],
+        resolve: impl Fn(&str) -> Option<f64>,
+        functions: impl Fn(&str) -> Option<Arc<BoundFunction>>,
+    ) -> (Continuity, Option<[f64; 2]>) {
+        self.enclosure_box_mode(x, y, resolve, functions, true)
+    }
+
+    fn enclosure_box_mode(
+        &self,
+        x: [f64; 2],
+        y: [f64; 2],
+        resolve: impl Fn(&str) -> Option<f64>,
+        functions: impl Fn(&str) -> Option<Arc<BoundFunction>>,
+        tight_sign: bool,
+    ) -> (Continuity, Option<[f64; 2]>) {
         let (Some(x), Some(y)) = (Interval::new(x[0], x[1]), Interval::new(y[0], y[1])) else {
             return (Continuity::Uncertain, None);
         };
@@ -422,6 +474,7 @@ impl Expr {
             interval: x,
             second: Some(("y", y)),
             tight_trig: false,
+            tight_sign,
         };
         match self.enclose(self.root, local, &resolve, &functions, &mut remaining) {
             Enclosure::Defined(v) => (Continuity::Continuous, Some([v.lo, v.hi])),
@@ -475,7 +528,9 @@ impl Expr {
                 }
                 let b = self.enclose(*b, local, resolve, functions, remaining);
                 match (a, b) {
-                    (Enclosure::Defined(a), Enclosure::Defined(b)) => binary(*op, a, b),
+                    (Enclosure::Defined(a), Enclosure::Defined(b)) => {
+                        binary_sign(*op, a, b, local.tight_sign)
+                    }
                     (_, Enclosure::Undefined) => Enclosure::Undefined,
                     _ => Enclosure::Uncertain,
                 }
@@ -500,6 +555,7 @@ impl Expr {
                         interval: argument,
                         second: None,
                         tight_trig: local.tight_trig,
+                        tight_sign: local.tight_sign,
                     },
                     capture,
                     no_calls,

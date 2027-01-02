@@ -88,6 +88,13 @@ fn captures_local(kind: &Kind, from: &str, to: &str) -> bool {
             | (Kind::Polar { .. }, "theta")
             | (Kind::Function { .. }, "x")
             | (Kind::Implicit { .. }, "x" | "y")
+            | (
+                Kind::Region {
+                    spec: crate::RegionSpec::Inequality { .. },
+                    ..
+                },
+                "x" | "y"
+            )
     );
     matching_scope
         && from != to
@@ -407,6 +414,40 @@ pub fn set_path(source: &str, name: &str, definition: &str) -> Result<String, St
         .map_err(|error| msg::line(line.declaration.line, error))?;
     if !matches!(parsed.declaration.kind, Kind::Path { .. }) {
         return Err(msg::line(line.declaration.line, msg::path_syntax()));
+    }
+    if parsed.declaration.kind == line.declaration.kind {
+        return Ok(source.to_owned());
+    }
+    let tail = &source[line.name.end..];
+    let end = tail.find('\n').unwrap_or(tail.len());
+    let code = &tail[..end];
+    let code = &code[..delimiter_at(code, '#').unwrap_or(code.len())];
+    let after = code.find('=').expect("parsed declaration") + 1;
+    let rhs = &code[after..];
+    let start = line.name.end + after + rhs.len() - rhs.trim_start().len();
+    let end = start + rhs.trim().len();
+    let mut result = source.to_owned();
+    result.replace_range(start..end, definition);
+    check_source_budget(result.len())?;
+    Ok(result)
+}
+
+/// Replace the region definition while retaining the object identity.
+pub fn set_region(source: &str, name: &str, definition: &str) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let line = find(&lines, name)?;
+    if !matches!(line.declaration.kind, Kind::Region { .. }) {
+        return Err(msg::line(line.declaration.line, msg::not_region(name)));
+    }
+    let definition = definition.trim();
+    if definition.contains('#') || definition.chars().any(|c| c.is_control() && c != '\t') {
+        return Err(msg::line(line.declaration.line, msg::region_syntax()));
+    }
+    let candidate = format!("{name}={definition}");
+    let parsed = super::parser::read_line(&candidate, 0..candidate.len(), line.declaration.line)
+        .map_err(|error| msg::line(line.declaration.line, error))?;
+    if !matches!(parsed.declaration.kind, Kind::Region { .. }) {
+        return Err(msg::line(line.declaration.line, msg::region_syntax()));
     }
     if parsed.declaration.kind == line.declaration.kind {
         return Ok(source.to_owned());

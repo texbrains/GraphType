@@ -121,8 +121,8 @@ StyleEditor::StyleEditor(const QString &name, const QString &kind, const QJsonOb
             arrow->addItem(sample(Qt::SolidLine, "open"), tr("Open end"), "open");
             arrow->addItem(sample(Qt::SolidLine), tr("None"), "none");
             arrow->setCurrentIndex(arrow->findData(style["arrow"].toString("end")));
-        } else if (kind == "circle" || kind == "incircle" || kind == "circumcircle" || kind == "triangle" || kind == "closedpath") {
-            addColor(tr("Fill"), "fill", style["fill"].toString("none"));
+        } else if (kind == "circle" || kind == "incircle" || kind == "circumcircle" || kind == "triangle" || kind == "closedpath" || kind=="region") {
+            addColor(tr("Fill"), "fill", style["fill"].toString(kind=="region"?"#d9e6fb":"none"));
             auto *fillOpacity = number(tr("Fill opacity"), "fillOpacity", 1., 0., 100., 5., 100.);
             fillOpacity->setSuffix("%");
             form->addRow(tr("Fill opacity"), fillOpacity);

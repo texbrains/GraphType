@@ -301,6 +301,7 @@ pub(crate) fn write_in<'a>(
                 stroke,
                 width,
                 fill,
+                ..
             } => {
                 use kurbo::{PathEl::*, QuadBez};
                 let ink = color(&mut colors, stroke);
@@ -310,6 +311,9 @@ pub(crate) fn write_in<'a>(
                 for &e in path {
                     match e {
                         MoveTo(p) => {
+                            if !geometry.is_empty() {
+                                geometry.push(' ');
+                            }
                             write!(geometry, "{}", position(p.x, p.y)?).unwrap();
                             last = p;
                         }

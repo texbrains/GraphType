@@ -19,6 +19,8 @@
 #include <QCheckBox>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QSignalSpy>
+#include <QTest>
 #include <QTextBlock>
 #include <algorithm>
 #include <cmath>
@@ -997,4 +999,94 @@ void checkNumericalDialogs() {
     checkLiveNativePreview();
     qApp->setOrganizationName(oldOrganization);
     QSettings::setDefaultFormat(oldFormat);
+}
+
+
+void checkRegionDialogs() {
+    // Verify the actual retained compound path, not just the export bytes.
+    Session engine;
+    Canvas canvas(nullptr);
+    canvas.resize(900,640);canvas.setAttribute(Qt::WA_DontShowOnScreen);canvas.show();
+    const auto drawing=request(engine,{{"op","new"},{"source","O=(0,0)\nA=(4,0)\nB=(2,0)\nc=circle(O,A)\nd=circle(O,B)\nr=region(c,d)"}});
+    check(drawing["ok"].toBool(),"Region drawing failed");
+    QJsonArray edits;
+    for(const QString &name:{"O","A","B","c","d"})edits.append(QJsonObject{{"op","visibility"},{"name",name},{"visible",false}});
+    check(request(engine,{{"op","batch"},{"edits",edits}})["ok"].toBool(),"Cannot hide region inputs");
+    const auto frame=request(engine,{{"op","inspect"}});
+    check(canvas.display(frame),"Compound native region frame rejected");
+    const auto id=frame["document"].toObject()["objects"].toObject()["r"].toObject()["id"].toInteger();
+    const auto center=canvas.toWidget({450,320});
+    const auto scale=frame["scale"].toDouble();
+    QSignalSpy selected(&canvas,&Canvas::selected);
+    auto click=[&](QPointF at){QTest::mouseClick(&canvas,Qt::LeftButton,Qt::NoModifier,at.toPoint());};
+    click(center);
+    check(!selected.isEmpty()&&selected.last()[0].toLongLong()==0,"Hole incorrectly hit as filled region");
+    click(canvas.toWidget({450+3*scale,320}));
+    check(selected.last()[0].toLongLong()==id,"Filled annulus did not hit");
+
+    Studio studio;
+    studio.setAttribute(Qt::WA_DontShowOnScreen,QApplication::platformName()!="offscreen");
+    studio.show();waitIdle(studio);
+    auto *panel=studio.findChild<Inspector*>();
+    auto *source=panel->source;
+    auto run=[&](const char *name){
+        auto *action=studio.findChild<QAction*>(name);
+        check(action&&action->isEnabled(),"Region test command unavailable");
+        action->trigger();waitIdle(studio);
+    };
+    source->setPlainText("O=(0,0)\ncs=coords(O,-4,4,-4,4,1,1)\nA=(0,0)\nB=(4,0)\nC=(4,4)\nD=(0,4)\nE=(2,2)\nF=(6,2)\nG=(6,6)\nH=(2,6)\np=polygon(A,B,C,D)\nq=polygon(E,F,G,H)");
+    run("apply");
+    auto *dialog=openMath(studio,8);
+    enter(dialog,"regionName","disk");
+    enter(dialog,"regionExpression","x^2+y^2-1");
+    auto *coord=dialog->findChild<QComboBox*>("regionCoordinate");
+    coord->setCurrentIndex(coord->findData("cs"));
+    insert(dialog,studio);
+    check(source->sourceText().contains("disk = inequality(cs, x^2+y^2-1, le)"),"Region math creation failed");
+    const auto count=objectCount(panel->objects);
+    dialog=openMath(studio,8);
+    enter(dialog,"regionName","cut");
+    auto *op=dialog->findChild<QComboBox*>("regionOperation");
+    op->setCurrentIndex(op->findData("difference"));
+    dialog->findChild<QComboBox*>("regionOperand0")->setCurrentText("p");
+    dialog->findChild<QComboBox*>("regionOperand1")->setCurrentText("q");
+    auto *hide=dialog->findChild<QCheckBox*>("regionHideInputs");
+    check(hide&&hide->isChecked()&&hide->isVisible(),"Region input visibility choice missing");
+    insert(dialog,studio);
+    check(source->sourceText().contains("cut = difference(p, q)")&&objectCount(panel->objects)==count+1,
+          "Boolean region creation failed");
+    const auto cutId=objectItem(panel->objects,"cut")->data(0,Qt::UserRole).toLongLong();
+    check(panel->selectedNames()==QStringList{"cut"},"Boolean result not selected");
+    QTemporaryDir folder;check(folder.isValid(),"Region fixture directory unavailable");
+    const auto file=folder.filePath("regions.gtype");
+    check(fileAction(studio,&Studio::saveFile,file),"Region file save failed");
+    QFile saved(file);check(saved.open(QIODevice::ReadOnly),"Region document missing");
+    const auto doc=QJsonDocument::fromJson(saved.readAll()).object();
+    saved.close();
+    check(doc["objects"].toObject()["p"].toObject()["hidden"].toBool()&&doc["objects"].toObject()["q"].toObject()["hidden"].toBool(),
+          "Region creation did not honor hide-inputs option");
+    auto *edit=panel->findChild<QPushButton*>("curveEdit");
+    check(edit&&edit->isVisible(),"Region editor unavailable");
+    edit->click();
+    dialog=panel->findChild<QDialog*>("regionEditDialog");
+    check(dialog&&dialog->isVisible(),"Region property dialog missing");
+    const auto shot=qEnvironmentVariable("GRAPHTYPE_REGION_SCREENSHOT");
+    if(!shot.isEmpty())check(dialog->grab().save(shot+"-edit.png"),"Region dialog screenshot failed");
+    op=dialog->findChild<QComboBox*>("regionOperation");
+    op->setCurrentIndex(op->findData("union"));
+    dialog->findChild<QComboBox*>("regionOperand0")->setCurrentText("p");
+    dialog->findChild<QComboBox*>("regionOperand1")->setCurrentText("q");
+    dialog->findChild<QPushButton*>("regionApply")->click();
+    waitIdle(studio);
+    check(source->sourceText().contains("cut = union(p, q)")&&objectItem(panel->objects,"cut")->data(0,Qt::UserRole).toLongLong()==cutId,
+          "Region editor failed to retain identity");
+    run("undo");
+    check(source->sourceText().contains("cut = difference(p, q)"),"Region undo failed");
+    check(fileAction(studio,&Studio::saveFile,file)&&fileAction(studio,&Studio::openFile,file),"Region save/re-open failed");
+    const auto svg=folder.filePath("region.svg");
+    std::optional<bool> exported;
+    studio.exportFile(svg,"svg",[&](bool ok){exported=ok;});
+    waitFor([&]{return exported.has_value();},"Region export timeout");
+    check(*exported,"Region vector export failed");
+    if(!shot.isEmpty())check(studio.findChild<Canvas*>()->grab().save(shot+"-canvas.png"),"Region canvas screenshot failed");
 }

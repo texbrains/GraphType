@@ -5,6 +5,7 @@
 #include "expression_input.h"
 #include "math_preview.h"
 #include "plane_curve_fields.h"
+#include "region_input.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -186,11 +187,11 @@ struct CoordinateFields {
 class MathDialog final : public QDialog {
 public:
     MathDialog(QWidget *parent, const QSet<QString> &used, const QStringList &points, const QStringList &freePoints,
-               const QMap<QString, QJsonObject> &systems, const QStringList &curves, const QString &selected,
+               const QMap<QString, QJsonObject> &systems, const QStringList &curves, const QStringList &boundaries, const QString &selected,
                const QMap<QString, QStringList> &queries, const QStringList &values, const QStringList &functions,
                std::function<void(const QJsonObject &, QLabel *)> previewRequest)
         : QDialog(parent), existing(used), coordinates("coords", freePoints, used, selected),
-          plotCoordinates("plotCoords", freePoints, used, selected) {
+          plotCoordinates("plotCoords", freePoints, used, selected), regionCoordinates("regionCoords",freePoints,used,selected) {
         setObjectName("mathDialog");
         setWindowTitle(Studio::tr("Math objects"));
         auto *layout = new QVBoxLayout(this);
@@ -445,6 +446,25 @@ public:
                                {"expressions", QJsonArray{functionExpression->text().trimmed()}}};
         }, previewRequest);
         tabs->addTab(functionPage, Studio::tr("Named function"));
+        auto *regionPage=new QWidget;
+        auto *regionForm=new QFormLayout(regionPage);
+        regionName=field("regionName",nextName("R",used));
+        regionForm->addRow(Studio::tr("Region name"),regionName);
+        regionInput=new RegionInput(boundaries,systems.keys(),values,functions,true,selected);
+        regionForm->addRow(regionInput);
+        auto *regionGroup=new QGroupBox(Studio::tr("New coordinate system"));
+        auto *regionLayout=new QVBoxLayout(regionGroup);
+        regionLayout->addWidget(regionCoordinates.widget);
+        regionForm->addRow(regionGroup);
+        auto updateRegion=[this,regionGroup]{
+            regionGroup->setVisible(regionInput->isInequality()&&regionInput->coordinate->currentData().toString().isEmpty());
+        };
+        connect(regionInput->operation,&QComboBox::currentIndexChanged,this,updateRegion);
+        connect(regionInput->coordinate,&QComboBox::currentIndexChanged,this,updateRegion);
+        updateRegion();
+        auto *regionScroll=new QScrollArea;
+        regionScroll->setWidgetResizable(true);regionScroll->setFrameShape(QFrame::NoFrame);regionScroll->setWidget(regionPage);
+        tabs->addTab(regionScroll,Studio::tr("Regions"));
         systemChanged();
         layout->addWidget(tabs);
         error = new QLabel;
@@ -470,6 +490,8 @@ public:
         // Start with the plot page when a coordinate system is selected.
         if (systems.contains(selected))
             tabs->setCurrentIndex(2);
+        else if (boundaries.contains(selected))
+            tabs->setCurrentIndex(8);
         else if (queries.contains(selected))
             tabs->setCurrentIndex(5);
         resize(520, 580);
@@ -477,9 +499,11 @@ public:
 
     QString declarations;
     QString primary;
+    QStringList hiddenOperands;
 
 private:
     QString build() {
+        hiddenOperands.clear();
         QSet<QString> used = existing;
         QStringList lines;
         if (tabs->currentIndex() == 0) {
@@ -534,6 +558,17 @@ private:
             const auto expression = functionExpression->text().trimmed();
             if (auto e = checkExpression(expression); !e.isEmpty()) return e;
             lines << QString("%1 = function(x, %2)").arg(primary, expression);
+        } else if(tabs->currentIndex()==8) {
+            primary=regionName->text().trimmed();
+            if(auto e=checkName(primary,used);!e.isEmpty())return e;
+            auto coord=regionInput->coordinate->currentData().toString();
+            if(regionInput->isInequality()&&coord.isEmpty())
+                if(auto e=regionCoordinates.build(lines,coord,used);!e.isEmpty())return e;
+            QString regionError;
+            const auto definition=regionInput->definition(coord,regionError);
+            if(!regionError.isEmpty())return regionError;
+            lines<<primary+" = "+definition;
+            hiddenOperands=regionInput->hiddenOperands();
         } else {
             primary = plotName->text().trimmed();
             if (auto e = checkName(primary, used); !e.isEmpty())
@@ -578,7 +613,9 @@ private:
     }
 
     const QSet<QString> existing;
-    CoordinateFields coordinates, plotCoordinates;
+    CoordinateFields coordinates, plotCoordinates, regionCoordinates;
+    RegionInput *regionInput;
+    QLineEdit *regionName;
     QTabWidget *tabs;
     QLineEdit *scalarName, *scalarExpression, *plotName, *plotExpression;
     QComboBox *plotCoordinate, *curveType, *labelAnchor, *labelCurve, *geometryTarget, *geometryAccessor;
@@ -596,7 +633,7 @@ void Studio::showMathDialog() {
         return;
     const auto names = document["objects"].toObject().keys();
     auto *dialog = new MathDialog(this, QSet<QString>(names.cbegin(), names.cend()), panel->pointNames(), panel->freePointNames(),
-                                  panel->coordinateSystems(), panel->curveNames(), panel->nameOf(panel->selectedId()),
+                                  panel->coordinateSystems(), panel->curveNames(), panel->regionBoundaryNames(), panel->nameOf(panel->selectedId()),
                                   panel->geometryQueries(), panel->valueNames(), panel->functionNames(),
                                   [this](const QJsonObject &command, QLabel *target) { previewCurve(command, target); });
     connect(dialog, &QDialog::accepted, this, [this, dialog] {
@@ -604,7 +641,15 @@ void Studio::showMathDialog() {
         const auto name = dialog->primary;
         // A coordinate system and its first plot are one normal source edit.
         // The Rust engine alone parses and evaluates expressions.
-        session.submit({{"op", "append"}, {"source", text}}, [this, text, name](bool ok) {
+        QJsonObject command{{"op","append"},{"source",text}};
+        if(!dialog->hiddenOperands.isEmpty()){
+            QJsonArray edits{command};
+            const auto objects=document["objects"].toObject();
+            for(const auto &operand:dialog->hiddenOperands)
+                if(!objects[operand].toObject()["locked"].toBool())edits.append(QJsonObject{{"op","visibility"},{"name",operand},{"visible",false}});
+            command={{"op","batch"},{"edits",edits}};
+        }
+        session.submit(command, [this, text, name](bool ok) {
             if (ok) {
                 panel->select(document["objects"].toObject().value(name).toObject().value("id").toInteger());
             } else {

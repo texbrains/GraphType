@@ -194,6 +194,11 @@
 </context>
 <context>
     <name>Inspector</name>
+    <message><source>Region</source><translation>区域</translation></message>
+    <message><source>%1 components, %2 holes</source><translation>%1 个连通分量，%2 个孔洞</translation></message>
+    <message><source>Estimated area: %1</source><translation>估计面积：%1</translation></message>
+    <message><source>Edit region…</source><translation>编辑区域…</translation></message>
+    <message><source>The region was rejected. Check the operands and expression.</source><translation>区域未被接受，请检查操作数和表达式。</translation></message>
     <message><source>Open path</source><translation>开放路径</translation></message>
     <message><source>Closed path</source><translation>闭合路径</translation></message>
     <message><source>Path segments</source><translation>路径分段</translation></message>
@@ -1082,6 +1087,10 @@
 </context>
 <context>
     <name>Studio</name>
+    <message><source>Region name</source><translation>区域名称</translation></message>
+    <message><source>Regions</source><translation>区域</translation></message>
+    <message><source>Regions and Boolean operations</source><translation>区域与布尔运算</translation></message>
+    <message><source>Explore inequalities, holes and editable Boolean regions.</source><translation>探索不等式、孔洞和可编辑布尔区域。</translation></message>
     <message><source>Free path</source><translation>自由路径</translation></message>
     <message><source>Closed path</source><translation>闭合路径</translation></message>
     <message><source>Quadratic Bezier</source><translation>二次贝塞尔曲线</translation></message>
@@ -3232,5 +3241,28 @@
         <source>The coordinate-system bounds define the finite plotting window. Parameters may reference named values and sliders.</source>
         <translation>坐标系范围定义有限绘图区域。参数可引用命名数值与滑块。</translation>
     </message>
+</context>
+<context>
+    <name>RegionInput</name>
+    <message><source>Inequality region</source><translation>不等式区域</translation></message>
+    <message><source>Region from closed boundaries</source><translation>从闭合边界构造区域</translation></message>
+    <message><source>Union</source><translation>并集</translation></message>
+    <message><source>Intersection</source><translation>交集</translation></message>
+    <message><source>Difference / cutout</source><translation>差集 / 挖空</translation></message>
+    <message><source>Exclusive or</source><translation>对称差</translation></message>
+    <message><source>Clip to region</source><translation>裁剪到区域</translation></message>
+    <message><source>Operation</source><translation>运算</translation></message>
+    <message><source>Create a coordinate system</source><translation>创建坐标系</translation></message>
+    <message><source>Coordinate system</source><translation>坐标系</translation></message>
+    <message><source>Relation</source><translation>关系</translation></message>
+    <message><source>The coordinate-system bounds define the finite domain. Unresolved cells are diagnosed.</source><translation>坐标系范围确定有限定义域；无法解析的单元将诊断提示。</translation></message>
+    <message><source>Operand count</source><translation>操作数个数</translation></message>
+    <message><source>Operand %1</source><translation>操作数 %1</translation></message>
+    <message><source>Hide input drawings after creating the region</source><translation>创建区域后隐藏输入图形</translation></message>
+    <message><source>The first boundary is the subject; the following boundaries are subtracted.</source><translation>第一个边界为主体，其余边界依次减去。</translation></message>
+    <message><source>Keep the portion of the first region inside the second.</source><translation>保留第一区域位于第二区域内部的部分。</translation></message>
+    <message><source>Choose closed paths, circles, triangles or existing regions.</source><translation>选择闭合路径、圆、三角形或已有区域。</translation></message>
+    <message><source>Choose a coordinate system and enter a one-line expression.</source><translation>请选择坐标系，并输入单行表达式。</translation></message>
+    <message><source>Create or choose closed boundaries first.</source><translation>请先创建或选择闭合边界。</translation></message>
 </context>
 </TS>

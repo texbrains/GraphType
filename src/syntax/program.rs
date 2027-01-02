@@ -99,6 +99,8 @@ pub(super) fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
     let mut offset = 0;
     let mut references = 0;
     let mut coordinate_systems = 0;
+    let mut regions = 0;
+    let mut inequalities = 0;
     let mut numeric_nodes = 0;
     for (index, raw) in source.split_inclusive('\n').enumerate() {
         let start = offset;
@@ -124,6 +126,24 @@ pub(super) fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
                     number,
                     msg::coordinate_system_budget(MAX_COORDINATE_SYSTEMS),
                 ));
+            }
+        }
+        if matches!(line.declaration.kind, Kind::Region { .. }) {
+            regions += 1;
+            if regions > crate::MAX_REGIONS {
+                return Err(msg::line(number, msg::region_limit(crate::MAX_REGIONS)));
+            }
+        }
+        if matches!(
+            line.declaration.kind,
+            Kind::Region {
+                spec: crate::RegionSpec::Inequality { .. },
+                ..
+            }
+        ) {
+            inequalities += 1;
+            if inequalities > 12 {
+                return Err(msg::line(number, msg::inequality_limit(12)));
             }
         }
         numeric_nodes += line

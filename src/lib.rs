@@ -35,3 +35,8 @@ pub use syntax::{Declaration, GeometryAccessor, Kind};
 
 pub use geometry::{PathSpec, PathVerb, MAX_PATH_SEGMENTS};
 pub use plot::{Conic, ConicClass, ConicForm};
+
+pub use geometry::{
+    RegionError, RegionGeometry, RegionOp, RegionSpec, Relation, MAX_REGIONS, MAX_REGION_EDGES,
+    MAX_REGION_INPUTS,
+};

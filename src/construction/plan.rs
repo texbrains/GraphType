@@ -50,6 +50,12 @@ impl Construction {
         self.results[self.index(name)?].shape
     }
 
+    pub fn path(&self, name: &str) -> Option<Arc<kurbo::BezPath>> {
+        self.results[self.index(name)?].path.clone()
+    }
+    pub fn region(&self, name: &str) -> Option<Arc<crate::RegionGeometry>> {
+        self.results[self.index(name)?].region.clone()
+    }
     pub fn bound_function(&self, name: &str) -> Option<Arc<crate::numeric::BoundFunction>> {
         self.results[self.index(name)?].bound.clone()
     }

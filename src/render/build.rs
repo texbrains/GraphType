@@ -31,6 +31,8 @@ fn derived_unavailable(scene: &Scene, roots: &[usize]) -> Vec<(u32, usize, Strin
                     | Kind::Polar { .. }
                     | Kind::Conic { .. }
                     | Kind::Implicit { .. }
+                    | Kind::Path { .. }
+                    | Kind::Region { .. }
             );
             let hidden_label = item.label_hidden
                 && matches!(
@@ -132,6 +134,9 @@ impl DisplayList {
                             Some(("plot_undefined", msg::plot_undefined(name)))
                         }
                         Kind::Path { .. } => Some(("path_undefined", msg::path_undefined(name))),
+                        Kind::Region { .. } => {
+                            Some(("region_undefined", msg::region_undefined(name)))
+                        }
                         Kind::Coordinates { .. } => {
                             Some(("coordinates_undefined", msg::coordinates_undefined(name)))
                         }
@@ -161,6 +166,39 @@ impl DisplayList {
                     });
                 }
                 continue;
+            }
+            if shape == Shape::Region {
+                let r = scene.region_geometry(name).expect("evaluated region");
+                let issue = if r.unresolved_cells > 0 {
+                    Some((
+                        "region_unresolved",
+                        msg::region_unresolved(name, r.unresolved_cells),
+                        !r.publishable(),
+                    ))
+                } else if r.empty() {
+                    Some(("region_empty", msg::region_empty(name), false))
+                } else {
+                    None
+                };
+                if let Some((code, warning, block)) = issue {
+                    let message = msg::line(decl.line, warning);
+                    plot_diagnostics.push((item.id, decl.line, code));
+                    plot_diagnostic_details.push((
+                        item.id,
+                        decl.line,
+                        code,
+                        message.clone(),
+                        block,
+                    ));
+                    if block {
+                        undefined.push(message)
+                    } else {
+                        plot_warnings.push(message)
+                    }
+                }
+                if r.empty() {
+                    continue;
+                }
             }
             if matches!(shape, Shape::Scalar(_) | Shape::FunctionDefinition) {
                 continue; // Scalars and reusable function definitions have no ink.
@@ -209,6 +247,9 @@ impl DisplayList {
                     && (!matches!(shape,Shape::Path) || matches!(&node.ink.body,
                         crate::paint::Paint::Path{path,..}
                         if marks::project_path(scene,frame,order).is_ok_and(|candidate|candidate.elements()==path)))
+                    && (!matches!(shape,Shape::Region) || matches!(&node.ink.body,
+                        crate::paint::Paint::Path{path,..}
+                        if marks::project_region(scene,frame,order).is_ok_and(|candidate|candidate.elements()==path)))
             });
             let mark = if let Some(old) = cached {
                 Graphic {

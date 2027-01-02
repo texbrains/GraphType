@@ -55,6 +55,7 @@ public:
     QStringList functionNames() const;
     QMap<QString, QStringList> geometryQueries() const;
     QStringList curveNames() const;
+    QStringList regionBoundaryNames() const;
     bool isSliderDragging() const { return sliderGesture != 0; }
     void cancelSliderDrag();
     QMap<QString, QJsonObject> coordinateSystems() const;
@@ -131,6 +132,7 @@ private:
     void retranslateNumerical();
     void editCurve();
     void editPath();
+    void editRegion();
     void editExpression();
     double sliderValueAt(int position) const;
     bool sliderEvent(QObject *watched, QEvent *event);

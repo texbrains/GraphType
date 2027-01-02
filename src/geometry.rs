@@ -1,7 +1,14 @@
 //! World-space geometry facade and shared vector operations.
+mod inequality;
 mod path;
+mod region;
+pub(crate) use inequality::inequality;
 pub(crate) use path::serialize_elements;
 pub use path::{PathSpec, PathVerb, MAX_PATH_SEGMENTS};
+pub use region::{
+    RegionError, RegionGeometry, RegionOp, RegionSpec, Relation, MAX_REGIONS, MAX_REGION_EDGES,
+    MAX_REGION_INPUTS,
+};
 mod angle;
 mod axis;
 mod circle;

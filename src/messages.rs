@@ -852,3 +852,56 @@ message!(
     "'{name}' is not an editable path.",
     "“{name}”不是可编辑路径。"
 );
+
+message!(region_syntax, "Use inequality(cs,F,lt|le|gt|ge), region(outer[,holes...]), union(A,B,...), intersection(A,B,...), difference(A,B,...), xor(A,B,...) or clip(A,B). Up to 8 operands.", "请使用 inequality(cs,F,lt|le|gt|ge)、region(外轮廓[,孔洞...])、union(A,B,...)、intersection(A,B,...)、difference(A,B,...)、xor(A,B,...) 或 clip(A,B)。最多 8 个操作数。");
+message!(
+    not_region_boundary(name),
+    "'{name}' is not a closed path, circle, triangle or region.",
+    "“{name}”不是闭合路径、圆、三角形或区域。"
+);
+message!(
+    not_region(name),
+    "'{name}' is not an editable region.",
+    "“{name}”不是可编辑区域。"
+);
+message!(
+    region_limit(max),
+    "A drawing supports at most {max} regions.",
+    "一个图稿最多支持 {max} 个区域。"
+);
+message!(
+    region_budget,
+    "Region computation exceeded the bounded geometry budget.",
+    "区域计算超过几何预算。"
+);
+message!(
+    region_precision,
+    "Region boundaries cannot be resolved at the supported precision.",
+    "区域边界无法在支持的精度下可靠分辨。"
+);
+message!(
+    region_domain,
+    "The inequality has no usable defined domain.",
+    "不等式没有可用的定义域。"
+);
+message!(
+    region_undefined(name),
+    "Region '{name}' is unavailable; check its operands and computation diagnostics.",
+    "区域“{name}”无定义，请检查操作数与计算诊断。"
+);
+message!(
+    region_unresolved(name, count),
+    "Region '{name}': {count} unresolved cells were omitted; numerical topology is not certified.",
+    "区域“{name}”：已省略 {count} 个未解决单元；数值拓扑未经认证。"
+);
+message!(
+    region_empty(name),
+    "Region '{name}' is empty at the available resolution.",
+    "区域“{name}”在当前分辨率下为空。"
+);
+
+message!(
+    inequality_limit(max),
+    "A drawing supports at most {max} inequality fields.",
+    "一个图稿最多支持 {max} 个不等式场。"
+);

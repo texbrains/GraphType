@@ -70,7 +70,7 @@ pub(super) fn tools() -> Value {
                 "preview":{"type":"boolean"},
                 "edits":{"type":"array","minItems":1,"items":{"oneOf":[
                     edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]), edit("publicationScale",&["publication"]), edit("mathFont",&["font"]),
-                    edit("move",&["name","x","y"]), edit("setSlider",&["name","value"]), edit("setScalar",&["name","expression"]), edit("setFunction",&["name","expression"]), edit("setExpressionPoint",&["name","expressions"]), edit("setCurve",&["name","expressions","domain"]), edit("setPlaneCurve",&["name","expressions"]), edit("setPath",&["name","definition"]),
+                    edit("move",&["name","x","y"]), edit("setSlider",&["name","value"]), edit("setScalar",&["name","expression"]), edit("setFunction",&["name","expression"]), edit("setExpressionPoint",&["name","expressions"]), edit("setCurve",&["name","expressions","domain"]), edit("setPlaneCurve",&["name","expressions"]), edit("setPath",&["name","definition"]), edit("setRegion",&["name","definition"]),
                     edit("label",&["name","offset"]),
                     edit("rename",&["name","to"]), style, edit("resetstyle",&["name"]),
                     edit("visibility",&["name","visible"]), edit("pointlabel",&["name","visible"]),

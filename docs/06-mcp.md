@@ -181,4 +181,8 @@ Conic and implicit rows use the same `plot` metadata with `form` and `expression
 [返回总览](README.md) · [下一章 · 原型与评审](07-validation.md)
 
 
-路径对象行的 `kind` 为 `path` 或 `closedpath`，`pathInfo` 包含规范化的 `definition`、`closed`、按序的 `segments`（line/quad/cubic）、`pointIds` 与 `defined`。点 ID 保持引用顺序（可以重复）。在 `scene.apply` 中使用 `{"op":"setPath","name":"p","definition":"path(A,quad(B,C),line(D),close)"}`，引擎验证类型、引用、锁定、样式及容量。路径几何为解析片段；区域布尔和曲线交点不是当前编辑 API 的既有能力。
+路径对象行的 `kind` 为 `path` 或 `closedpath`，`pathInfo` 包含规范化的 `definition`、`closed`、按序的 `segments`（line/quad/cubic）、`pointIds` 与 `defined`。点 ID 保持引用顺序（可以重复）。在 `scene.apply` 中使用 `{"op":"setPath","name":"p","definition":"path(A,quad(B,C),line(D),close)"}`，引擎验证类型、引用、锁定、样式及容量。路径几何为解析片段；曲线精确交点不是当前编辑 API 的既有能力。
+
+### 区域
+
+对象行 `kind: "region"` 的 `regionInfo` 含 definition、form、defined、components、holes、areaEstimate、resolution、unresolvedCells、unresolvedFraction、incompleteOperands、publishable。空区域 defined 为 true、components 为0，不能把空集误判为失败。`{"op":"setRegion","name":"r","definition":"difference(A,B)"}` 在 scene.apply 中可事务修改现有区域公式，保留对象 ID、样式与引用；可用 region/union/intersection/difference/xor/clip/inequality，与桌面相同验证。数值面积与分辨率来自引擎而非 Qt，属于估计而非解析测量；检查 publicationError 和诊断。

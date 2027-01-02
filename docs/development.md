@@ -265,3 +265,7 @@ GraphType is licensed under [GNU AGPL version 3](../LICENSE). Dependencies and f
 ### 工作区主题（UX-1B.2）
 
 主题只存在于 GraphTypeUi 的 workspace/theme 层。Controller 从 QSettings 读取 light/dark/system，监听 Qt 色彩方案通知，协调原生 Palette、集中 QSS 及 WorkspaceStyle，并广播界面变化；Session、Rust、原生 JSON 和各出版程序均不读取该偏好。图标缓存键包含语义颜色、尺寸和状态；对象色图标保留真实颜色，源码只原位重新高亮，不重建文档。纸面辅助色单独定义于 canvas/paper_chrome.h，打印预览只设置外部工作区背景。拖动性能基准固定浅色界面，不修改用户偏好。
+
+### 区域计算依赖与预算
+
+P1-G3 固定 `i_overlay = 9.5.0`（MIT/Apache-2.0，见 Cargo.lock 和依赖许可证），Rust 核心使用其 64 位整数多边形叠加接口。归一化尺度、输入扫描/交叉候选限制、最多48个区域/12个不等式、8个操作数及8192条输出边、区间/求值预算由引擎验证，超限不更改已接受的文档。新模块 geometry/region.rs 与 geometry/inequality.rs 独立于数值表达式求值及 Qt；出版仍用统一绘制模型。
