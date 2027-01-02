@@ -76,8 +76,9 @@ void Studio::closeEvent(QCloseEvent *event) {
 }
 
 void Studio::openExample(const QString &id) {
-    if (id == "feuerbach" || id == "complete_quadrilateral" || id == "functions" || id == "curves" || id == "catenoid")
-        return openFile(":/examples/" + id + ".gtype");
+    const auto native = ":/examples/" + id + ".gtype";
+    if (QFile::exists(native))
+        return openFile(native);
     QFile file(":/examples/" + id + ".txt");
     if (!file.open(QIODevice::ReadOnly)) {
         showNotice(tr("Could not open example %1. %2").arg(id, file.errorString()), true);

@@ -229,6 +229,11 @@ void checkInspector(Studio &studio, const QJsonObject &scene, const QString &scr
 
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
+    if(qEnvironmentVariableIsSet("GRAPHTYPE_TEST_LOG")) qInstallMessageHandler([](QtMsgType type,const QMessageLogContext &,const QString &message){
+        QFile log(qEnvironmentVariable("GRAPHTYPE_TEST_LOG"));
+        if(log.open(QIODevice::WriteOnly|QIODevice::Append)){log.write(message.toUtf8()+"\n");log.flush();}
+        if(type==QtFatalMsg) std::abort();
+    });
     QTemporaryDir testSettings;
     check(testSettings.isValid(), "Cannot isolate test preferences");
     QSettings::setDefaultFormat(QSettings::IniFormat);

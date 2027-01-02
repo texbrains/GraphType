@@ -241,6 +241,38 @@ void checkWorkspace(Studio &studio) {
     choose("exampleLibrary", "incline");
     check(editor->toPlainText().contains("formula(weight,") && !studio.isWindowModified()
               && !studio.findChild<QAction *>("undo")->isEnabled(), "Example did not start a fresh drawing");
+    // Exercise every user-facing example entry, not merely the engine.
+    action("examples")->trigger();
+    auto *examplePicker = studio.findChild<QDialog *>("exampleLibrary");
+    QStringList exampleIds;
+    auto *exampleList = examplePicker->findChild<QListWidget *>("results");
+    for(int i=0;i<exampleList->count();++i) exampleIds << exampleList->item(i)->data(Qt::UserRole).toString();
+    examplePicker->reject();
+    QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    for(const auto &id:exampleIds){
+        QFile native(":/examples/"+id+".gtype");
+        QFile text(":/examples/"+id+".txt");
+        QString expected;
+        if(native.exists()){
+            check(native.open(QIODevice::ReadOnly),"Native example resource unreadable");
+            expected=QJsonDocument::fromJson(native.readAll()).object().value("source").toString();
+        }else{
+            check(text.open(QIODevice::ReadOnly),"Text example resource unreadable");
+            expected=QString::fromUtf8(text.readAll());
+        }
+        expected.replace("\r\n","\n");
+        check(!expected.isEmpty(),"Example source empty");
+        action("examples")->trigger();
+        auto *picker=studio.findChild<QDialog *>("exampleLibrary");
+        auto *list=picker->findChild<QListWidget *>("results");
+        for(int i=0;i<list->count();++i) if(list->item(i)->data(Qt::UserRole).toString()==id){list->setCurrentRow(i);break;}
+        check(list->currentItem()->data(Qt::UserRole).toString()==id,"Example ID missing");
+        QTest::keyClick(picker->findChild<QLineEdit *>("search"),Qt::Key_Return);
+        waitIdle(studio);
+        if(editor->toPlainText().trimmed()!=expected.trimmed() || studio.isWindowModified()) qFatal("Example picker failed: %s",qPrintable(id));
+        QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+    }
+    check(exampleIds.contains("paths") && exampleIds.contains("regions"),"New examples missing from picker");
     action("examples")->trigger();
     choose("exampleLibrary", "axes");
     check(editor->toPlainText().contains("axis(O, X") && editor->toPlainText().contains("legend(Y,")
