@@ -465,3 +465,39 @@ pub fn set_region(source: &str, name: &str, definition: &str) -> Result<String, 
     check_source_budget(result.len())?;
     Ok(result)
 }
+
+pub fn set_curve_operation(source: &str, name: &str, definition: &str) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let line = find(&lines, name)?;
+    let Kind::CurveOperation { op, .. } = line.declaration.kind else {
+        return Err(msg::line(
+            line.declaration.line,
+            msg::curve_operation_failed(),
+        ));
+    };
+    let definition = definition.trim();
+    if definition.contains('#') || definition.chars().any(|c| c.is_control() && c != '\t') {
+        return Err(msg::line(line.declaration.line, msg::numeric_arguments()));
+    }
+    let candidate = format!("{name}={definition}");
+    let parsed = super::parser::read_line(&candidate, 0..candidate.len(), line.declaration.line)
+        .map_err(|error| msg::line(line.declaration.line, error))?;
+    if !matches!(parsed.declaration.kind, Kind::CurveOperation {op:parsed,..} if parsed==op) {
+        return Err(msg::line(line.declaration.line, msg::numeric_arguments()));
+    }
+    if parsed.declaration.kind == line.declaration.kind {
+        return Ok(source.to_owned());
+    }
+    let tail = &source[line.name.end..];
+    let end = tail.find('\n').unwrap_or(tail.len());
+    let code = &tail[..end];
+    let code = &code[..delimiter_at(code, '#').unwrap_or(code.len())];
+    let after = code.find('=').expect("parsed declaration") + 1;
+    let rhs = &code[after..];
+    let start = line.name.end + after + rhs.len() - rhs.trim_start().len();
+    let end = start + rhs.trim().len();
+    let mut result = source.to_owned();
+    result.replace_range(start..end, definition);
+    check_source_budget(result.len())?;
+    Ok(result)
+}

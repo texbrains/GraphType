@@ -105,3 +105,6 @@ mod paths;
 
 #[path = "session/regions.rs"]
 mod regions;
+
+#[path = "session/curve_operations.rs"]
+mod curve_operations;

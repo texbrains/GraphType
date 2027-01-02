@@ -905,3 +905,40 @@ message!(
     "A drawing supports at most {max} inequality fields.",
     "一个图稿最多支持 {max} 个不等式场。"
 );
+
+message!(
+    curve_slider(name),
+    "'{name}' must be a slider.",
+    "“{name}”必须是参数滑块。"
+);
+message!(
+    curve_parameter_target(name),
+    "'{name}' must be a parameterized curve.",
+    "“{name}”必须是可参数化曲线。"
+);
+message!(
+    curve_operation_limit(limit),
+    "At most {limit} curve operations are allowed.",
+    "最多允许 {limit} 个曲线运算。"
+);
+message!(
+    curve_operation_failed,
+    "Curve operation is undefined: check parameter bounds, continuity, regularity and convergence.",
+    "曲线运算无定义：请检查参数范围、连续性、正则性及收敛。"
+);
+message!(
+    curve_operation_undefined(name),
+    "Curve operation '{name}' is unavailable.",
+    "曲线运算“{name}”不可用。"
+);
+message!(
+    locus_sampled(name),
+    "Locus '{name}' is a bounded numerical trajectory; topology is not certified.",
+    "轨迹“{name}”为有限数值轨迹，未认证拓扑。"
+);
+
+message!(
+    locus_limit,
+    "At most four trajectories are allowed per drawing.",
+    "每个图稿最多四个轨迹。"
+);

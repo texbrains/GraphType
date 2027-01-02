@@ -246,7 +246,7 @@ const char *geometryEvent(QStringView reason) {
         {"division_by_zero", "numeric.division_by_zero"}, {"non_finite", "numeric.non_finite"},
         {"budget", "numeric.budget"}, {"plot_budget", "numeric.plot_budget"},
         {"plot_unresolved", "numeric.plot_unresolved"}, {"plot_undefined", "numeric.plot_undefined"},
-        {"region_budget","geometry.region_budget"}, {"region_precision","geometry.region_precision"},
+        {"curve_operation_failed","geometry.curve_operation_failed"},{"curve_operation_undefined","geometry.curve_operation_undefined"},{"locus_sampled","geometry.locus_sampled"},{"region_budget","geometry.region_budget"}, {"region_precision","geometry.region_precision"},
         {"region_domain","geometry.region_domain"}, {"region_undefined","geometry.region_undefined"}, {"region_unresolved","geometry.region_unresolved"}, {"region_empty","geometry.region_empty"},
         {"path_degenerate","geometry.path_degenerate"}, {"path_undefined","geometry.path_undefined"},
         {"conic_parameters","numeric.conic_parameters"}, {"conic_uncertain","numeric.conic_uncertain"},

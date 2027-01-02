@@ -33,6 +33,7 @@ fn derived_unavailable(scene: &Scene, roots: &[usize]) -> Vec<(u32, usize, Strin
                     | Kind::Implicit { .. }
                     | Kind::Path { .. }
                     | Kind::Region { .. }
+                    | Kind::CurveOperation { .. }
             );
             let hidden_label = item.label_hidden
                 && matches!(
@@ -107,7 +108,10 @@ impl DisplayList {
             let name = &decl.name;
             let item = &scene.doc.objects[name];
             let Some(shape) = scene.shape(name) else {
-                if matches!(decl.kind, Kind::ExpressionPoint { .. }) {
+                if matches!(
+                    decl.kind,
+                    Kind::ExpressionPoint { .. } | Kind::CurveOperation { .. }
+                ) {
                     undefined_derived.push(order);
                 }
                 if let Kind::Measure(target) = &decl.kind {
@@ -134,6 +138,10 @@ impl DisplayList {
                             Some(("plot_undefined", msg::plot_undefined(name)))
                         }
                         Kind::Path { .. } => Some(("path_undefined", msg::path_undefined(name))),
+                        Kind::CurveOperation { .. } => Some((
+                            "curve_operation_undefined",
+                            msg::curve_operation_undefined(name),
+                        )),
                         Kind::Region { .. } => {
                             Some(("region_undefined", msg::region_undefined(name)))
                         }
@@ -166,6 +174,18 @@ impl DisplayList {
                     });
                 }
                 continue;
+            }
+            if scene.sampled_locus(name) {
+                let message = msg::line(decl.line, msg::locus_sampled(name));
+                plot_diagnostics.push((item.id, decl.line, "locus_sampled"));
+                plot_diagnostic_details.push((
+                    item.id,
+                    decl.line,
+                    "locus_sampled",
+                    message.clone(),
+                    false,
+                ));
+                plot_warnings.push(message);
             }
             if shape == Shape::Region {
                 let r = scene.region_geometry(name).expect("evaluated region");

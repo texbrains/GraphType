@@ -457,6 +457,7 @@ int main(int argc, char **argv) {
     checkDiagnosticBundle();
     checkNumericalDialogs();
     checkRegionDialogs();
+    checkCurveOperationDialogs();
     checkWindowPlacement();
     checkPublicationRegion();
     checkFreeCanvas();

@@ -11,6 +11,10 @@ pub(super) struct ResultShape {
     pub(super) bound: Option<Arc<BoundFunction>>,
     pub(super) path: Option<Arc<kurbo::BezPath>>,
     pub(super) region: Option<Arc<crate::RegionGeometry>>,
+    pub(super) curve: Option<Arc<crate::CurveGeometry>>,
+    pub(super) crossing: Option<[f64; 3]>,
+    pub(super) sampled_locus: bool,
+    pub(super) field: Option<Arc<crate::FieldGeometry>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -26,6 +30,7 @@ pub(super) enum Warning {
     GeometryValueUndefined,
     ConicParameters,
     PathDegenerate,
+    CurveOperation,
     Region(crate::RegionError),
     Numeric(&'static str),
 }
@@ -44,6 +49,7 @@ impl Warning {
             Self::GeometryValueUndefined => "geometry_value_undefined",
             Self::ConicParameters => "conic_parameters",
             Self::PathDegenerate => "path_degenerate",
+            Self::CurveOperation => "curve_operation_failed",
             Self::Region(crate::RegionError::Budget) => "region_budget",
             Self::Region(crate::RegionError::Precision) => "region_precision",
             Self::Region(crate::RegionError::Undefined) => "region_domain",
@@ -64,6 +70,7 @@ impl Warning {
             Self::GeometryValueUndefined => msg::geometry_value_undefined(),
             Self::ConicParameters => msg::conic_parameters(),
             Self::PathDegenerate => msg::path_degenerate(),
+            Self::CurveOperation => msg::curve_operation_failed(),
             Self::Region(crate::RegionError::Budget) => msg::region_budget(),
             Self::Region(crate::RegionError::Precision) => msg::region_precision(),
             Self::Region(crate::RegionError::Undefined) => msg::region_domain(),
@@ -90,6 +97,10 @@ impl Construction {
                 bound: None,
                 path: None,
                 region: None,
+                curve: None,
+                crossing: None,
+                sampled_locus: false,
+                field: None,
             };
         }
         result
@@ -117,8 +128,76 @@ impl Construction {
         let mut bound = None;
         let mut path = None;
         let mut region = None;
+        let mut curve = None;
+        let mut crossing = None;
+        let mut field = None;
         let shape = match kind {
             Kind::Point(x, y) => Some(Shape::Point((*x, *y))),
+            Kind::CurveOperation {
+                op,
+                parameters,
+                inputs,
+            } => {
+                use crate::CurveOp;
+                if *op == CurveOp::Locus {
+                    return None;
+                } // evaluated against a separate dependency snapshot
+                if !inputs[op.operands()..].iter().all(numeric_available) {
+                    return None;
+                }
+                let parameters = parameters
+                    .iter()
+                    .map(|p| p.eval_with_functions(None, scalar, function))
+                    .collect::<Result<Vec<_>, _>>();
+                let result = (|| {
+                    let p = parameters.ok()?;
+                    if *op == CurveOp::LevelTangent {
+                        let field = self.field(&inputs[1])?;
+                        return field.tangent_at(point(&inputs[0])?).map(Shape::Line);
+                    }
+                    let a = self.curve_geometry(&inputs[0])?;
+                    match op {
+                        CurveOp::Point => a.point(p[0]).map(Shape::Point),
+                        CurveOp::Tangent => {
+                            let (at, d) = a.jet(p[0])?;
+                            let n = d.0.hypot(d.1);
+                            if n == 0. || !n.is_finite() {
+                                return None;
+                            }
+                            let end = (at.0 + d.0 / n, at.1 + d.1 / n);
+                            (at != end).then_some(Shape::Line([at, end]))
+                        }
+                        CurveOp::Intersection => {
+                            if inputs[0] == inputs[1] {
+                                return None;
+                            }
+                            let b = self.curve_geometry(&inputs[1])?;
+                            let (point, params, res) = a.crossing(&b, [p[0], p[1]])?;
+                            crossing = Some([params[0], params[1], res]);
+                            Some(Shape::Point(point))
+                        }
+                        CurveOp::LevelIntersection => {
+                            let f = self.field(&inputs[1])?;
+                            let (at, t, residual) = f.crossing(&a, [p[0], p[1]])?;
+                            crossing = Some([t, t, residual]);
+                            Some(Shape::Point(at))
+                        }
+                        CurveOp::LevelTangent => None,
+                        CurveOp::Trim => {
+                            let restricted = a.restrict([p[0], p[1]])?;
+                            let drawing = restricted.drawing_path()?;
+                            path = Some(Arc::new(drawing));
+                            curve = Some(Arc::new(restricted));
+                            Some(Shape::Path)
+                        }
+                        CurveOp::Locus => None,
+                    }
+                })();
+                if result.is_none() {
+                    warning = Some(Warning::CurveOperation)
+                }
+                result
+            }
             Kind::Path { spec, inputs } => {
                 let points = inputs
                     .iter()
@@ -213,7 +292,11 @@ impl Construction {
                 Some(Shape::FunctionDefinition)
             }
             Kind::GeometryValue { accessor, target } => {
-                let value = accessor.evaluate(self.shape(target)?);
+                let value = match accessor {
+                    crate::GeometryAccessor::UParam => self.crossing(target).map(|p| p[0]),
+                    crate::GeometryAccessor::VParam => self.crossing(target).map(|p| p[1]),
+                    _ => accessor.evaluate(self.shape(target)?),
+                };
                 if value.is_none() {
                     warning = Some(Warning::GeometryValueUndefined);
                 }
@@ -282,7 +365,7 @@ impl Construction {
                 expressions,
                 inputs,
             } => {
-                let Shape::Coordinates(_) = self.shape(&inputs[0])? else {
+                let Shape::Coordinates(cs) = self.shape(&inputs[0])? else {
                     return None;
                 };
                 if !inputs[1..].iter().all(numeric_available) {
@@ -294,7 +377,21 @@ impl Construction {
                     .collect::<Result<Vec<_>, _>>();
                 match values {
                     Ok(values) => match crate::plot::Conic::new(*form, &values) {
-                        Some(conic) => Some(Shape::Conic(conic)),
+                        Some(conic) => {
+                            field = crate::FieldGeometry::from_conic(cs, conic).map(Arc::new);
+                            if let Some((center, u, v)) = conic.ellipse_axes() {
+                                curve = Some(Arc::new(crate::CurveGeometry {
+                                    domain: [0., std::f64::consts::TAU],
+                                    body: crate::CurveBody::Ellipse {
+                                        coordinates: cs,
+                                        center,
+                                        u,
+                                        v,
+                                    },
+                                }))
+                            }
+                            Some(Shape::Conic(conic))
+                        }
                         None => {
                             warning = Some(Warning::ConicParameters);
                             None
@@ -306,26 +403,74 @@ impl Construction {
                     }
                 }
             }
-            Kind::Implicit { inputs, .. } => {
-                let Shape::Coordinates(_) = self.shape(&inputs[0])? else {
+            Kind::Implicit { expression, inputs } => {
+                let Shape::Coordinates(cs) = self.shape(&inputs[0])? else {
                     return None;
                 };
                 if !inputs[1..].iter().all(numeric_available) {
                     return None;
                 }
+                let mut values = BTreeMap::new();
+                let mut functions = BTreeMap::new();
+                for n in &inputs[1..] {
+                    if let Some(v) = scalar(n) {
+                        values.insert(n.clone(), v);
+                    } else {
+                        functions.insert(n.clone(), function(n)?);
+                    }
+                }
+                field = Some(Arc::new(crate::FieldGeometry {
+                    coordinates: cs,
+                    expression: expression.clone(),
+                    values,
+                    functions,
+                }));
                 Some(Shape::Implicit)
             }
-            Kind::Function { inputs, .. }
-            | Kind::Parametric { inputs, .. }
-            | Kind::Polar { inputs, .. } => {
-                let Shape::Coordinates(_) = self.shape(&inputs[0])? else {
+            Kind::Function { inputs, domain, .. }
+            | Kind::Parametric { inputs, domain, .. }
+            | Kind::Polar { inputs, domain, .. } => {
+                let Shape::Coordinates(cs) = self.shape(&inputs[0])? else {
                     return None;
                 };
                 if !inputs[1..].iter().all(numeric_available) {
                     return None;
                 }
-                // The adaptive sampler evaluates the expression within the
-                // requested window; the scene holds only one named function.
+                use crate::ExpressionCurve;
+                let expression = match kind {
+                    Kind::Function { expression, .. } => {
+                        ExpressionCurve::Explicit(expression.clone())
+                    }
+                    Kind::Parametric {
+                        x_expression,
+                        y_expression,
+                        ..
+                    } => ExpressionCurve::Parametric(x_expression.clone(), y_expression.clone()),
+                    Kind::Polar { expression, .. } => ExpressionCurve::Polar(expression.clone()),
+                    _ => unreachable!(),
+                };
+                let mut values = BTreeMap::new();
+                let mut functions = BTreeMap::new();
+                for n in &inputs[1..] {
+                    if let Some(v) = scalar(n) {
+                        values.insert(n.clone(), v);
+                    } else {
+                        functions.insert(n.clone(), function(n)?);
+                    }
+                }
+                let mut limits = *domain;
+                if matches!(kind, Kind::Function { .. }) {
+                    limits = [limits[0].max(cs.x_range[0]), limits[1].min(cs.x_range[1])];
+                }
+                curve = Some(Arc::new(crate::CurveGeometry {
+                    domain: limits,
+                    body: crate::CurveBody::Expressions {
+                        coordinates: cs,
+                        expression,
+                        values,
+                        functions,
+                    },
+                }));
                 Some(Shape::Function)
             }
             Kind::Midpoint(names) => Some(Shape::Point(midpoint(pair(names)?))),
@@ -459,6 +604,10 @@ impl Construction {
             bound,
             path,
             region,
+            curve,
+            crossing,
+            sampled_locus: false,
+            field,
         })
     }
 }

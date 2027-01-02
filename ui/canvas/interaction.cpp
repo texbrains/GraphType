@@ -197,7 +197,7 @@ bool Canvas::accepts(const Fragment &part, Tool mode) const {
         return target == Target::Circle || target == Target::Curve;
     return (target == Target::Line || target == Target::Curve)
         && (kind == "line" || kind == "parallel" || kind == "perpendicular"
-            || kind == "bisector" || kind == "linebisector" || kind == "tangent");
+            || kind == "bisector" || kind == "linebisector" || kind == "tangent" || kind=="tangentat" || kind=="leveltangent");
 }
 
 const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {

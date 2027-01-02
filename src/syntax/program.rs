@@ -100,6 +100,8 @@ pub(super) fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
     let mut references = 0;
     let mut coordinate_systems = 0;
     let mut regions = 0;
+    let mut curve_operations = 0;
+    let mut loci = 0;
     let mut inequalities = 0;
     let mut numeric_nodes = 0;
     for (index, raw) in source.split_inclusive('\n').enumerate() {
@@ -125,6 +127,27 @@ pub(super) fn read(source: &str) -> Result<(Vec<Line>, Vec<usize>), String> {
                 return Err(msg::line(
                     number,
                     msg::coordinate_system_budget(MAX_COORDINATE_SYSTEMS),
+                ));
+            }
+        }
+        if matches!(
+            line.declaration.kind,
+            Kind::CurveOperation {
+                op: crate::CurveOp::Locus,
+                ..
+            }
+        ) {
+            loci += 1;
+            if loci > 4 {
+                return Err(msg::line(number, msg::locus_limit()));
+            }
+        }
+        if matches!(line.declaration.kind, Kind::CurveOperation { .. }) {
+            curve_operations += 1;
+            if curve_operations > crate::MAX_CURVE_OPERATIONS {
+                return Err(msg::line(
+                    number,
+                    msg::curve_operation_limit(crate::MAX_CURVE_OPERATIONS),
                 ));
             }
         }

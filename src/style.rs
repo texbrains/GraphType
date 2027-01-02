@@ -125,7 +125,12 @@ impl Kind {
             Self::Circle(_) | Self::Incircle(_) | Self::Circumcircle(_) => 2.8,
             Self::Triangle(_) => 3.2,
             Self::Arrow(_) => 3.,
-            Self::Segment(_) | Self::Path { .. } => 2.5,
+            Self::Segment(_)
+            | Self::Path { .. }
+            | Self::CurveOperation {
+                op: crate::CurveOp::Trim | crate::CurveOp::Locus,
+                ..
+            } => 2.5,
             Self::Region { .. } => 1.8,
             Self::Coordinates { .. } => 1.2,
             Self::Function { .. }

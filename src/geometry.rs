@@ -1,5 +1,9 @@
 //! World-space geometry facade and shared vector operations.
+mod curve;
 mod inequality;
+pub use curve::{
+    CurveBody, CurveGeometry, CurveOp, ExpressionCurve, FieldGeometry, MAX_CURVE_OPERATIONS,
+};
 mod path;
 mod region;
 pub(crate) use inequality::inequality;

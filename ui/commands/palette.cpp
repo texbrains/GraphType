@@ -192,6 +192,8 @@ void Studio::showExamples() {
                               [this](const QString &id) { openExample(id); });
     picker->add("geometry_numeric", tr("Geometry and numerical links"),
                 tr("Move a point and watch linked numerical values and expression points update."));
+    picker->add("curve_operations",tr("Curve geometry and trajectories"),
+                tr("Explore intersections, tangents, mathematical trajectories and exact path trimming."));
     picker->add("regions", tr("Regions and Boolean operations"),
                 tr("Explore inequalities, holes and editable Boolean regions."));
     picker->add("paths", tr("Paths and Bezier curves"),

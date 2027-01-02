@@ -26,6 +26,15 @@ impl Scene {
 
     /// Evaluated mathematical path, retaining actual line and Bezier elements.
     /// This is the world-space boundary interface for later region operations.
+    pub fn curve_geometry(&self, name: &str) -> Option<std::sync::Arc<crate::CurveGeometry>> {
+        self.geometry.curve_geometry(name)
+    }
+    pub fn sampled_locus(&self, name: &str) -> bool {
+        self.geometry.sampled_locus(name)
+    }
+    pub fn curve_crossing(&self, name: &str) -> Option<[f64; 3]> {
+        self.geometry.crossing(name)
+    }
     pub fn path_geometry(&self, name: &str) -> Option<kurbo::BezPath> {
         Some((*self.geometry.path(name)?).clone())
     }
@@ -158,7 +167,7 @@ impl Scene {
     pub(super) fn non_rigid_kind(kind: &Kind) -> bool {
         matches!(
             kind,
-            Kind::ExpressionPoint { .. } | Kind::GeometryValue { .. }
+            Kind::ExpressionPoint { .. } | Kind::GeometryValue { .. } | Kind::CurveOperation { .. }
         )
     }
 

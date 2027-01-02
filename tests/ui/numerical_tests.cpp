@@ -1090,3 +1090,50 @@ void checkRegionDialogs() {
     check(*exported,"Region vector export failed");
     if(!shot.isEmpty())check(studio.findChild<Canvas*>()->grab().save(shot+"-canvas.png"),"Region canvas screenshot failed");
 }
+
+void checkCurveOperationDialogs(){
+    Studio studio;studio.setAttribute(Qt::WA_DontShowOnScreen,QApplication::platformName()!="offscreen");
+    studio.show();waitIdle(studio);
+    auto *panel=studio.findChild<Inspector*>();auto *source=panel->source;
+    auto run=[&](const char *name){auto *action=studio.findChild<QAction*>(name);check(action&&action->isEnabled(),"Curve operation command unavailable");action->trigger();waitIdle(studio);};
+    source->setPlainText("O=(0,0)\ncs=coords(O,-4,4,-4,4,1,1)\na=slider(1,0,2,0.25)\nf=plot(cs,x^2,-2,2)\nA=(-2,1)\nB=(2,1)\nl=segment(A,B)");
+    run("apply");
+    auto *dialog=openMath(studio,9);
+    enter(dialog,"operationName","P");
+    dialog->findChild<QComboBox*>("curveOperand0")->setCurrentText("f");
+    enter(dialog,"curveParameter0","a");
+    insert(dialog,studio);
+    check(source->sourceText().contains("P = pointon(f, a)"),"Point-on-curve creation failed");
+    dialog=openMath(studio,9);enter(dialog,"operationName","I");
+    auto *op=dialog->findChild<QComboBox*>("curveOperation");
+    op->setCurrentIndex(op->findData("curveintersect"));
+    dialog->findChild<QComboBox*>("curveOperand0")->setCurrentText("f");
+    dialog->findChild<QComboBox*>("curveOperand1")->setCurrentText("l");
+    enter(dialog,"curveParameter0","0.8");enter(dialog,"curveParameter1","0.7");
+    insert(dialog,studio);
+    check(source->sourceText().contains("I = curveintersect(f, l, 0.8, 0.7)"),"Curve-intersection creation failed");
+    const auto id=objectItem(panel->objects,"I")->data(0,Qt::UserRole).toLongLong();
+    auto *edit=panel->findChild<QPushButton*>("curveEdit");
+    check(edit&&edit->isVisible(),"Curve operation property editor missing");
+    edit->click();dialog=panel->findChild<QDialog*>("curveOperationEdit");
+    check(dialog&&dialog->isVisible(),"Curve operation edit dialog missing");
+    const auto shot=qEnvironmentVariable("GRAPHTYPE_CURVE_SCREENSHOT");
+    if(!shot.isEmpty())check(dialog->grab().save(shot+"-edit.png"),"Curve dialog screenshot failed");
+    enter(dialog,"curveParameter0","-0.8");enter(dialog,"curveParameter1","0.3");
+    dialog->findChild<QPushButton*>("curveOperationApply")->click();waitIdle(studio);
+    check(source->sourceText().contains("I = curveintersect(f, l, -0.8, 0.3)")&&objectItem(panel->objects,"I")->data(0,Qt::UserRole).toLongLong()==id,"Curve operation property edit lost identity");
+    dialog=openMath(studio,9);enter(dialog,"operationName","trace");
+    op=dialog->findChild<QComboBox*>("curveOperation");op->setCurrentIndex(op->findData("locus"));
+    dialog->findChild<QComboBox*>("curveOperand0")->setCurrentText("P");
+    dialog->findChild<QComboBox*>("curveOperand1")->setCurrentText("a");
+    enter(dialog,"curveParameter0","0");enter(dialog,"curveParameter1","2");
+    insert(dialog,studio);
+    check(source->sourceText().contains("trace = locus(P, a, 0, 2)"),"Locus creation failed");
+    QTemporaryDir folder;check(folder.isValid(),"Curve test directory unavailable");
+    const auto file=folder.filePath("curves.gtype");
+    check(fileAction(studio,&Studio::saveFile,file)&&fileAction(studio,&Studio::openFile,file),"Curve operation save/reopen failed");
+    const auto svg=folder.filePath("curves.svg");std::optional<bool> exported;
+    studio.exportFile(svg,"svg",[&](bool ok){exported=ok;});waitFor([&]{return exported.has_value();},"Curve SVG export timeout");
+    check(*exported,"Curve operation vector export failed");
+    if(!shot.isEmpty())check(studio.findChild<Canvas*>()->grab().save(shot+"-canvas.png"),"Curve canvas screenshot failed");
+}

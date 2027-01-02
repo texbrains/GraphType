@@ -9,6 +9,7 @@
 #include "math_preview.h"
 #include "plane_curve_fields.h"
 #include "region_input.h"
+#include "curve_operation_input.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -369,6 +370,7 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
             if (unit == "rad") caption = tr("Value (rad)");
             else if (unit == "world2") caption = tr("Value (world units²)");
             else if (unit == "world") caption = tr("Value (world units)");
+            else if(unit=="parameter")caption=tr("Curve parameter");
         }
         return {caption, value.isDouble() ? number(value) : tr("Undefined")};
     }
@@ -385,6 +387,19 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
         if (!coord["defined"].toBool(true))
             detail += "\n" + tr("Undefined inputs");
         return {tr("Coordinate bounds"), detail};
+    }
+    if(object.numerical["curveOperationInfo"].isObject()){
+        const auto info=object.numerical["curveOperationInfo"].toObject();
+        if(!info["defined"].toBool())return {tr("Curve operation"),tr("Undefined inputs")};
+        QString detail;
+        if(info["residual"].isDouble())detail=tr("Residual: %1").arg(QString::number(info["residual"].toDouble(),'g',6));
+        if(info["domain"].isArray()){
+            const auto domain=info["domain"].toArray();
+            if(domain.size()==2)detail+=tr("\nParameter interval: %1 to %2").arg(domain[0].toDouble()).arg(domain[1].toDouble());
+        }
+        if(info["sampledLocus"].toBool())detail+="\n"+tr("Numerical trajectory");
+        if(info["approximationResolution"].isDouble()&&info["approximationResolution"].toDouble()>0.)detail+="\n"+tr("Drawing approximation: %1 world units").arg(QString::number(info["approximationResolution"].toDouble(),'g',5));
+        return {tr("Curve operation"),detail.trimmed().isEmpty()?tr("Defined"):detail.trimmed()};
     }
     if (object.kind=="region") {
         const auto info=object.numerical["regionInfo"].toObject();
@@ -432,7 +447,7 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
     const auto result = value.isDouble() ? measureNumber(value) : tr("Undefined");
     const bool angle = kind == "angle" || kind == "rightangle";
     if (angle || kind == "line" || kind == "parallel" || kind == "perpendicular"
-              || kind == "bisector" || kind == "linebisector" || kind == "tangent")
+              || kind == "bisector" || kind == "linebisector" || kind == "tangent" || kind=="tangentat" || kind=="leveltangent")
         return {angle ? tr("Angle") : tr("Direction"), value.isDouble() ? result + "°" : result};
     if (kind == "segment" || kind == "arrow" || kind == "ticks" || kind == "parallelmark" || kind == "axis")
         return {tr("Length"), result};
@@ -748,6 +763,7 @@ void Inspector::updateNumericalControls() {
     const bool curve = single && curveKind(row->kind);
     const bool path = single && (row->kind=="path" || row->kind=="closedpath");
     const bool region=single&&row->kind=="region";
+    const bool operation=single&&row->numerical["curveOperationInfo"].isObject();
     const bool linked = single && row->kind == "curvelabel";
     const bool scalar = single && row->kind == "scalar" && row->numerical["expression"].isString();
     const bool point = single && row->kind == "expressionpoint";
@@ -756,11 +772,11 @@ void Inspector::updateNumericalControls() {
     if (sliderGesture && !slider)
         cancelSliderDrag();
     sliderControls->setVisible(slider);
-    curveExpression->setVisible(curve || path || region || linked || scalar || point || getter || function);
-    curveEditButton->setVisible(curve || path || region);
-    curveEditButton->setText(region?tr("Edit region…"):path ? tr("Edit path…") : tr("Edit curve…"));
+    curveExpression->setVisible(curve || path || region || operation || linked || scalar || point || getter || function);
+    curveEditButton->setVisible(curve || path || region || operation);
+    curveEditButton->setText(operation?tr("Edit curve operation…"):region?tr("Edit region…"):path ? tr("Edit path…") : tr("Edit curve…"));
     expressionEditButton->setVisible(scalar || point || function);
-    numericalControls->setVisible(slider || curve || path || region || linked || scalar || point || getter || function);
+    numericalControls->setVisible(slider || curve || path || region || operation || linked || scalar || point || getter || function);
     updatePropertyBudget();
     if (slider && !sliderGesture) {
         const auto limits = row->numerical["slider"].toObject();
@@ -790,8 +806,8 @@ void Inspector::updateNumericalControls() {
         sliderExact->setText(exactNumber(sliderCommitted));
         updateSliderHint();
     }
-    if (path || region) {
-        const auto text=row->numerical[region?"regionInfo":"pathInfo"].toObject()["definition"].toString();
+    if (path || region || operation) {
+        const auto text=row->numerical[operation?"curveOperationInfo":region?"regionInfo":"pathInfo"].toObject()["definition"].toString();
         curveExpression->setText(text.size()>220?text.left(220)+QStringLiteral("…"):text);
         curveExpression->setToolTip(text);
     }
@@ -1024,8 +1040,36 @@ void Inspector::editRegion(){
     dialog->resize(500,420);openInput(dialog);
 }
 
+void Inspector::editCurveOperation(){
+    const auto row=byId.constFind(selectedId());
+    if(busy||draft||selectedIds().size()!=1||row==byId.cend()||row->locked)return;
+    const auto target=nameOf(selectedId());
+    auto curves=parameterCurveNames();curves.removeAll(target);
+    auto points=pointNames();points.removeAll(target);
+    auto *dialog=new QDialog(this);dialog->setObjectName("curveOperationEdit");dialog->setWindowTitle(tr("Edit curve operation…"));
+    auto *layout=new QVBoxLayout(dialog);
+    auto *input=new CurveOperationInput(curves,levelCurveNames(),points,sliderNames(),valueNames(),functionNames());
+    input->initialize(row->numerical["curveOperationInfo"].toObject());
+    layout->addWidget(input);
+    auto *error=new QLabel;error->setWordWrap(true);Theme::setTone(error,"error");layout->addWidget(error);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName("curveOperationApply");buttons->button(QDialogButtonBox::Ok)->setProperty("uiRole","primary");layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,dialog,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::accepted,this,[this,dialog,input,error,target]{
+        QString message;const auto definition=input->definition(message);
+        if(!message.isEmpty()){error->setText(message);return;}
+        const QPointer<QDialog> guard(dialog);dialog->setEnabled(false);
+        emit expressionEditRequested({{"op","setCurveOperation"},{"name",target},{"definition",definition}},[guard,error](bool ok){
+            if(!guard)return;guard->setEnabled(true);
+            if(ok)guard->accept();else error->setText(tr("The curve operation was rejected. Check inputs and parameters."));
+        });
+    });
+    dialog->resize(500,320);openInput(dialog);
+}
+
 void Inspector::editCurve() {
     const auto row = byId.constFind(selectedId());
+    if(row!=byId.cend()&&row->numerical["curveOperationInfo"].isObject()){editCurveOperation();return;}
     if(row!=byId.cend()&&row->kind=="region"){editRegion();return;}
     if (row!=byId.cend() && (row->kind=="path" || row->kind=="closedpath")) { editPath(); return; }
     if (busy || draft || selectedIds().size() != 1 || row == byId.cend() ||

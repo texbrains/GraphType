@@ -134,7 +134,25 @@ pub(super) fn project_path(
 ) -> Result<kurbo::BezPath, String> {
     let decl = &scene.decls[order];
     let crate::Kind::Path { spec, inputs } = &decl.kind else {
-        unreachable!("path declaration")
+        let path = scene
+            .path_geometry(&decl.name)
+            .ok_or_else(|| msg::path_undefined(&decl.name))?;
+        let mut out = kurbo::BezPath::new();
+        for e in path.elements() {
+            use kurbo::PathEl::*;
+            let p = |v: kurbo::Point| {
+                let q = frame.project((v.x, v.y));
+                kurbo::Point::new(q.0, q.1)
+            };
+            match *e {
+                MoveTo(a) => out.move_to(p(a)),
+                LineTo(a) => out.line_to(p(a)),
+                QuadTo(a, b) => out.quad_to(p(a), p(b)),
+                CurveTo(a, b, c) => out.curve_to(p(a), p(b), p(c)),
+                ClosePath => out.close_path(),
+            }
+        }
+        return Ok(out);
     };
     let points = inputs
         .iter()
@@ -255,9 +273,7 @@ pub(super) fn project_mark(
         }
         Shape::Path => {
             use kurbo::{ParamCurve, Shape as _};
-            let crate::Kind::Path { spec, .. } = &decl.kind else {
-                unreachable!("path declaration")
-            };
+            let closed = matches!(&decl.kind,crate::Kind::Path{spec,..} if spec.closed);
             let path = project_path(scene, frame, order)?;
             let bbox = path.bounding_box();
             // Label avoidance only: bounded approximate strokes, never used
@@ -285,7 +301,7 @@ pub(super) fn project_mark(
                     region: false,
                     stroke: color.clone(),
                     width,
-                    fill: if spec.closed { fill() } else { "none".into() },
+                    fill: if closed { fill() } else { "none".into() },
                 },
             )
         }

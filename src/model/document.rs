@@ -103,6 +103,19 @@ impl Kind {
             Self::Slider { .. } => ("slider", "#59657d"),
             Self::Parametric { .. } => ("parametric", "#3565ed"),
             Self::Polar { .. } => ("polar", "#3565ed"),
+            Self::CurveOperation { op, .. } => (
+                op.name(),
+                if matches!(
+                    op,
+                    crate::CurveOp::Point
+                        | crate::CurveOp::Intersection
+                        | crate::CurveOp::LevelIntersection
+                ) {
+                    "#8756c5"
+                } else {
+                    "#3565ed"
+                },
+            ),
             Self::CurveLabel { .. } => ("curvelabel", "#252d41"),
             Self::Coordinates { .. } => ("coords", "#59657d"),
             Self::Function { .. } => ("plot", "#3565ed"),

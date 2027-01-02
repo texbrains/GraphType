@@ -824,6 +824,24 @@
         <source>Coordinate-system bounds</source>
         <translation>坐标系范围</translation>
     </message>
+    <message><source>Point on curve</source><translation>曲线上点</translation></message>
+    <message><source>Curve intersection</source><translation>曲线交点</translation></message>
+    <message><source>Implicit intersection</source><translation>隐式交点</translation></message>
+    <message><source>Curve tangent</source><translation>曲线切线</translation></message>
+    <message><source>Implicit tangent</source><translation>隐式曲线切线</translation></message>
+    <message><source>Trimmed curve</source><translation>修剪曲线</translation></message>
+    <message><source>Trajectory</source><translation>轨迹</translation></message>
+    <message><source>Curve operation</source><translation>曲线运算</translation></message>
+    <message><source>Residual: %1</source><translation>残差：%1</translation></message>
+    <message><source>
+Parameter interval: %1 to %2</source><translation>
+参数区间：%1 至 %2</translation></message>
+    <message><source>Numerical trajectory</source><translation>数值轨迹</translation></message>
+    <message><source>Defined</source><translation>已定义</translation></message>
+    <message><source>Edit curve operation…</source><translation>编辑曲线运算…</translation></message>
+    <message><source>The curve operation was rejected. Check inputs and parameters.</source><translation>曲线运算未被接受。请检查输入和参数。</translation></message>
+    <message><source>Drawing approximation: %1 world units</source><translation>绘制近似分辨率：%1 世界单位</translation></message>
+    <message><source>Curve parameter</source><translation>曲线参数</translation></message>
 </context>
 <context>
     <name>PrintPreview</name>
@@ -2831,6 +2849,12 @@
         <source>Implicit curve</source>
         <translation>隐式曲线</translation>
     </message>
+    <message><source>Curve operations</source><translation>曲线运算</translation></message>
+    <message><source>Curve geometry and trajectories</source><translation>曲线几何与轨迹</translation></message>
+    <message><source>Explore intersections, tangents, mathematical trajectories and exact path trimming.</source><translation>体验交点、切线、数学轨迹与精确路径修剪。</translation></message>
+    <message><source>Object name</source><translation>对象名称</translation></message>
+    <message><source>First curve parameter</source><translation>第一条曲线参数</translation></message>
+    <message><source>Second curve parameter</source><translation>第二条曲线参数</translation></message>
 </context>
 <context>
     <name>StyleEditor</name>
@@ -3264,5 +3288,33 @@
     <message><source>Choose closed paths, circles, triangles or existing regions.</source><translation>选择闭合路径、圆、三角形或已有区域。</translation></message>
     <message><source>Choose a coordinate system and enter a one-line expression.</source><translation>请选择坐标系，并输入单行表达式。</translation></message>
     <message><source>Create or choose closed boundaries first.</source><translation>请先创建或选择闭合边界。</translation></message>
+</context>
+<context>
+    <name>CurveOperationInput</name>
+    <message><source>Point on curve</source><translation>曲线上点</translation></message>
+    <message><source>Tangent at parameter</source><translation>参数处切线</translation></message>
+    <message><source>Curve intersection (two seeds)</source><translation>曲线交点（两个初值）</translation></message>
+    <message><source>Implicit intersection (bracket)</source><translation>隐式交点（根区间）</translation></message>
+    <message><source>Implicit tangent at point</source><translation>隐式曲线切线</translation></message>
+    <message><source>Trim parameter interval</source><translation>修剪参数区间</translation></message>
+    <message><source>Point trajectory</source><translation>点的轨迹</translation></message>
+    <message><source>Operation</source><translation>运算</translation></message>
+    <message><source>Point</source><translation>点</translation></message>
+    <message><source>Curve</source><translation>曲线</translation></message>
+    <message><source>Slider</source><translation>参数滑块</translation></message>
+    <message><source>Second curve</source><translation>第二条曲线</translation></message>
+    <message><source>Implicit curve or conic</source><translation>隐式曲线或圆锥曲线</translation></message>
+    <message><source>Parameter</source><translation>参数</translation></message>
+    <message><source>First seed</source><translation>第一曲线初值</translation></message>
+    <message><source>Second seed</source><translation>第二曲线初值</translation></message>
+    <message><source>Lower parameter</source><translation>参数下限</translation></message>
+    <message><source>Upper parameter</source><translation>参数上限</translation></message>
+    <message><source>Choose the required input objects.</source><translation>请选择所需的输入对象。</translation></message>
+    <message><source>Enter valid one-line parameter expressions.</source><translation>请输入合法的单行参数表达式。</translation></message>
+    <message><source>Select seeds near the desired transverse intersection. A residual and regularity check rejects unreliable roots.</source><translation>在目标横截交点附近选择初值。残差与正则性检查将拒绝不可靠的根。</translation></message>
+    <message><source>Choose a continuous sign-changing parameter bracket. Tangential roots require a different construction.</source><translation>选择连续且两端异号的参数区间。切触根需要其他构造。</translation></message>
+    <message><source>The point must lie on the implicit curve at a regular point.</source><translation>点必须位于隐式曲线的正则点上。</translation></message>
+    <message><source>Trace the selected dependent point while the slider varies. General trajectories are numerical estimates.</source><translation>滑块变化时跟踪所选依赖点。一般轨迹是数值估计。</translation></message>
+    <message><source>Use the native curve parameter: x, t, angle in radians, path segment index, or line A+t(B-A).</source><translation>使用曲线原生参数：x、t、弧度角、路径段序号或直线 A+t(B-A)。</translation></message>
 </context>
 </TS>

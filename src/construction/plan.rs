@@ -12,6 +12,7 @@ struct Plan {
     indices: BTreeMap<String, usize>,
     order: Vec<usize>,
     dependents: Vec<Vec<usize>>,
+    locus_ancestors: BTreeMap<usize, BTreeSet<usize>>,
 }
 
 impl Plan {
@@ -22,15 +23,37 @@ impl Plan {
             .map(|(i, d)| (d.name.clone(), i))
             .collect();
         let mut dependents = vec![Vec::new(); decls.len()];
+        let mut locus_ancestors = BTreeMap::new();
         for (rank, &index) in order.iter().enumerate() {
             for parent in decls[index].kind.references() {
                 dependents[indices[parent]].push(rank);
+            }
+            if let crate::Kind::CurveOperation {
+                op: crate::CurveOp::Locus,
+                inputs,
+                ..
+            } = &decls[index].kind
+            {
+                let mut ancestors = BTreeSet::new();
+                let mut stack = vec![indices[&inputs[0]]];
+                while let Some(i) = stack.pop() {
+                    if ancestors.insert(i) {
+                        stack.extend(decls[i].kind.references().iter().map(|n| indices[n]));
+                    }
+                }
+                for &i in &ancestors {
+                    if !dependents[i].contains(&rank) {
+                        dependents[i].push(rank);
+                    }
+                }
+                locus_ancestors.insert(index, ancestors);
             }
         }
         Self {
             indices,
             order,
             dependents,
+            locus_ancestors,
         }
     }
 }
@@ -55,6 +78,32 @@ impl Construction {
     }
     pub fn region(&self, name: &str) -> Option<Arc<crate::RegionGeometry>> {
         self.results[self.index(name)?].region.clone()
+    }
+    pub fn curve_geometry(&self, name: &str) -> Option<Arc<crate::CurveGeometry>> {
+        let result = self.result(name)?;
+        if result.sampled_locus {
+            return None;
+        }
+        if let Some(curve) = &result.curve {
+            return Some(curve.clone());
+        }
+        let curve = match result.shape? {
+            Shape::Path => crate::CurveGeometry::path(result.path.clone()?)?,
+            Shape::Line(p) => crate::CurveGeometry::line(p, false),
+            Shape::Segment(p) | Shape::Arrow(p) => crate::CurveGeometry::line(p, true),
+            Shape::Circle(c) => crate::CurveGeometry::circle(c),
+            _ => return None,
+        };
+        Some(Arc::new(curve))
+    }
+    pub fn field(&self, name: &str) -> Option<Arc<crate::FieldGeometry>> {
+        self.result(name)?.field.clone()
+    }
+    pub fn sampled_locus(&self, name: &str) -> bool {
+        self.result(name).is_some_and(|r| r.sampled_locus)
+    }
+    pub fn crossing(&self, name: &str) -> Option<[f64; 3]> {
+        self.result(name)?.crossing
     }
     pub fn bound_function(&self, name: &str) -> Option<Arc<crate::numeric::BoundFunction>> {
         self.results[self.index(name)?].bound.clone()
@@ -119,16 +168,159 @@ impl Construction {
             let Declaration { name, kind, .. } = &decls[index];
             let cached = previous.and_then(|s| {
                 let old = s.geometry.index(name)?;
-                (s.decls[old].kind == *kind
+                let ancestors_same = result.plan.locus_ancestors.get(&index).is_none_or(|a| {
+                    a.iter().all(|&i| {
+                        let n = &decls[i].name;
+                        s.geometry.index(n).is_some_and(|old| {
+                            s.decls[old].kind == decls[i].kind
+                                && s.geometry.result(n) == result.result(n)
+                        })
+                    })
+                });
+                (ancestors_same
+                    && s.decls[old].kind == *kind
                     && kind
                         .references()
                         .iter()
                         .all(|n| s.geometry.result(n) == result.result(n)))
                 .then(|| s.geometry.results[old].clone())
             });
-            result.results[index] = cached.unwrap_or_else(|| result.construct(kind));
+            result.results[index] = cached.unwrap_or_else(|| result.construct_at(index, decls));
         }
         result
+    }
+
+    fn construct_at(&self, index: usize, decls: &[Declaration]) -> ResultShape {
+        if self.plan.locus_ancestors.contains_key(&index) {
+            return self.locus(index, decls).unwrap_or(ResultShape {
+                warning: Some(Warning::CurveOperation),
+                ..Default::default()
+            });
+        }
+        self.construct(&decls[index].kind)
+    }
+    fn locus(&self, index: usize, decls: &[Declaration]) -> Option<ResultShape> {
+        use crate::{CurveOp, Kind};
+        let Kind::CurveOperation {
+            op: CurveOp::Locus,
+            parameters,
+            inputs,
+        } = &decls[index].kind
+        else {
+            return None;
+        };
+        let slider = self.index(&inputs[1])?;
+        let point = self.index(&inputs[0])?;
+        let Kind::Slider { range, .. } = decls[slider].kind else {
+            return None;
+        };
+        let values = parameters
+            .iter()
+            .map(|e| {
+                e.eval_with_functions(
+                    None,
+                    |n| match self.shape(n)? {
+                        Shape::Scalar(v) => Some(v),
+                        _ => None,
+                    },
+                    |n| self.bound_function(n),
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .ok()?;
+        let limits = [values[0], values[1]];
+        if limits[0] >= limits[1] || limits[0] < range[0] || limits[1] > range[1] {
+            return None;
+        }
+        let ancestors = &self.plan.locus_ancestors[&index];
+        if !ancestors.contains(&slider) || ancestors.len() > 128 {
+            return None;
+        }
+        // Exact special case: a point moving directly along a fixed analytic
+        // curve with the slider as native parameter. No scene sampling.
+        if let Kind::CurveOperation {
+            op: CurveOp::Point,
+            parameters,
+            inputs: refs,
+        } = &decls[point].kind
+        {
+            let ci = self.index(&refs[0])?;
+            if parameters[0].source().trim() == inputs[1] && !self.dependents(slider).contains(&ci)
+            {
+                let curve = self.curve_geometry(&refs[0])?.restrict(limits)?;
+                let path = curve.drawing_path()?;
+                return Some(ResultShape {
+                    shape: Some(Shape::Path),
+                    path: Some(Arc::new(path)),
+                    curve: Some(Arc::new(curve)),
+                    ..Default::default()
+                });
+            }
+        }
+        // Generic trajectory: sample only the affected ancestor slice in an
+        // isolated construction. Never mutate the document, slider or history.
+        let changed = self.dependents(slider);
+        let varying = self
+            .plan
+            .order
+            .iter()
+            .copied()
+            .filter(|i| ancestors.contains(i) && changed.contains(i))
+            .collect::<Vec<_>>();
+        if varying.len() > 32
+            || varying.iter().any(|&i| {
+                matches!(
+                    decls[i].kind,
+                    Kind::Region { .. }
+                        | Kind::CurveOperation {
+                            op: CurveOp::Locus
+                                | CurveOp::Trim
+                                | CurveOp::Intersection
+                                | CurveOp::LevelIntersection,
+                            ..
+                        }
+                )
+            })
+        {
+            return None;
+        }
+        let mut snapshot = self.clone();
+        let mut path = kurbo::BezPath::new();
+        let mut first = None;
+        let mut different = false;
+        for i in 0..=128 {
+            let t = if i == 128 {
+                limits[1]
+            } else {
+                (limits[1] - limits[0]).mul_add(i as f64 / 128., limits[0])
+            };
+            snapshot.results[slider] = ResultShape {
+                shape: Some(Shape::Scalar(t)),
+                ..Default::default()
+            };
+            for &j in &varying {
+                snapshot.results[j] = snapshot.construct(&decls[j].kind);
+            }
+            let Shape::Point(p) = snapshot.results[point].shape? else {
+                return None;
+            };
+            if !p.0.is_finite() || !p.1.is_finite() {
+                return None;
+            }
+            if let Some(q) = first {
+                different |= p != q;
+                path.line_to(p)
+            } else {
+                first = Some(p);
+                path.move_to(p)
+            }
+        }
+        different.then(|| ResultShape {
+            shape: Some(Shape::Path),
+            path: Some(Arc::new(path)),
+            sampled_locus: true,
+            ..Default::default()
+        })
     }
 
     /// Reuse the plan across drags. Stop propagating when a computed point
@@ -142,12 +334,12 @@ impl Construction {
         let _profile = crate::profile::span("rust_dependency_evaluate");
         let mut pending: BTreeSet<usize> = BTreeSet::new();
         for &index in indices {
-            self.results[index] = self.construct(&decls[index].kind);
+            self.results[index] = self.construct_at(index, decls);
             pending.extend(&self.plan.dependents[index]);
         }
         while let Some(rank) = pending.pop_first() {
             let next = self.plan.order[rank];
-            let value = self.construct(&decls[next].kind);
+            let value = self.construct_at(next, decls);
             if self.results[next] != value {
                 self.results[next] = value;
                 pending.extend(&self.plan.dependents[next]);

@@ -508,6 +508,44 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
     let name = take('=')?;
     identifier(&source[name.clone()])?;
     let function = &source[take('(')?];
+    if let Some(op) = crate::CurveOp::parse(function) {
+        let parts = numeric_arguments(source, start..code.end)?;
+        if parts.len() != op.operands() + op.parameters() || parts.iter().any(|s| s.is_empty()) {
+            return Err(msg::numeric_arguments().into());
+        }
+        let mut inputs = Vec::new();
+        let mut arguments = Vec::new();
+        let mut parameters = Vec::new();
+        for part in parts.iter().take(op.operands()) {
+            let token = &source[part.clone()];
+            identifier(token)?;
+            inputs.push(token.to_owned());
+            arguments.push(part.clone());
+        }
+        for part in parts.iter().skip(op.operands()) {
+            let e = crate::numeric::Expr::parse_with_calls(&source[part.clone()])?;
+            for (name, span, _) in e.references(None) {
+                identifier(name)?;
+                inputs.push(name.to_owned());
+                arguments.push(part.start + span.start..part.start + span.end);
+            }
+            parameters.push(e);
+        }
+        return Ok(Line {
+            declaration: Declaration {
+                name: source[name.clone()].into(),
+                kind: Kind::CurveOperation {
+                    op,
+                    parameters,
+                    inputs,
+                },
+                line: number,
+            },
+            name,
+            arguments,
+            edit_fields: parts,
+        });
+    }
     if function == "inequality" || crate::RegionOp::parse(function).is_some() {
         let NumericParts {
             kind,

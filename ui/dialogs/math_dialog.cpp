@@ -6,6 +6,7 @@
 #include "math_preview.h"
 #include "plane_curve_fields.h"
 #include "region_input.h"
+#include "curve_operation_input.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -187,7 +188,7 @@ struct CoordinateFields {
 class MathDialog final : public QDialog {
 public:
     MathDialog(QWidget *parent, const QSet<QString> &used, const QStringList &points, const QStringList &freePoints,
-               const QMap<QString, QJsonObject> &systems, const QStringList &curves, const QStringList &boundaries, const QString &selected,
+               const QMap<QString, QJsonObject> &systems, const QStringList &curves, const QStringList &boundaries, const QStringList &paramCurves,const QStringList &levelCurves,const QStringList &sliders,const QString &selected,
                const QMap<QString, QStringList> &queries, const QStringList &values, const QStringList &functions,
                std::function<void(const QJsonObject &, QLabel *)> previewRequest)
         : QDialog(parent), existing(used), coordinates("coords", freePoints, used, selected),
@@ -405,7 +406,7 @@ public:
             const QMap<QString, QString> labels{
                 {"length", Studio::tr("Length")}, {"radius", Studio::tr("Radius")},
                 {"area", Studio::tr("Area")}, {"anglevalue", Studio::tr("Angle (radians)")},
-                {"xcoord", Studio::tr("x coordinate")}, {"ycoord", Studio::tr("y coordinate")}
+                {"xcoord", Studio::tr("x coordinate")}, {"ycoord", Studio::tr("y coordinate")}, {"uparam",Studio::tr("First curve parameter")},{"vparam",Studio::tr("Second curve parameter")}
             };
             for (const auto &accessor : queries.value(geometryTarget->currentData().toString()))
                 geometryAccessor->addItem(labels.value(accessor, accessor), accessor);
@@ -465,6 +466,14 @@ public:
         auto *regionScroll=new QScrollArea;
         regionScroll->setWidgetResizable(true);regionScroll->setFrameShape(QFrame::NoFrame);regionScroll->setWidget(regionPage);
         tabs->addTab(regionScroll,Studio::tr("Regions"));
+        auto *operationPage=new QWidget;
+        auto *operationForm=new QFormLayout(operationPage);
+        operationName=field("operationName",nextName("G",used));
+        operationForm->addRow(Studio::tr("Object name"),operationName);
+        operationInput=new CurveOperationInput(paramCurves,levelCurves,points,sliders,values,functions,selected);
+        operationForm->addRow(operationInput);
+        auto *operationScroll=new QScrollArea;operationScroll->setWidgetResizable(true);operationScroll->setFrameShape(QFrame::NoFrame);operationScroll->setWidget(operationPage);
+        tabs->addTab(operationScroll,Studio::tr("Curve operations"));
         systemChanged();
         layout->addWidget(tabs);
         error = new QLabel;
@@ -558,6 +567,12 @@ private:
             const auto expression = functionExpression->text().trimmed();
             if (auto e = checkExpression(expression); !e.isEmpty()) return e;
             lines << QString("%1 = function(x, %2)").arg(primary, expression);
+        } else if(tabs->currentIndex()==9){
+            primary=operationName->text().trimmed();
+            if(auto e=checkName(primary,used);!e.isEmpty())return e;
+            QString message;const auto definition=operationInput->definition(message);
+            if(!message.isEmpty())return message;
+            lines<<primary+" = "+definition;
         } else if(tabs->currentIndex()==8) {
             primary=regionName->text().trimmed();
             if(auto e=checkName(primary,used);!e.isEmpty())return e;
@@ -614,6 +629,7 @@ private:
 
     const QSet<QString> existing;
     CoordinateFields coordinates, plotCoordinates, regionCoordinates;
+    CurveOperationInput *operationInput;QLineEdit *operationName;
     RegionInput *regionInput;
     QLineEdit *regionName;
     QTabWidget *tabs;
@@ -633,7 +649,7 @@ void Studio::showMathDialog() {
         return;
     const auto names = document["objects"].toObject().keys();
     auto *dialog = new MathDialog(this, QSet<QString>(names.cbegin(), names.cend()), panel->pointNames(), panel->freePointNames(),
-                                  panel->coordinateSystems(), panel->curveNames(), panel->regionBoundaryNames(), panel->nameOf(panel->selectedId()),
+                                  panel->coordinateSystems(), panel->curveNames(), panel->regionBoundaryNames(), panel->parameterCurveNames(),panel->levelCurveNames(),panel->sliderNames(),panel->nameOf(panel->selectedId()),
                                   panel->geometryQueries(), panel->valueNames(), panel->functionNames(),
                                   [this](const QJsonObject &command, QLabel *target) { previewCurve(command, target); });
     connect(dialog, &QDialog::accepted, this, [this, dialog] {

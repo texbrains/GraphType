@@ -225,6 +225,12 @@ impl Conic {
             locus,
         })
     }
+    pub(crate) fn ellipse_axes(self) -> Option<(Point, Point, Point)> {
+        match self.locus {
+            Locus::Ellipse { center, u, v } => Some((center, u, v)),
+            _ => None,
+        }
+    }
     pub fn point(self) -> Option<Point> {
         if let Locus::Point(p) = self.locus {
             Some(p)

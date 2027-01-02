@@ -40,3 +40,7 @@ pub use geometry::{
     RegionError, RegionGeometry, RegionOp, RegionSpec, Relation, MAX_REGIONS, MAX_REGION_EDGES,
     MAX_REGION_INPUTS,
 };
+
+pub use geometry::{
+    CurveBody, CurveGeometry, CurveOp, ExpressionCurve, FieldGeometry, MAX_CURVE_OPERATIONS,
+};

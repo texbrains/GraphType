@@ -24,14 +24,14 @@ using namespace InspectorDetail;
 
 namespace {
 QString groupKind(const QString &kind) {
-    if (kind == "point" || kind == "expressionpoint" || kind == "midpoint" || kind == "intersect" || kind == "foot")
+    if (kind == "point" || kind == "expressionpoint" || kind == "pointon" || kind == "curveintersect" || kind == "levelintersect" || kind == "midpoint" || kind == "intersect" || kind == "foot")
         return "points";
     if (kind == "circle" || kind == "incircle" || kind == "circumcircle")
         return "circles";
     if (kind == "line" || kind == "parallel" || kind == "perpendicular" || kind == "bisector" || kind == "linebisector" ||
-        kind == "tangent" || kind == "segment" || kind == "arrow")
+        kind == "tangent" || kind == "tangentat" || kind == "leveltangent" || kind == "segment" || kind == "arrow")
         return "lines";
-    if (kind == "triangle" || kind == "path" || kind == "closedpath" || kind == "region")
+    if (kind == "triangle" || kind == "path" || kind == "closedpath" || kind == "region" || kind == "trim" || kind == "locus")
         return "shapes";
     if (kind == "angle" || kind == "rightangle" || kind == "ticks" || kind == "parallelmark")
         return "marks";
@@ -136,7 +136,7 @@ QString Inspector::arrangementIssue(int minimum) const {
             return tr("Arrange defined objects only.");
         const auto &kind = row.kind;
         if (kind == "line" || kind == "parallel" || kind == "perpendicular" ||
-            kind == "bisector" || kind == "linebisector" || kind == "tangent")
+            kind == "bisector" || kind == "linebisector" || kind == "tangent" || kind=="tangentat" || kind=="leveltangent")
             return tr("Infinite lines cannot be arranged by finite bounds.");
         if (row.isLabel() != labels)
             return tr("Arrange geometry and annotations separately.");
@@ -166,7 +166,7 @@ QString Inspector::arrangementIssue(int minimum) const {
             continue;
         if (row->locked)
             return tr("Unlock the construction inputs before arranging.");
-        if (row->kind == "expressionpoint" || row->kind == "geometryvalue")
+        if (row->kind == "expressionpoint" || row->kind == "geometryvalue" || row->numerical["curveOperationInfo"].isObject())
             return tr("Expression-dependent geometry cannot be translated or arranged rigidly.");
         for (auto input : row->inputs)
             pending.append({input, target});
@@ -206,7 +206,7 @@ QString Inspector::translationIssue(const QList<qint64> &ids) const {
         seen.insert(id);
         const auto row = byId.constFind(id);
         if (row == byId.cend()) continue;
-        if (row->kind == "expressionpoint" || row->kind == "geometryvalue")
+        if (row->kind == "expressionpoint" || row->kind == "geometryvalue" || row->numerical["curveOperationInfo"].isObject())
             return tr("Expression-dependent geometry cannot be translated or arranged rigidly.");
         if (row->kind == "legend" || row->kind == "curvelabel") {
             if (!row->inputs.isEmpty()) pending.append(row->inputs.front());
@@ -274,6 +274,21 @@ QStringList Inspector::regionBoundaryNames() const {
     for(auto it=byId.cbegin();it!=byId.cend();++it)
         if(it->kind=="region"||it->kind=="closedpath"||it->kind=="triangle"||it->kind=="circle"||it->kind=="incircle"||it->kind=="circumcircle")
             names.append(nameOf(it.key()));
+    names.sort();return names;
+}
+
+QStringList Inspector::parameterCurveNames() const {
+    QStringList names;
+    const QStringList kinds{"plot","parametric","polar","path","closedpath","conic","circle","incircle","circumcircle","line","segment","arrow","parallel","perpendicular","bisector","linebisector","tangent","tangentat","leveltangent","trim"};
+    for(auto it=byId.cbegin();it!=byId.cend();++it)if(kinds.contains(it->kind)) names<<nameOf(it.key());
+    names.sort();return names;
+}
+QStringList Inspector::levelCurveNames() const {
+    QStringList names;for(auto it=byId.cbegin();it!=byId.cend();++it)if(it->kind=="implicit"||it->kind=="conic")names<<nameOf(it.key());
+    names.sort();return names;
+}
+QStringList Inspector::sliderNames() const {
+    QStringList names;for(auto it=byId.cbegin();it!=byId.cend();++it)if(it->kind=="slider")names<<nameOf(it.key());
     names.sort();return names;
 }
 
@@ -539,7 +554,7 @@ void Inspector::expandGroups(bool expanded) {
 
 QHash<QString, QString> Inspector::kindLabels() {
     return {
-        {"point", tr("Free point")}, {"triangle", tr("Triangle")}, {"path",tr("Open path")}, {"closedpath",tr("Closed path")}, {"region",tr("Region")}, {"midpoint", tr("Midpoint")},
+        {"point", tr("Free point")}, {"pointon",tr("Point on curve")},{"curveintersect",tr("Curve intersection")},{"levelintersect",tr("Implicit intersection")},{"tangentat",tr("Curve tangent")},{"leveltangent",tr("Implicit tangent")},{"trim",tr("Trimmed curve")},{"locus",tr("Trajectory")}, {"triangle", tr("Triangle")}, {"path",tr("Open path")}, {"closedpath",tr("Closed path")}, {"region",tr("Region")}, {"midpoint", tr("Midpoint")},
         {"circle", tr("Circle")}, {"segment", tr("Segment")}, {"incircle", tr("Incircle")},
         {"circumcircle", tr("Circumcircle")}, {"arrow", tr("Arrow")}, {"formula", tr("Formula")},
         {"text", tr("Text")}, {"line", tr("Line")}, {"intersect", tr("Intersection")},
@@ -616,7 +631,7 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
         }
         QJsonObject numerical;
         for (const auto numericKey : {"value", "expression", "coord", "plot", "slider", "curveLabel",
-                               "geometryValue", "pointExpression", "function", "numericQueries", "pathInfo", "regionInfo"})
+                               "geometryValue", "pointExpression", "function", "numericQueries", "pathInfo", "regionInfo", "curveOperationInfo"})
             if (row.contains(numericKey)) numerical.insert(numericKey, row[numericKey]);
         auto object = byId.insert(id, Object{item, kind, refs, row["measure"], row["display"].toString(), line, {},
                                             std::move(numerical)});

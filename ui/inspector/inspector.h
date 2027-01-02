@@ -56,6 +56,9 @@ public:
     QMap<QString, QStringList> geometryQueries() const;
     QStringList curveNames() const;
     QStringList regionBoundaryNames() const;
+    QStringList parameterCurveNames() const;
+    QStringList levelCurveNames() const;
+    QStringList sliderNames() const;
     bool isSliderDragging() const { return sliderGesture != 0; }
     void cancelSliderDrag();
     QMap<QString, QJsonObject> coordinateSystems() const;
@@ -119,7 +122,7 @@ private:
             return kind == "formula" || kind == "text" || kind == "legend" || kind == "measure" || kind == "curvelabel";
         }
         bool isPoint() const {
-            return kind == "point" || kind == "expressionpoint" || kind == "midpoint" || kind == "intersect" || kind == "foot";
+            return kind == "point" || kind == "expressionpoint" || kind == "pointon" || kind == "curveintersect" || kind == "levelintersect" || kind == "midpoint" || kind == "intersect" || kind == "foot";
         }
         bool renderable() const { return kind != "scalar" && kind != "slider" && kind != "geometryvalue" && kind != "function"; }
         QColor color() const { return QColor(appearance.value("color").toString()); }
@@ -133,6 +136,7 @@ private:
     void editCurve();
     void editPath();
     void editRegion();
+    void editCurveOperation();
     void editExpression();
     double sliderValueAt(int position) const;
     bool sliderEvent(QObject *watched, QEvent *event);

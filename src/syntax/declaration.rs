@@ -19,6 +19,8 @@ pub enum GeometryAccessor {
     AngleValue,
     XCoord,
     YCoord,
+    UParam,
+    VParam,
 }
 
 impl GeometryAccessor {
@@ -30,6 +32,8 @@ impl GeometryAccessor {
             "anglevalue" => Self::AngleValue,
             "xcoord" => Self::XCoord,
             "ycoord" => Self::YCoord,
+            "uparam" => Self::UParam,
+            "vparam" => Self::VParam,
             _ => return None,
         })
     }
@@ -42,6 +46,8 @@ impl GeometryAccessor {
             Self::AngleValue => "anglevalue",
             Self::XCoord => "xcoord",
             Self::YCoord => "ycoord",
+            Self::UParam => "uparam",
+            Self::VParam => "vparam",
         }
     }
 
@@ -49,6 +55,7 @@ impl GeometryAccessor {
         match self {
             Self::Area => "world2",
             Self::AngleValue => "rad",
+            Self::UParam | Self::VParam => "parameter",
             _ => "world",
         }
     }
@@ -112,6 +119,11 @@ pub enum Kind {
     },
     Implicit {
         expression: crate::numeric::Expr,
+        inputs: Vec<String>,
+    },
+    CurveOperation {
+        op: crate::CurveOp,
+        parameters: Vec<crate::numeric::Expr>,
         inputs: Vec<String>,
     },
     CurveLabel {
@@ -179,6 +191,7 @@ impl Kind {
             | Self::Polar { inputs, .. }
             | Self::Conic { inputs, .. }
             | Self::Implicit { inputs, .. }
+            | Self::CurveOperation { inputs, .. }
             | Self::Path { inputs, .. }
             | Self::Region { inputs, .. } => inputs,
             Self::CurveLabel { inputs } => inputs,
@@ -237,6 +250,33 @@ impl Kind {
         })
     }
 
+    pub fn is_parameter_curve(&self) -> bool {
+        matches!(
+            self,
+            Self::Function { .. }
+                | Self::Parametric { .. }
+                | Self::Polar { .. }
+                | Self::Path { .. }
+                | Self::Conic { .. }
+                | Self::Circle(_)
+                | Self::Incircle(_)
+                | Self::Circumcircle(_)
+                | Self::Line(_)
+                | Self::Segment(_)
+                | Self::Arrow(_)
+                | Self::Parallel(_)
+                | Self::Perpendicular(_)
+                | Self::Bisector(_)
+                | Self::LineBisector(..)
+                | Self::Tangent(..)
+                | Self::CurveOperation {
+                    op: crate::CurveOp::Trim
+                        | crate::CurveOp::Tangent
+                        | crate::CurveOp::LevelTangent,
+                    ..
+                }
+        )
+    }
     pub fn is_region_boundary(&self) -> bool {
         matches!(
             self,
@@ -256,6 +296,12 @@ impl Kind {
                 | Self::Intersect(..)
                 | Self::Common(_)
                 | Self::Foot(_)
+                | Self::CurveOperation {
+                    op: crate::CurveOp::Point
+                        | crate::CurveOp::Intersection
+                        | crate::CurveOp::LevelIntersection,
+                    ..
+                }
         )
     }
 
@@ -267,6 +313,14 @@ impl Kind {
             Self::Circle(_) | Self::Incircle(_) | Self::Circumcircle(_) => &["radius"],
             Self::Triangle(_) => &["area"],
             Self::Angle(_) | Self::RightAngle(_) => &["anglevalue"],
+            Self::CurveOperation {
+                op: crate::CurveOp::Intersection,
+                ..
+            } => &["xcoord", "ycoord", "uparam", "vparam"],
+            Self::CurveOperation {
+                op: crate::CurveOp::LevelIntersection,
+                ..
+            } => &["xcoord", "ycoord", "uparam"],
             _ if self.is_point() => &["xcoord", "ycoord"],
             _ => &[],
         }
@@ -299,6 +353,11 @@ impl Kind {
                     .is_some_and(|(_, _, call)| call)
         };
         match self {
+            Self::CurveOperation { op, parameters, .. } if index >= op.operands() => parameters
+                .iter()
+                .flat_map(|e| e.references(None))
+                .nth(index - op.operands())
+                .is_some_and(|(_, _, call)| call),
             Self::Scalar { expression, .. } => one(expression, None, index),
             Self::ExpressionPoint {
                 x_expression,
@@ -333,6 +392,7 @@ impl Kind {
 
     pub(super) fn numeric_expressions(&self) -> [Option<&crate::numeric::Expr>; 6] {
         match self {
+            Self::CurveOperation { parameters, .. } => std::array::from_fn(|i| parameters.get(i)),
             Self::Scalar { expression, .. }
             | Self::NamedFunction { expression, .. }
             | Self::Function { expression, .. }
@@ -387,12 +447,70 @@ impl Kind {
                     | Self::Bisector(_)
                     | Self::LineBisector(..)
                     | Self::Tangent(..)
+                    | Self::CurveOperation {
+                        op: crate::CurveOp::Tangent | crate::CurveOp::LevelTangent,
+                        ..
+                    }
             );
         let circle = matches!(
             target,
             Self::Circle(_) | Self::Incircle(_) | Self::Circumcircle(_)
         );
         match (self, index) {
+            (Self::CurveOperation { op, .. }, i) if i >= op.operands() => {
+                if !target.is_scalar() {
+                    return Err(msg::not_scalar(name));
+                }
+            }
+            (
+                Self::CurveOperation {
+                    op: crate::CurveOp::Locus,
+                    ..
+                },
+                0,
+            ) => {
+                if !target.is_point() {
+                    return Err(msg::not_point(name));
+                }
+            }
+            (
+                Self::CurveOperation {
+                    op: crate::CurveOp::Locus,
+                    ..
+                },
+                1,
+            ) => {
+                if !matches!(target, Self::Slider { .. }) {
+                    return Err(msg::curve_slider(name));
+                }
+            }
+            (
+                Self::CurveOperation {
+                    op: crate::CurveOp::LevelTangent,
+                    ..
+                },
+                0,
+            ) => {
+                if !target.is_point() {
+                    return Err(msg::not_point(name));
+                }
+            }
+            (
+                Self::CurveOperation {
+                    op: crate::CurveOp::LevelIntersection | crate::CurveOp::LevelTangent,
+                    ..
+                },
+                1,
+            ) => {
+                if !matches!(target, Self::Implicit { .. } | Self::Conic { .. }) {
+                    return Err(msg::not_function_curve(name));
+                }
+            }
+            (Self::CurveOperation { .. }, _) => {
+                if !target.is_parameter_curve() {
+                    return Err(msg::curve_parameter_target(name));
+                }
+            }
             (
                 Self::Region {
                     spec: crate::RegionSpec::Inequality { .. },

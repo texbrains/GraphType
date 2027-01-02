@@ -40,6 +40,39 @@ pub(super) fn undefined_objects(scene: &Scene) -> Value {
 pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Option<Value> {
     let items = &scene.document().objects;
     match &d.kind {
+        Kind::CurveOperation {
+            op,
+            parameters,
+            inputs,
+        } => {
+            let parameters = parameters.iter().map(|p| p.source()).collect::<Vec<_>>();
+            let operands = &inputs[..op.operands()];
+            let definition = format!(
+                "{}({})",
+                op.name(),
+                operands
+                    .iter()
+                    .map(String::as_str)
+                    .chain(parameters.iter().copied())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            let crossing = scene.curve_crossing(&d.name);
+            let representation =
+                if matches!(op, graphtype::CurveOp::Trim | graphtype::CurveOp::Locus) {
+                    scene.curve_geometry(&d.name)
+                } else {
+                    None
+                };
+            Some(json!({"curveOperationInfo":{
+                "operation":op.name(),"definition":definition,"operands":operands,"parameters":parameters,
+                "defined":scene.shape(&d.name).is_some(),"sampledLocus":scene.sampled_locus(&d.name),
+                "domain":representation.as_ref().map(|c|c.domain),
+                "approximationResolution":representation.as_ref().and_then(|c|c.drawing_resolution()),
+                "rootParameters":crossing.map(|p|if *op==graphtype::CurveOp::LevelIntersection{vec![p[0]]}else{vec![p[0],p[1]]}),
+                "residual":crossing.map(|p|p[2])
+            }}))
+        }
         Kind::Region { spec, inputs } => {
             let region = scene.region_geometry(&d.name);
             let form = match spec {

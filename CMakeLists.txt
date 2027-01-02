@@ -47,7 +47,7 @@ add_library(GraphTypeUi STATIC
     ui/editor/source_editor.cpp ui/editor/source_editor.h
     ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp ui/canvas/label_paths.h ui/canvas/paper_chrome.h
     ui/canvas/snapping.cpp ui/canvas/snapping.h ui/canvas/snap_interaction.cpp
-    ui/dialogs/style_editor.cpp ui/dialogs/style_editor.h ui/dialogs/math_dialog.cpp ui/dialogs/math_preview.h ui/dialogs/plane_curve_fields.h ui/dialogs/region_input.h
+    ui/dialogs/style_editor.cpp ui/dialogs/style_editor.h ui/dialogs/math_dialog.cpp ui/dialogs/math_preview.h ui/dialogs/plane_curve_fields.h ui/dialogs/region_input.h ui/dialogs/curve_operation_input.h
     ui/document/native_files.cpp ui/document/native_file.h
     ui/document/file_drop.cpp ui/document/recover_drawings.cpp
     ui/publication/publication_files.cpp ui/publication/print_preview.cpp
@@ -69,7 +69,7 @@ qt_add_resources(GraphTypeUi "graphtype_brand"
 
 qt_add_resources(GraphTypeUi "graphtype_examples"
     PREFIX "/examples" BASE "examples" FILES
-    examples/complete_quadrilateral.gtype examples/feuerbach.gtype examples/functions.gtype examples/geometry_numeric.txt examples/curves.gtype examples/plane_curves.txt examples/paths.gtype examples/regions.gtype examples/catenoid.gtype examples/midline.txt examples/measurements.txt examples/similar.txt examples/inscribed.txt
+    examples/complete_quadrilateral.gtype examples/feuerbach.gtype examples/functions.gtype examples/geometry_numeric.txt examples/curves.gtype examples/plane_curves.txt examples/paths.gtype examples/regions.gtype examples/curve_operations.gtype examples/catenoid.gtype examples/midline.txt examples/measurements.txt examples/similar.txt examples/inscribed.txt
     examples/tangents.txt examples/orthocenter.txt
     examples/triangle.txt examples/circles.txt examples/incline.txt examples/axes.txt)
 

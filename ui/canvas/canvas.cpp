@@ -72,7 +72,7 @@ bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
         region=body["region"_L1].toBool(false);
         if(!commands.isArray() || (region?layer!=0:layer!=1)) return false;
         const auto values=commands.toArray();
-        const int maximum=region?4*8192:3+256*7+1;
+        const int maximum=region?4*8192:3+8192*7+1;
         if(values.size()<6||values.size()>maximum||values[0].toDouble(-1)!=0.)return false;
         geometryPath.setFillRule(Qt::WindingFill);
         bool started=false,closed=false;
@@ -112,7 +112,7 @@ bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
             }
         }
         return !geometryPath.isEmpty() && (region?(closed&&edges<=8192):
-            segments>0&&segments<=256&&(closed||fill.style()==Qt::NoBrush));
+            segments>0&&segments<=8192&&(closed||fill.style()==Qt::NoBrush));
     }
     if(layer==1) {
         if (const auto lines = body["strokes"_L1]; !lines.isUndefined()) {

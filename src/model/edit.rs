@@ -40,6 +40,11 @@ pub enum Edit {
         name: String,
         expressions: Vec<String>,
     },
+    #[serde(rename = "setCurveOperation")]
+    SetCurveOperation {
+        name: String,
+        definition: String,
+    },
     #[serde(rename = "setRegion")]
     SetRegion {
         name: String,
@@ -157,6 +162,14 @@ impl Scene {
             Edit::SetExpressionPoint { name, expressions } => {
                 self.editable(&name)?;
                 let source = syntax::set_expression_point(&self.doc.source, &name, &expressions)?;
+                if source == self.doc.source {
+                    return Ok(());
+                }
+                source
+            }
+            Edit::SetCurveOperation { name, definition } => {
+                self.editable(&name)?;
+                let source = syntax::set_curve_operation(&self.doc.source, &name, &definition)?;
                 if source == self.doc.source {
                     return Ok(());
                 }

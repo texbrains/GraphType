@@ -2,6 +2,7 @@
 //! drawing state; callers supply variable values and optionally a plot's x.
 
 mod ast;
+mod derivative;
 mod eval;
 mod functions;
 mod interval;

@@ -104,6 +104,7 @@ void checkDocumentTransactions();
 void checkDiagnosticBundle();
 void checkNumericalDialogs();
 void checkRegionDialogs();
+void checkCurveOperationDialogs();
 void checkWindowPlacement();
 void checkPublicationRegion();
 void checkFreeCanvas();
