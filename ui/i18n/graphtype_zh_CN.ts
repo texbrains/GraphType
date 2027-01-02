@@ -26,6 +26,16 @@
 </context>
 <context>
     <name>Canvas</name>
+    <message><source>start point</source><translation>起点</translation></message>
+    <message><source>endpoint</source><translation>终点</translation></message>
+    <message><source>control point</source><translation>控制点</translation></message>
+    <message><source>1 Line, 2 Quadratic, 3 Cubic. Next: %1. Enter completes; Backspace removes node; Esc cancels.</source><translation>1 直线，2 二次，3 三次。下一步：%1。Enter 完成；Backspace 删除节点；Esc 取消。</translation></message>
+    <message><source>Choose the start of the quadratic Bezier.</source><translation>选择二次贝塞尔曲线的起点。</translation></message>
+    <message><source>Choose the quadratic control point.</source><translation>选择二次贝塞尔曲线的控制点。</translation></message>
+    <message><source>Choose the endpoint.</source><translation>选择终点。</translation></message>
+    <message><source>Choose the start of the cubic Bezier.</source><translation>选择三次贝塞尔曲线的起点。</translation></message>
+    <message><source>Choose the first control point.</source><translation>选择第一个控制点。</translation></message>
+    <message><source>Choose the second control point.</source><translation>选择第二个控制点。</translation></message>
     <message>
         <source>Press Esc to cancel.</source>
         <translation>按 Esc 取消。</translation>
@@ -184,6 +194,22 @@
 </context>
 <context>
     <name>Inspector</name>
+    <message><source>Open path</source><translation>开放路径</translation></message>
+    <message><source>Closed path</source><translation>闭合路径</translation></message>
+    <message><source>Path segments</source><translation>路径分段</translation></message>
+    <message><source>%1 segments, %2 point references</source><translation>%1 段，%2 个点引用</translation></message>
+    <message><source>Edit path…</source><translation>编辑路径…</translation></message>
+    <message><source>Start point</source><translation>起点</translation></message>
+    <message><source>Close contour</source><translation>闭合轮廓</translation></message>
+    <message><source>Line: endpoint. Quadratic: control, endpoint. Cubic: control 1, control 2, endpoint.</source><translation>直线：终点；二次贝塞尔：控制点、终点；三次贝塞尔：控制点 1、控制点 2、终点。</translation></message>
+    <message><source>Point 1</source><translation>点 1</translation></message>
+    <message><source>Point 2</source><translation>点 2</translation></message>
+    <message><source>Point 3</source><translation>点 3</translation></message>
+    <message><source>Quadratic Bezier</source><translation>二次贝塞尔曲线</translation></message>
+    <message><source>Cubic Bezier</source><translation>三次贝塞尔曲线</translation></message>
+    <message><source>Add segment</source><translation>添加路径段</translation></message>
+    <message><source>Remove segment</source><translation>移除路径段</translation></message>
+    <message><source>The path was rejected. Check point references and fill settings.</source><translation>路径未被接受，请检查点引用和填充设置。</translation></message>
     <message>
         <source>Enter a finite value between %1 and %2.</source>
         <translation>请输入 %1 至 %2 之间的有限数值。</translation>
@@ -1056,6 +1082,16 @@
 </context>
 <context>
     <name>Studio</name>
+    <message><source>Free path</source><translation>自由路径</translation></message>
+    <message><source>Closed path</source><translation>闭合路径</translation></message>
+    <message><source>Quadratic Bezier</source><translation>二次贝塞尔曲线</translation></message>
+    <message><source>Cubic Bezier</source><translation>三次贝塞尔曲线</translation></message>
+    <message><source>Click nodes; 1 line, 2 quadratic, 3 cubic. Enter finishes an open path.</source><translation>点击节点；1 直线、2 二次、3 三次贝塞尔。Enter 完成开放路径。</translation></message>
+    <message><source>Click nodes; 1 line, 2 quadratic, 3 cubic. Enter closes the contour.</source><translation>点击节点；1 直线、2 二次、3 三次贝塞尔。Enter 闭合轮廓。</translation></message>
+    <message><source>Click start, control point and endpoint.</source><translation>依次点击起点、控制点和终点。</translation></message>
+    <message><source>Click start, two control points and endpoint.</source><translation>依次点击起点、两个控制点和终点。</translation></message>
+    <message><source>Paths and Bezier curves</source><translation>路径与贝塞尔曲线</translation></message>
+    <message><source>Explore editable control points, mixed segments and filled closed contours.</source><translation>探索可编辑控制点、混合线段及填充的闭合轮廓。</translation></message>
     <message><source>Conics and implicit curves</source><translation>圆锥曲线与隐式曲线</translation></message>
     <message><source>Explore analytic conics, degeneracy and an implicit contour on a coordinate system.</source><translation>在坐标系中探索解析圆锥曲线、退化与隐式轮廓。</translation></message>
     <message>

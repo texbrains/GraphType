@@ -1,0 +1,132 @@
+{
+  "objects": {
+    "A": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 1
+    },
+    "B": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 2
+    },
+    "C": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 3
+    },
+    "D": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 4
+    },
+    "E": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 6
+    },
+    "F": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 7
+    },
+    "G": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 8
+    },
+    "H": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 9
+    },
+    "I": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 11
+    },
+    "J": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 12
+    },
+    "K": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 13
+    },
+    "L": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 14
+    },
+    "M": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 15
+    },
+    "N": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 16
+    },
+    "P": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 18
+    },
+    "Q": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 19
+    },
+    "R": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 20
+    },
+    "S": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 21
+    },
+    "T": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 22
+    },
+    "U": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 23
+    },
+    "V": {
+      "color": "#252d41",
+      "hidden": true,
+      "id": 24
+    },
+    "leaf": {
+      "color": "#297b70",
+      "fill": "#d8eee8",
+      "id": 17,
+      "width": 3.0
+    },
+    "mixed": {
+      "color": "#ba633e",
+      "fill": "#fde4d3",
+      "id": 25,
+      "width": 3.0
+    },
+    "s": {
+      "color": "#8756c5",
+      "id": 10,
+      "width": 3.0
+    },
+    "zigzag": {
+      "color": "#3565ed",
+      "id": 5,
+      "width": 3.0
+    }
+  },
+  "source": "# Four editable vector paths. Select each path to reveal its control points.\nA=(-9,6)\nB=(-7,3)\nC=(-5,6)\nD=(-3,4)\nzigzag=polyline(A,B,C,D)\nE=(2,4)\nF=(3,9)\nG=(6,1)\nH=(8,6)\ns=bezier(E,F,G,H)\nI=(-9,-4)\nJ=(-7,0)\nK=(-3,0)\nL=(-2,-4)\nM=(-3,-7)\nN=(-7,-7)\nleaf=path(I,cubic(J,K,L),cubic(M,N,I),close)\nP=(2,-6)\nQ=(2,-2)\nR=(2,0)\nS=(5,0)\nT=(8,-1)\nU=(10,-5)\nV=(7,-6)\nmixed=path(P,line(Q),quad(R,S),cubic(T,U,V),close)\n"
+}

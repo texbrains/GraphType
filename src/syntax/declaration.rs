@@ -117,6 +117,10 @@ pub enum Kind {
     CurveLabel {
         inputs: [String; 2],
     },
+    Path {
+        spec: crate::PathSpec,
+        inputs: Vec<String>,
+    },
     Segment([String; 2]),
     Axis {
         ends: [String; 2],
@@ -170,7 +174,8 @@ impl Kind {
             | Self::Parametric { inputs, .. }
             | Self::Polar { inputs, .. }
             | Self::Conic { inputs, .. }
-            | Self::Implicit { inputs, .. } => inputs,
+            | Self::Implicit { inputs, .. }
+            | Self::Path { inputs, .. } => inputs,
             Self::CurveLabel { inputs } => inputs,
             Self::Coordinates { origin, .. } => std::slice::from_ref(origin),
             Self::GeometryValue { target, .. } => std::slice::from_ref(target),

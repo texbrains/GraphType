@@ -296,6 +296,55 @@ pub(crate) fn write_in<'a>(
                     }
                 }
             }
+            Paint::Path {
+                path,
+                stroke,
+                width,
+                fill,
+            } => {
+                use kurbo::{PathEl::*, QuadBez};
+                let ink = color(&mut colors, stroke);
+                let fill = color(&mut colors, fill);
+                let mut last = kurbo::Point::ZERO;
+                let mut geometry = String::new();
+                for &e in path {
+                    match e {
+                        MoveTo(p) => {
+                            write!(geometry, "{}", position(p.x, p.y)?).unwrap();
+                            last = p;
+                        }
+                        LineTo(p) => {
+                            write!(geometry, " -- {}", position(p.x, p.y)?).unwrap();
+                            last = p;
+                        }
+                        QuadTo(a, b) => {
+                            let q = QuadBez::new(last, a, b).raise();
+                            write!(
+                                geometry,
+                                " .. controls {} and {} .. {}",
+                                position(q.p1.x, q.p1.y)?,
+                                position(q.p2.x, q.p2.y)?,
+                                position(b.x, b.y)?
+                            )
+                            .unwrap();
+                            last = b;
+                        }
+                        CurveTo(a, b, c) => {
+                            write!(
+                                geometry,
+                                " .. controls {} and {} .. {}",
+                                position(a.x, a.y)?,
+                                position(b.x, b.y)?,
+                                position(c.x, c.y)?
+                            )
+                            .unwrap();
+                            last = c;
+                        }
+                        ClosePath => geometry.push_str(" -- cycle"),
+                    }
+                }
+                writeln!(body,r"\draw[draw={ink},fill={fill},nonzero rule,line width={}bp,line join=round{dash}] {geometry};",number(width*bp)).unwrap();
+            }
             Paint::Mark {
                 strokes,
                 stroke,

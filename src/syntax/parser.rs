@@ -120,6 +120,14 @@ fn legend(source: &str, arguments: &mut Vec<Range<usize>>) -> Result<Kind, Strin
 /// Split only the new numeric declarations at outer-level commas. Expression
 /// parentheses are part of the operand, not the end of the declaration.
 fn numeric_arguments(source: &str, range: Range<usize>) -> Result<Vec<Range<usize>>, String> {
+    arguments_with_limit(source, range, 7, msg::numeric_arguments)
+}
+fn arguments_with_limit(
+    source: &str,
+    range: Range<usize>,
+    maximum: usize,
+    error: fn() -> &'static str,
+) -> Result<Vec<Range<usize>>, String> {
     let mut parts = Vec::new();
     let mut start = range.start;
     let mut depth = 0usize;
@@ -135,8 +143,8 @@ fn numeric_arguments(source: &str, range: Range<usize>) -> Result<Vec<Range<usiz
             ')' if depth > 0 => depth -= 1,
             ',' | ')' if depth == 0 => {
                 parts.push(span(start, at));
-                if parts.len() > 7 {
-                    return Err(msg::numeric_arguments().into());
+                if parts.len() > maximum {
+                    return Err(error().into());
                 }
                 if ch == ')' {
                     if !source[at + 1..range.end].trim().is_empty() {
@@ -150,6 +158,84 @@ fn numeric_arguments(source: &str, range: Range<usize>) -> Result<Vec<Range<usiz
         }
     }
     Err(msg::missing(')'))
+}
+
+fn path_construction(
+    source: &str,
+    range: Range<usize>,
+    function: &str,
+) -> Result<NumericParts, String> {
+    use crate::{PathSpec, PathVerb, MAX_PATH_SEGMENTS};
+    let parts = arguments_with_limit(source, range, MAX_PATH_SEGMENTS + 2, msg::path_syntax)?;
+    let mut references = Vec::new();
+    let mut verbs = Vec::new();
+    let mut closed = function == "polygon";
+    let first = parts.first().ok_or_else(msg::path_syntax)?;
+    identifier(&source[first.clone()])?;
+    references.push(first.clone());
+    if function == "path" {
+        for (index, span) in parts.iter().enumerate().skip(1) {
+            let token = &source[span.clone()];
+            if token == "close" && index + 1 == parts.len() {
+                closed = true;
+                continue;
+            }
+            let open = token.find('(').ok_or_else(msg::path_syntax)?;
+            let verb = match token[..open].trim() {
+                "line" => PathVerb::Line,
+                "quad" => PathVerb::Quad,
+                "cubic" => PathVerb::Cubic,
+                _ => return Err(msg::path_syntax().into()),
+            };
+            let args = arguments_with_limit(
+                source,
+                span.start + open + 1..span.end,
+                verb.arity(),
+                msg::path_syntax,
+            )?;
+            if args.len() != verb.arity() {
+                return Err(msg::path_syntax().into());
+            }
+            for arg in args {
+                identifier(&source[arg.clone()])?;
+                references.push(arg);
+            }
+            verbs.push(verb);
+        }
+    } else if function == "bezier" {
+        let verb = match parts.len() {
+            3 => PathVerb::Quad,
+            4 => PathVerb::Cubic,
+            _ => return Err(msg::path_syntax().into()),
+        };
+        verbs.push(verb);
+        for span in parts.iter().skip(1) {
+            identifier(&source[span.clone()])?;
+            references.push(span.clone());
+        }
+    } else {
+        if function == "polygon" && parts.len() < 3 {
+            return Err(msg::path_syntax().into());
+        }
+        for span in parts.iter().skip(1) {
+            identifier(&source[span.clone()])?;
+            references.push(span.clone());
+            verbs.push(PathVerb::Line);
+        }
+    }
+    let spec = PathSpec { verbs, closed };
+    if !spec.valid() {
+        return Err(msg::path_syntax().into());
+    }
+    let inputs = references
+        .iter()
+        .map(|s| source[s.clone()].to_owned())
+        .collect();
+    Ok(NumericParts {
+        kind: Kind::Path { spec, inputs },
+        arguments: references,
+        edit_fields: parts,
+    })
 }
 
 struct NumericParts {
@@ -376,6 +462,23 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
     let name = take('=')?;
     identifier(&source[name.clone()])?;
     let function = &source[take('(')?];
+    if matches!(function, "path" | "polyline" | "polygon" | "bezier") {
+        let NumericParts {
+            kind,
+            arguments,
+            edit_fields,
+        } = path_construction(source, start..code.end, function)?;
+        return Ok(Line {
+            declaration: Declaration {
+                name: source[name.clone()].into(),
+                kind,
+                line: number,
+            },
+            name,
+            arguments,
+            edit_fields,
+        });
+    }
     if matches!(
         function,
         "scalar"

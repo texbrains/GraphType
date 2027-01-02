@@ -145,7 +145,7 @@ void Studio::reportRejection(const QString &op, const QString &message, int line
         showPublicationBlock();
         return;
     }
-    const bool inlineDialog = printDialog || op == "setCurve" || op == "setPlaneCurve" || op == "setFunction" ||
+    const bool inlineDialog = printDialog || op == "setCurve" || op == "setPlaneCurve" || op == "setPath" || op == "setFunction" ||
                               op == "setScalar" || op == "setExpressionPoint";
     feedback->post(entry, !inlineDialog);
 }
@@ -235,6 +235,53 @@ void Studio::addObject(const QString &prefix, const QString &expression) {
             source->setFocus();
             showNotice(error, true);
         }
+    });
+}
+
+void Studio::addPath(const QString &mode,const QJsonArray &points) {
+    if (!idle() || pending()) return;
+    QSet<QString> used;
+    const auto objects=document["objects"].toObject();
+    for (auto it=objects.begin();it!=objects.end();++it) used.insert(it.key());
+    auto fresh=[&](const QString &prefix) {
+        QString name=prefix;
+        for(int i=1;used.contains(name);++i) name=prefix+QString::number(i);
+        used.insert(name);return name;
+    };
+    QStringList lines,refs;
+    QJsonArray edits;
+    for(const auto &entry:points) {
+        const auto point=entry.toObject();
+        const auto existing=point["name"].toString();
+        if(!existing.isEmpty()) { refs << existing; continue; }
+        const auto name=fresh("N");
+        lines << QString("%1 = (%2, %3)").arg(name,
+            QString::number(point["x"].toDouble(),'g',16),QString::number(point["y"].toDouble(),'g',16));
+        refs << name;
+        // The owned-looking controls are ordinary reusable points; hiding
+        // them only affects ink. Selecting the path reveals their handles.
+        edits.append(QJsonObject{{"op","visibility"},{"name",name},{"visible",false}});
+    }
+    const auto name=fresh("path");
+    if(mode=="path" || mode=="closedpath") {
+        QStringList args{refs.first()}, pending;
+        for(qsizetype i=1;i<refs.size();++i) {
+            pending<<refs[i];
+            const int arity=points[i].toObject()["arity"].toInt(0);
+            if(!arity) continue;
+            if(arity!=pending.size() || arity<1 || arity>3) return;
+            args << QString(arity==1?"line":arity==2?"quad":"cubic")+"("+pending.join(", ")+")";
+            pending.clear();
+        }
+        if(!pending.isEmpty())return;
+        if(mode=="closedpath")args<<"close";
+        lines<<name+" = path("+args.join(", ")+")";
+    } else lines << name+" = "+mode+"("+refs.join(", ")+")";
+    const auto declaration=lines.join('\n');
+    edits.prepend(QJsonObject{{"op","append"},{"source",declaration}});
+    session.submit({{"op","batch"},{"edits",edits}},[this,name,declaration](bool ok) {
+        if(ok) panel->select(document["objects"].toObject().value(name).toObject().value("id").toInteger());
+        else {const auto error=notice->text();source->appendPlainText(declaration);source->setFocus();showNotice(error,true);}
     });
 }
 

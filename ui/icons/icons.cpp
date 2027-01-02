@@ -19,6 +19,9 @@ const char *pathFor(Icons::Shape shape) {
     case Formula: return "M3 9h9M3 21c6 0 3-18 10-18l2 1M12 12l7 8m-7 0 8-8";
     case Point: return "M12 3v3m0 12v3M3 12h3m12 0h3M9.5 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0";
     case Segment: return "M6.5 17.5l11-11M3 19a2 2 0 1 0 4 0 2 2 0 1 0-4 0M17 5a2 2 0 1 0 4 0 2 2 0 1 0-4 0";
+    case Polyline: return "M3 19 9 5 15 15 21 7M2 18h2v2H2ZM8 4h2v2H8ZM14 14h2v2h-2ZM20 6h2v2h-2Z";
+    case Polygon: return "M3 18 7 4 20 7 21 19 3 18ZM2 17h2v2H2ZM6 3h2v2H6ZM19 6h2v2h-2ZM20 18h2v2h-2Z";
+    case Bezier: return "M3 18C4 1 20 23 21 6M3 18 4 4M21 6 20 20M2 17h2v2H2ZM3 3h2v2H3ZM19 19h2v2h-2ZM20 5h2v2h-2Z";
     case Midpoint: return "M5 12h4.5m5 0H19M2 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M19 12a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0M9.5 12a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0";
     case Circle: return "M3.5 12a8.5 8.5 0 1 0 17 0 8.5 8.5 0 1 0-17 0M12 12l.4-.4m2.1-2.1 1-1M18 6l.1-.1";
     case Line: return "M3 21 21 3M6 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0";
@@ -141,7 +144,7 @@ QIcon Icons::object(const QString &kind, const QColor &color) {
         return result;
     };
     static constexpr std::pair<QStringView, Shape> shapes[] = {
-        {u"segment", Segment}, {u"arrow", Arrow}, {u"formula", Formula}, {u"text", Text},
+        {u"segment", Segment}, {u"path", Bezier}, {u"closedpath", Polygon}, {u"arrow", Arrow}, {u"formula", Formula}, {u"text", Text},
         {u"axis", Axis}, {u"legend", Legend}, {u"measure", Measure},
         {u"scalar", Formula}, {u"geometryvalue", Formula}, {u"function", Formula}, {u"expressionpoint", Point}, {u"coords", Axis}, {u"plot", Line},
         {u"slider", Formula}, {u"parametric", Line}, {u"polar", Line}, {u"conic", Circle}, {u"implicit", Line}, {u"curvelabel", Formula},

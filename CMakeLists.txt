@@ -69,7 +69,7 @@ qt_add_resources(GraphTypeUi "graphtype_brand"
 
 qt_add_resources(GraphTypeUi "graphtype_examples"
     PREFIX "/examples" BASE "examples" FILES
-    examples/complete_quadrilateral.gtype examples/feuerbach.gtype examples/functions.gtype examples/geometry_numeric.txt examples/curves.gtype examples/plane_curves.txt examples/catenoid.gtype examples/midline.txt examples/measurements.txt examples/similar.txt examples/inscribed.txt
+    examples/complete_quadrilateral.gtype examples/feuerbach.gtype examples/functions.gtype examples/geometry_numeric.txt examples/curves.gtype examples/plane_curves.txt examples/paths.gtype examples/catenoid.gtype examples/midline.txt examples/measurements.txt examples/similar.txt examples/inscribed.txt
     examples/tangents.txt examples/orthocenter.txt
     examples/triangle.txt examples/circles.txt examples/incline.txt examples/axes.txt)
 

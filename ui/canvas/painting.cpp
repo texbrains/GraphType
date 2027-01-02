@@ -52,6 +52,11 @@ QRect Canvas::inkRect(const QRectF &paper, const Fragment &part, bool highlighte
                          QRectF(rect()).size() / zoom);
     const auto viewport = paperPreview ? visible.intersected(QRectF(0, 0, 900, 640)) : visible;
     QRectF bounds = part.bounds;
+    if(highlighted && !part.ink->controlGuides.isEmpty())
+        for(const auto &line:part.ink->controlGuides) {
+            const auto guide=QRectF(line.p1(),line.p2()).normalized().adjusted(-2/zoom,-2/zoom,2/zoom,2/zoom);
+            bounds=bounds.united(guide);
+        }
     if (part.infinite) {
         const auto margin = part.ink->pen.widthF() / 2 + pad + 2 / zoom;
         const auto line = part.ink->lineIn(viewport.adjusted(-margin, -margin, margin, margin));
@@ -72,6 +77,8 @@ void Canvas::Ink::draw(QPainter &painter, bool infinite, const QRectF &clip) con
         const auto line = lineIn(clip.adjusted(-pad, -pad, pad, pad));
         if (!line.isNull())
             painter.drawLine(line);
+    } else if (!geometryPath.isEmpty()) {
+        painter.drawPath(geometryPath);
     } else if (!strokes.isEmpty()) {
         for (const auto &path : strokes)
             painter.drawPolyline(path);
@@ -277,6 +284,12 @@ void Canvas::paintEvent(QPaintEvent *event) {
             painter.setOpacity(1);
     }
     painter.resetTransform();
+    painter.setPen(QPen(PaperChrome::selection,1.,Qt::DashLine));
+    for(const auto *part:paintOrder) {
+        if(!selectionIds.contains(part->id)) continue;
+        for(const auto &guide:part->ink->controlGuides)
+            painter.drawLine(toWidget(guide.p1()),toWidget(guide.p2()));
+    }
     for (const auto *handle : handles()) {
         const auto box = handleRect(*handle);
         if (!box.intersects(rect()))
@@ -295,6 +308,7 @@ void Canvas::paintEvent(QPaintEvent *event) {
         painter.drawRect(paper);
     }
     paintSnapOverlay(painter);
+    drawPathDraft(painter);
     if (marquee) {
         const bool crossing = marqueeEnd.x() < origin.x();
         const auto color = crossing ? PaperChrome::crossing : PaperChrome::selection;
@@ -302,4 +316,41 @@ void Canvas::paintEvent(QPaintEvent *event) {
         painter.setBrush(QColor(color.red(), color.green(), color.blue(), 28));
         painter.drawRect(marqueeRect());
     }
+}
+
+void Canvas::drawPathDraft(QPainter &painter) const {
+    if (pathPoints.isEmpty()) return;
+    QList<QPointF> nodes;
+    for (const auto &entry : pathPoints) {
+        const auto node=entry.toObject();
+        nodes.append(worldToWidget({node["x"].toDouble(),node["y"].toDouble()}));
+    }
+    if(pathHover) nodes.append(worldToWidget(*pathHover));
+    painter.save();
+    if(paperPreview) painter.setClipRect(sheet());
+    const auto color=PaperChrome::selection;
+    painter.setPen(QPen(color,1.25,Qt::DashLine));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPolyline(QPolygonF(nodes));
+    QPainterPath preview;
+    preview.moveTo(nodes.front());
+    if(tool==Tool::QuadraticBezier && nodes.size()==3) preview.quadTo(nodes[1],nodes[2]);
+    else if(tool==Tool::CubicBezier && nodes.size()==4) preview.cubicTo(nodes[1],nodes[2],nodes[3]);
+    else if(tool==Tool::Polyline || tool==Tool::Polygon) {
+        qsizetype i=1;
+        auto add=[&](int arity){
+            if(arity==1)preview.lineTo(nodes[i]);
+            else if(arity==2)preview.quadTo(nodes[i],nodes[i+1]);
+            else preview.cubicTo(nodes[i],nodes[i+1],nodes[i+2]);
+            i+=arity;
+        };
+        for(int arity:pathVerbs) add(arity);
+        if(nodes.size()-i==nextPathArity) add(nextPathArity);
+        if(tool==Tool::Polygon && nodes.size()>2 && i==nodes.size()) preview.closeSubpath();
+    }
+    painter.setPen(QPen(color,2.,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+    painter.drawPath(preview);
+    painter.setBrush(PaperChrome::paper);
+    for(qsizetype i=0;i<pathPoints.size();++i) painter.drawEllipse(nodes[i],3.5,3.5);
+    painter.restore();
 }

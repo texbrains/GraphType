@@ -118,6 +118,7 @@ void checkMeasurements(Studio &studio);
 void checkObjectState();
 void checkDeletion();
 void checkConstructionTools();
+void checkPathTools();
 void checkStyles();
 void checkFeedback();
 void checkTheme();

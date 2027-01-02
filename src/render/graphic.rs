@@ -109,7 +109,7 @@ impl Graphic {
             return true;
         }
         self.fill_opacity() > 0.
-            && matches!(&self.ink.body, Paint::Circle {fill, ..} | Paint::Triangle {fill, ..} if fill != "none")
+            && matches!(&self.ink.body, Paint::Circle {fill, ..} | Paint::Triangle {fill, ..} | Paint::Path {fill, ..} if fill != "none")
     }
 
     pub fn dash_pattern(&self) -> Option<Vec<f64>> {

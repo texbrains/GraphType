@@ -832,3 +832,23 @@ message!(
     "Implicit curve {name}: {count} unresolved cells were omitted; topology is not certified.",
     "隐式曲线 {name}：已省略 {count} 个无法解析的单元，拓扑未经证实。"
 );
+
+message!(path_syntax,
+    "Use path(A,line(B),quad(C,D),cubic(E,F,G),close), polyline(A,B,...), polygon(A,B,C,...) or bezier(A,B,C[,D]). Maximum 256 segments; close is optional and last.",
+    "请使用 path(A,line(B),quad(C,D),cubic(E,F,G),close)、polyline(A,B,...)、polygon(A,B,C,...) 或 bezier(A,B,C[,D])。最多 256 段，close 可选且只能位于末尾。"
+);
+message!(
+    path_degenerate,
+    "The path has no distinct control points.",
+    "路径的控制点全部重合。"
+);
+message!(
+    path_undefined(name),
+    "Path '{name}' has unavailable control points.",
+    "路径“{name}”存在无定义的控制点。"
+);
+message!(
+    not_path(name),
+    "'{name}' is not an editable path.",
+    "“{name}”不是可编辑路径。"
+);

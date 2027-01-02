@@ -99,3 +99,6 @@ mod numerical;
 mod parametric;
 #[path = "session/publication.rs"]
 mod publication;
+
+#[path = "session/paths.rs"]
+mod paths;

@@ -125,7 +125,7 @@ impl Kind {
             Self::Circle(_) | Self::Incircle(_) | Self::Circumcircle(_) => 2.8,
             Self::Triangle(_) => 3.2,
             Self::Arrow(_) => 3.,
-            Self::Segment(_) => 2.5,
+            Self::Segment(_) | Self::Path { .. } => 2.5,
             Self::Coordinates { .. } => 1.2,
             Self::Function { .. }
             | Self::Parametric { .. }
@@ -164,7 +164,7 @@ impl Style {
         let closed = matches!(
             kind,
             Kind::Circle(_) | Kind::Incircle(_) | Kind::Circumcircle(_) | Kind::Triangle(_)
-        );
+        ) || matches!(kind, Kind::Path { spec, .. } if spec.closed);
         if (self.point_radius.is_some() && !kind.is_point())
             || (label && (self.width.is_some() || self.dash.is_some()))
             || (!label && self.font_size.is_some())

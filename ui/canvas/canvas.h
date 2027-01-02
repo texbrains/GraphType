@@ -28,7 +28,7 @@ public:
     enum class Tool {
         Select, Point, Segment, Midpoint, Circle, Arrow, Formula, Text,
         Line, Intersect, Foot, Parallel, Perpendicular, Bisector, LineBisector, Tangent,
-        Angle, RightAngle, Ticks, ParallelMark
+        Angle, RightAngle, Ticks, ParallelMark, Polyline, Polygon, QuadraticBezier, CubicBezier
     };
     explicit Canvas(QWidget *parent);
     void setTool(Tool next);
@@ -73,6 +73,7 @@ public:
 signals:
     void toolChanged();
     void add(const QString &prefix, const QString &expression);
+    void pathCreated(const QString &mode, const QJsonArray &points);
     void selected(qint64 id);
     void selectionSetRequested(const QList<qint64> &ids, qint64 primary);
     void groupMoved(const QList<qint64> &ids, double dx, double dy, bool preview);
@@ -110,6 +111,15 @@ private:
     void paintSnapOverlay(QPainter &painter) const;
     void paintGrid(QPainter &painter) const;
     void finishMarquee();
+    static bool pathTool(Tool mode);
+    void pickPathPoint(QPointF position, Qt::KeyboardModifiers modifiers);
+    void finishPath();
+    void drawPathDraft(QPainter &painter) const;
+    QJsonArray pathPoints;
+    QList<int> pathVerbs;
+    int nextPathArity = 1;
+    int pathPending() const;
+    std::optional<QPointF> pathHover;
     QRectF marqueeRect() const;
 
 
@@ -117,6 +127,8 @@ private:
         QPen pen;
         QBrush fill;
         QPolygonF vertices;
+        QPainterPath geometryPath;
+        QList<QLineF> controlGuides;
         QList<QPolygonF> strokes;
         QPolygonF tail;
         bool openHead = false;

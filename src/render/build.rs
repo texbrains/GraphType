@@ -131,6 +131,7 @@ impl DisplayList {
                         | Kind::Implicit { .. } => {
                             Some(("plot_undefined", msg::plot_undefined(name)))
                         }
+                        Kind::Path { .. } => Some(("path_undefined", msg::path_undefined(name))),
                         Kind::Coordinates { .. } => {
                             Some(("coordinates_undefined", msg::coordinates_undefined(name)))
                         }
@@ -205,6 +206,9 @@ impl DisplayList {
                     && node.ink.style == item.style
                     && matches!(node.ink.kind, InkKind::Mark {shape:old,end_insets:prior,..}
                         if shape == old && prior == end_insets)
+                    && (!matches!(shape,Shape::Path) || matches!(&node.ink.body,
+                        crate::paint::Paint::Path{path,..}
+                        if marks::project_path(scene,frame,order).is_ok_and(|candidate|candidate.elements()==path)))
             });
             let mark = if let Some(old) = cached {
                 Graphic {

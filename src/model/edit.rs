@@ -40,6 +40,11 @@ pub enum Edit {
         name: String,
         expressions: Vec<String>,
     },
+    #[serde(rename = "setPath")]
+    SetPath {
+        name: String,
+        definition: String,
+    },
     #[serde(rename = "setPlaneCurve")]
     SetPlaneCurve {
         name: String,
@@ -147,6 +152,14 @@ impl Scene {
             Edit::SetExpressionPoint { name, expressions } => {
                 self.editable(&name)?;
                 let source = syntax::set_expression_point(&self.doc.source, &name, &expressions)?;
+                if source == self.doc.source {
+                    return Ok(());
+                }
+                source
+            }
+            Edit::SetPath { name, definition } => {
+                self.editable(&name)?;
+                let source = syntax::set_path(&self.doc.source, &name, &definition)?;
                 if source == self.doc.source {
                     return Ok(());
                 }
@@ -390,8 +403,10 @@ impl Scene {
                     locked: false,
                 }
             };
-            // A source edit can rebind an existing label to a different kind of value.
-            if item.style.unit.is_some() {
+            // An edit can rebind a measurement, or change a path's closed
+            // state without changing its object identity. Never accept an
+            // incompatible style that would make the saved document unreadable.
+            if item.style.unit.is_some() || matches!(d.kind, Kind::Path { .. }) {
                 item.style
                     .validate(&d.kind, d.measured(&decls, &geometry))
                     .map_err(|e| msg::line(d.line, e))?;

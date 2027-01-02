@@ -130,6 +130,25 @@ fn draw(
             let path = line(&[(*a, *b), (*c, *d), (*e, *f)], true);
             emit(&path, fill(inside)?, stroke(labels::opaque_color(ink)?))?;
         }
+        Paint::Path {
+            path,
+            stroke: ink,
+            fill: inside,
+            ..
+        } => {
+            let mut bez = BezPath::with_capacity(path.len());
+            for &element in path {
+                match element {
+                    PathEl::QuadTo(a, b) => {
+                        let q =
+                            QuadBez::new(bez.current_position().expect("path start"), a, b).raise();
+                        bez.curve_to(q.p1, q.p2, q.p3);
+                    }
+                    other => bez.push(other),
+                }
+            }
+            emit(&bez, fill(inside)?, stroke(labels::opaque_color(ink)?))?;
+        }
         Paint::Mark {
             strokes,
             stroke: ink,

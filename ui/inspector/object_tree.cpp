@@ -31,7 +31,7 @@ QString groupKind(const QString &kind) {
     if (kind == "line" || kind == "parallel" || kind == "perpendicular" || kind == "bisector" || kind == "linebisector" ||
         kind == "tangent" || kind == "segment" || kind == "arrow")
         return "lines";
-    if (kind == "triangle")
+    if (kind == "triangle" || kind == "path" || kind == "closedpath")
         return "shapes";
     if (kind == "angle" || kind == "rightangle" || kind == "ticks" || kind == "parallelmark")
         return "marks";
@@ -531,7 +531,7 @@ void Inspector::expandGroups(bool expanded) {
 
 QHash<QString, QString> Inspector::kindLabels() {
     return {
-        {"point", tr("Free point")}, {"triangle", tr("Triangle")}, {"midpoint", tr("Midpoint")},
+        {"point", tr("Free point")}, {"triangle", tr("Triangle")}, {"path",tr("Open path")}, {"closedpath",tr("Closed path")}, {"midpoint", tr("Midpoint")},
         {"circle", tr("Circle")}, {"segment", tr("Segment")}, {"incircle", tr("Incircle")},
         {"circumcircle", tr("Circumcircle")}, {"arrow", tr("Arrow")}, {"formula", tr("Formula")},
         {"text", tr("Text")}, {"line", tr("Line")}, {"intersect", tr("Intersection")},
@@ -608,7 +608,7 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
         }
         QJsonObject numerical;
         for (const auto numericKey : {"value", "expression", "coord", "plot", "slider", "curveLabel",
-                               "geometryValue", "pointExpression", "function", "numericQueries"})
+                               "geometryValue", "pointExpression", "function", "numericQueries", "pathInfo"})
             if (row.contains(numericKey)) numerical.insert(numericKey, row[numericKey]);
         auto object = byId.insert(id, Object{item, kind, refs, row["measure"], row["display"].toString(), line, {},
                                             std::move(numerical)});

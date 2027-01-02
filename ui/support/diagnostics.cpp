@@ -246,6 +246,7 @@ const char *geometryEvent(QStringView reason) {
         {"division_by_zero", "numeric.division_by_zero"}, {"non_finite", "numeric.non_finite"},
         {"budget", "numeric.budget"}, {"plot_budget", "numeric.plot_budget"},
         {"plot_unresolved", "numeric.plot_unresolved"}, {"plot_undefined", "numeric.plot_undefined"},
+        {"path_degenerate","geometry.path_degenerate"}, {"path_undefined","geometry.path_undefined"},
         {"conic_parameters","numeric.conic_parameters"}, {"conic_uncertain","numeric.conic_uncertain"},
         {"conic_whole_plane","numeric.conic_whole_plane"}, {"implicit_unresolved","numeric.implicit_unresolved"},
         {"plot_empty", "numeric.plot_empty"}, {"plot_outside_domain", "numeric.plot_outside_domain"},

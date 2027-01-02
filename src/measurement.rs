@@ -74,6 +74,7 @@ impl Shape {
             | Self::Function
             | Self::Conic(_)
             | Self::Implicit
+            | Self::Path
             | Self::FunctionDefinition => return None,
             Self::Coordinates(c) => return Some(Measurement::Position(c.origin)),
             Self::Point((x, y)) | Self::Formula((x, y)) => {

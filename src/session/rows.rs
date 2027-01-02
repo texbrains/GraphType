@@ -40,6 +40,11 @@ pub(super) fn undefined_objects(scene: &Scene) -> Value {
 pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Option<Value> {
     let items = &scene.document().objects;
     match &d.kind {
+        Kind::Path { spec, inputs } => Some(json!({"pathInfo":{
+            "definition":spec.source(inputs),"closed":spec.closed,"segments":spec.verbs.iter().map(|v|v.name()).collect::<Vec<_>>(),
+            "pointIds":inputs.iter().map(|name| items[name].id).collect::<Vec<_>>(),
+            "defined":scene.shape(&d.name).is_some()
+        }})),
         Kind::Scalar { expression, .. } => {
             let value = match scene.shape(&d.name) {
                 Some(Shape::Scalar(value)) => Some(value),

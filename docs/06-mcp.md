@@ -179,3 +179,6 @@ Conic and implicit rows use the same `plot` metadata with `form` and `expression
 读取当前图、修改当前图、读取其他文件、覆盖导出目标和回写宿主是不同操作。模型只能在获准的范围内执行。操作记录关联文档版本、变更对象、计算方法和外部结果，尽量避免写入原始样本与私人路径。重复投递同一次写入请求时，应能查明上次结果，避免生成第二份图。
 
 [返回总览](README.md) · [下一章 · 原型与评审](07-validation.md)
+
+
+路径对象行的 `kind` 为 `path` 或 `closedpath`，`pathInfo` 包含规范化的 `definition`、`closed`、按序的 `segments`（line/quad/cubic）、`pointIds` 与 `defined`。点 ID 保持引用顺序（可以重复）。在 `scene.apply` 中使用 `{"op":"setPath","name":"p","definition":"path(A,quad(B,C),line(D),close)"}`，引擎验证类型、引用、锁定、样式及容量。路径几何为解析片段；区域布尔和曲线交点不是当前编辑 API 的既有能力。

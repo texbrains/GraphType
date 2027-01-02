@@ -36,6 +36,13 @@ pub(crate) enum Paint {
         stroke: String,
         width: f64,
     },
+    Path {
+        #[serde(serialize_with = "crate::geometry::serialize_elements")]
+        path: Vec<kurbo::PathEl>,
+        stroke: String,
+        width: f64,
+        fill: String,
+    },
     Label(Label),
 }
 
@@ -57,7 +64,8 @@ impl Paint {
             | Self::Segment { width, .. }
             | Self::Arrow { width, .. }
             | Self::Triangle { width, .. }
-            | Self::Mark { width, .. } => *width,
+            | Self::Mark { width, .. }
+            | Self::Path { width, .. } => *width,
             Self::Label(_) => unreachable!("text has no stroke"),
         }
     }
@@ -154,6 +162,32 @@ impl Paint {
                         r#"" fill="none" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round"{dash}/>"#
                     ).unwrap();
                 }
+            }
+            Self::Path {
+                path,
+                stroke,
+                width,
+                fill,
+            } => {
+                use kurbo::PathEl::*;
+                svg.push_str(r#"<path d=""#);
+                for &element in path {
+                    match element {
+                        MoveTo(p) => write!(svg, "M{:.4},{:.4} ", p.x, p.y).unwrap(),
+                        LineTo(p) => write!(svg, "L{:.4},{:.4} ", p.x, p.y).unwrap(),
+                        QuadTo(a, b) => {
+                            write!(svg, "Q{:.4},{:.4} {:.4},{:.4} ", a.x, a.y, b.x, b.y).unwrap()
+                        }
+                        CurveTo(a, b, c) => write!(
+                            svg,
+                            "C{:.4},{:.4} {:.4},{:.4} {:.4},{:.4} ",
+                            a.x, a.y, b.x, b.y, c.x, c.y
+                        )
+                        .unwrap(),
+                        ClosePath => svg.push_str("Z "),
+                    }
+                }
+                write!(svg,r#"" fill="{fill}" fill-rule="nonzero" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round"{dash}/>"#).unwrap();
             }
             Self::Label(_) => unreachable!("labels use the text export mode"),
         }

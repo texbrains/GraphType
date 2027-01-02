@@ -125,6 +125,32 @@ fn arrow(
     }
 }
 
+/// Project the actual control points, preserving precision around the
+/// frame center. Shared by the retained-ink cache and native path drawing.
+pub(super) fn project_path(
+    scene: &Scene,
+    frame: Frame,
+    order: usize,
+) -> Result<kurbo::BezPath, String> {
+    let decl = &scene.decls[order];
+    let crate::Kind::Path { spec, inputs } = &decl.kind else {
+        unreachable!("path declaration")
+    };
+    let points = inputs
+        .iter()
+        .map(|name| {
+            if let Some(Shape::Point(p)) = scene.shape(name) {
+                Some(frame.project(p))
+            } else {
+                None
+            }
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| msg::path_undefined(&decl.name))?;
+    spec.build(&points)
+        .ok_or_else(|| msg::point_projection(&decl.name))
+}
+
 pub(super) fn project_mark(
     scene: &Scene,
     frame: Frame,
@@ -166,6 +192,41 @@ pub(super) fn project_mark(
         | Shape::Implicit
         | Shape::FunctionDefinition => {
             unreachable!("handled by numerical display")
+        }
+        Shape::Path => {
+            use kurbo::{ParamCurve, Shape as _};
+            let crate::Kind::Path { spec, .. } = &decl.kind else {
+                unreachable!("path declaration")
+            };
+            let path = project_path(scene, frame, order)?;
+            let bbox = path.bounding_box();
+            // Label avoidance only: bounded approximate strokes, never used
+            // for display, publication, selection or geometry calculations.
+            for segment in path.segments() {
+                let n = if matches!(segment, kurbo::PathSeg::Line(_)) {
+                    1
+                } else {
+                    8
+                };
+                let mut a = segment.eval(0.);
+                for i in 1..=n {
+                    let b = segment.eval(i as f64 / n as f64);
+                    if a != b {
+                        obstacles.push(Obstacle::Edge((a.x, a.y), (b.x, b.y), width / 2.));
+                    }
+                    a = b;
+                }
+            }
+            (
+                1,
+                [bbox.x0 - pad, bbox.y0 - pad, bbox.x1 + pad, bbox.y1 + pad],
+                Paint::Path {
+                    path: path.elements().to_vec(),
+                    stroke: color.clone(),
+                    width,
+                    fill: if spec.closed { fill() } else { "none".into() },
+                },
+            )
         }
         Shape::Angle(..) | Shape::Ticks(..) => {
             let strokes = match shape {

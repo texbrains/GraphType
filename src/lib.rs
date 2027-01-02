@@ -33,4 +33,5 @@ pub use render::{render, DisplayList, Graphic, Handle, HiddenPoint, Picture};
 pub use style::{ArrowStyle, Dash, Style, StyleEdit};
 pub use syntax::{Declaration, GeometryAccessor, Kind};
 
+pub use geometry::{PathSpec, PathVerb, MAX_PATH_SEGMENTS};
 pub use plot::{Conic, ConicClass, ConicForm};

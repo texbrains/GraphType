@@ -24,6 +24,29 @@ impl Scene {
         self.geometry.shape(name)
     }
 
+    /// Evaluated mathematical path, retaining actual line and Bezier elements.
+    /// This is the world-space boundary interface for later region operations.
+    pub fn path_geometry(&self, name: &str) -> Option<kurbo::BezPath> {
+        if self.shape(name) != Some(Shape::Path) {
+            return None;
+        }
+        let decl = &self.decls[self.geometry.index(name)?];
+        let Kind::Path { spec, inputs } = &decl.kind else {
+            return None;
+        };
+        let points = inputs
+            .iter()
+            .map(|name| {
+                if let Shape::Point(p) = self.shape(name)? {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        spec.build(&points)
+    }
+
     /// Immutable evaluated function closure, with the current captured scalar values.
     pub fn bound_function(
         &self,

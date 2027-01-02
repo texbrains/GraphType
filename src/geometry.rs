@@ -1,4 +1,7 @@
 //! World-space geometry facade and shared vector operations.
+mod path;
+pub(crate) use path::serialize_elements;
+pub use path::{PathSpec, PathVerb, MAX_PATH_SEGMENTS};
 mod angle;
 mod axis;
 mod circle;

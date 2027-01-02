@@ -130,6 +130,7 @@ private:
     void updateNumericalEnabled();
     void retranslateNumerical();
     void editCurve();
+    void editPath();
     void editExpression();
     double sliderValueAt(int position) const;
     bool sliderEvent(QObject *watched, QEvent *event);

@@ -28,6 +28,7 @@ Construction construction(Canvas::Tool tool) {
     switch (tool) {
     case Select:        return {{}, {}, {T::Any}};
     case Point:         return {{}, {}, {T::Done}};
+    case Polyline: case Polygon: case QuadraticBezier: case CubicBezier: return {{}, {}, {T::Point}};
     case Formula:
     case Text:          return {{}, {}, {T::Anchor}};
     case Segment:       return {u"segment", u"s", {T::Point, T::Point}};
@@ -182,6 +183,7 @@ bool Canvas::hasPicked(qint64 id) const {
 bool Canvas::accepts(const Fragment &part, Tool mode) const {
     if (mode == Tool::Select)
         return true;
+    if (pathTool(mode)) return part.layer == 2;
     const auto target = construction(mode).inputs[picks.size()];
     if (part.layer == 2)
         return target == Target::Point || target == Target::Anchor;
@@ -237,11 +239,30 @@ const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
                                        outlineDistance).contains(p))
                 continue;
             if (ink.fill.style() != Qt::NoBrush && part->opacity * part->fillOpacity > 0
-                && (ink.vertices.size() == 1 ? QLineF(p, ink.vertices.front()).length() <= ink.radius
+                && (!ink.geometryPath.isEmpty() ? ink.geometryPath.contains(p) :
+                    ink.vertices.size() == 1 ? QLineF(p, ink.vertices.front()).length() <= ink.radius
                                              : ink.vertices.containsPoint(p, Qt::WindingFill)))
                 inside = part;
             if (part->strokeOpacity <= 0.) continue;
-            const double distance = std::max(0., ink.outlineDistance(p, part->infinite) - ink.pen.widthF() / 2);
+            double distance;
+            if (!ink.geometryPath.isEmpty()) {
+                QPainterPathStroker stroker;
+                stroker.setJoinStyle(Qt::RoundJoin);
+                stroker.setCapStyle(Qt::RoundCap);
+                auto contains = [&](double tolerance) {
+                    stroker.setWidth(std::max(0.001, ink.pen.widthF() + 2*tolerance));
+                    return stroker.createStroke(ink.geometryPath).contains(p);
+                };
+                if (!contains(outlineDistance)) continue;
+                double lo=0., hi=outlineDistance;
+                for (int i=0;i<5;++i) {
+                    const auto mid=(lo+hi)/2;
+                    if (contains(mid)) hi=mid; else lo=mid;
+                }
+                distance=hi;
+            } else {
+                distance=std::max(0., ink.outlineDistance(p, part->infinite)-ink.pen.widthF()/2);
+            }
             if (distance <= outlineDistance) {
                 outlineDistance = distance;
                 outline = part;
@@ -264,6 +285,11 @@ void Canvas::setTool(Tool next) {
     setHover(0);
     const auto old = picks.isEmpty() ? handleBounds() : selectionBounds();
     picks.clear();
+    if (!pathPoints.isEmpty()) update();
+    pathPoints = {};
+    pathVerbs.clear();
+    nextPathArity=1;
+    pathHover.reset();
     tool = next;
     update(old | handleBounds());
     unsetCursor();
@@ -276,6 +302,14 @@ QString Canvas::instruction() const {
     switch (tool) {
     case Tool::Select: return selection.size() > 1 ? tr("Drag the selection to move its construction inputs.") : tr("Select an object. Drag a free point or a label to move it.");
     case Tool::Point: return tr("Click to place a point. Press Esc to return to Select.");
+    case Tool::Polyline: case Tool::Polygon:
+        return tr("1 Line, 2 Quadratic, 3 Cubic. Next: %1. Enter completes; Backspace removes node; Esc cancels.")
+            .arg(pathPoints.isEmpty()?tr("start point"):
+                nextPathArity-pathPending()==1?tr("endpoint"):tr("control point"));
+    case Tool::QuadraticBezier:
+        return pathPoints.isEmpty()?cancelHint(tr("Choose the start of the quadratic Bezier.")):pathPoints.size()==1?cancelHint(tr("Choose the quadratic control point.")):cancelHint(tr("Choose the endpoint."));
+    case Tool::CubicBezier:
+        return pathPoints.isEmpty()?cancelHint(tr("Choose the start of the cubic Bezier.")):pathPoints.size()==1?cancelHint(tr("Choose the first control point.")):pathPoints.size()==2?cancelHint(tr("Choose the second control point.")):cancelHint(tr("Choose the endpoint."));
     case Tool::Segment:
     case Tool::Line:
     case Tool::Midpoint:
@@ -348,7 +382,73 @@ void Canvas::construct(const Fragment &part, Qt::KeyboardModifiers modifiers) {
     emit add(spec.prefix.toString(), spec.function.toString() + "(" + args.join(", ") + ")");
 }
 
+bool Canvas::pathTool(Tool mode) {
+    return mode==Tool::Polyline || mode==Tool::Polygon || mode==Tool::QuadraticBezier || mode==Tool::CubicBezier;
+}
+
+int Canvas::pathPending() const {
+    int count=pathPoints.isEmpty()?0:static_cast<int>(pathPoints.size()-1);
+    for (int arity:pathVerbs) count-=arity;
+    return count;
+}
+void Canvas::pickPathPoint(QPointF position, Qt::KeyboardModifiers modifiers) {
+    if (pathPoints.size()>=769) return;
+    QJsonObject node;
+    if (const auto *p=hit(position,tool); p && p->layer==2) {
+        node={{"name",p->name},{"x",p->point["x"]},{"y",p->point["y"]}};
+    } else {
+        const auto world=widgetToWorld(snapPosition(position,modifiers,false));
+        node={{"x",world.x()},{"y",world.y()}};
+    }
+    pathPoints.append(node);
+    if ((tool==Tool::Polyline || tool==Tool::Polygon) && pathPending()==nextPathArity)
+        pathVerbs.append(nextPathArity);
+    pathHover.reset();
+    clearSnap();
+    update();
+    emit toolChanged();
+    if ((tool==Tool::QuadraticBezier && pathPoints.size()==3) ||
+        (tool==Tool::CubicBezier && pathPoints.size()==4) || pathVerbs.size()==256) finishPath();
+}
+
+void Canvas::finishPath() {
+    const int required=tool==Tool::Polygon||tool==Tool::QuadraticBezier?3:tool==Tool::CubicBezier?4:2;
+    if (pathPoints.size()<required) return;
+    const bool multi=tool==Tool::Polyline || tool==Tool::Polygon;
+    if (multi && (pathVerbs.isEmpty() || pathPending()!=0)) return;
+    const bool mixed=multi && std::ranges::any_of(pathVerbs,[](int arity){return arity!=1;});
+    const QString mode=mixed?(tool==Tool::Polygon?"closedpath":"path"):
+        tool==Tool::Polygon?"polygon":tool==Tool::Polyline?"polyline":"bezier";
+    auto nodes=pathPoints;
+    if (mixed) {
+        qsizetype index=0;
+        for(int arity:pathVerbs) {
+            index+=arity;
+            auto end=nodes[index].toObject();
+            end["arity"]=arity;
+            nodes.replace(index,end);
+        }
+    }
+    setTool(tool);
+    emit pathCreated(mode,nodes);
+}
+
 void Canvas::keyPressEvent(QKeyEvent *event) {
+    if ((tool==Tool::Polyline || tool==Tool::Polygon) && event->modifiers()==Qt::NoModifier &&
+        event->key()>=Qt::Key_1 && event->key()<=Qt::Key_3) {
+        if(pathPending()==0) nextPathArity=event->key()-Qt::Key_0;
+        emit toolChanged();update();event->accept();return;
+    }
+    if (pathTool(tool) && !pathPoints.isEmpty()) {
+        if (event->key()==Qt::Key_Backspace) {
+            if ((tool==Tool::Polyline || tool==Tool::Polygon) && pathPending()==0 && !pathVerbs.isEmpty())
+                nextPathArity=pathVerbs.takeLast();
+            pathPoints.removeLast(); pathHover.reset(); update(); emit toolChanged(); event->accept(); return;
+        }
+        if (event->key()==Qt::Key_Return || event->key()==Qt::Key_Enter) {
+            finishPath(); event->accept(); return;
+        }
+    }
     if (event->key() == Qt::Key_Escape && (marquee || !dragName.isEmpty())) {
         const bool active = dragging;
         cancelDrag();
@@ -401,6 +501,7 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
             emit selected(0);
         return;
     }
+    if (pathTool(tool)) { pickPathPoint(origin,event->modifiers()); return; }
     if (tool == Tool::Point) {
         const auto world = widgetToWorld(snapPosition(origin,event->modifiers(),false));
         clearSnap();
@@ -435,10 +536,11 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
         emit selectionSetRequested(ids, ids.contains(part->id) ? part->id : ids.value(0));
         return;
     }
-    if (selection.size() > 1 && selectionIds.contains(part->id)) {
-        if (part->locked)
-            return;
-        dragGroup = selection;
+    const bool pathBody=part->kind=="path" || part->kind=="closedpath";
+    if ((selection.size() > 1 && selectionIds.contains(part->id)) || pathBody) {
+        if (pathBody && !selectionIds.contains(part->id)) emit selected(part->id);
+        if (part->locked) return;
+        dragGroup = pathBody && !selectionIds.contains(part->id)?QList<qint64>{part->id}:selection;
         dragLabel = false;
         pixelsPerUnit = paper.width() / 900;
         bool pureLabels = true;
@@ -456,7 +558,7 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
         }
         if (!pureLabels || collected.size() != selection.size()) {
             dragLabels.clear();
-            if (translationValidator && !translationValidator(selection)) {
+            if (translationValidator && !translationValidator(dragGroup)) {
                 dragGroup.clear();
                 return;
             }
@@ -544,6 +646,13 @@ void Canvas::mouseMoveEvent(QMouseEvent *event) {
         return;
     }
     if (dragName.isEmpty()) {
+        if (pathTool(tool)) {
+            const auto *part=hit(event->position(),tool);
+            setHover(part?part->id:0);
+            pathHover=part?QPointF(part->point["x"].toDouble(),part->point["y"].toDouble()):
+                widgetToWorld(snapPosition(event->position(),event->modifiers(),false));
+            setCursor(Qt::CrossCursor); update(); return;
+        }
         if(tool==Tool::Point && snapConfig.enabled) {
             (void)snapPosition(event->position(),event->modifiers(),false);
             setCursor(Qt::CrossCursor);
@@ -609,6 +718,7 @@ void Canvas::cancelDrag() {
 }
 
 void Canvas::leaveEvent(QEvent *event) {
+    if(pathHover) {pathHover.reset(); update();}
     setHover(0);
     if(dragName.isEmpty())clearSnap();
     if (dragName.isEmpty() && panButton == Qt::NoButton)
@@ -674,7 +784,8 @@ bool Canvas::inMarquee(const Fragment &part, const QRectF &box, bool crossing) c
     if (part.layer == 3)
         return true;
     QPainterPath outline;
-    if (!ink.strokes.isEmpty()) {
+    if (!ink.geometryPath.isEmpty()) { outline=ink.geometryPath; }
+    else if (!ink.strokes.isEmpty()) {
         for (const auto &stroke : ink.strokes) {
             if (stroke.isEmpty()) continue;
             outline.moveTo(stroke.front());

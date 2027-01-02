@@ -420,6 +420,14 @@ void Studio::createCommands() {
     tool("text", QT_TR_NOOP("Text"), Qt::Key_N, Icons::Text, Canvas::Tool::Text,
          QT_TR_NOOP("Add a multiline note with optional inline math."));
     c.constructions = new QMenu(tr("Construct"), this);
+    tool("polyline", QT_TR_NOOP("Free path"), {}, Icons::Polyline, Canvas::Tool::Polyline,
+         QT_TR_NOOP("Click nodes; 1 line, 2 quadratic, 3 cubic. Enter finishes an open path."), c.constructions);
+    tool("polygon", QT_TR_NOOP("Closed path"), {}, Icons::Polygon, Canvas::Tool::Polygon,
+         QT_TR_NOOP("Click nodes; 1 line, 2 quadratic, 3 cubic. Enter closes the contour."), c.constructions);
+    tool("quadraticBezier", QT_TR_NOOP("Quadratic Bezier"), {}, Icons::Bezier, Canvas::Tool::QuadraticBezier,
+         QT_TR_NOOP("Click start, control point and endpoint."), c.constructions);
+    tool("cubicBezier", QT_TR_NOOP("Cubic Bezier"), {}, Icons::Bezier, Canvas::Tool::CubicBezier,
+         QT_TR_NOOP("Click start, two control points and endpoint."), c.constructions);
     tool("line", QT_TR_NOOP("Line"), {}, Icons::Line, Canvas::Tool::Line,
          QT_TR_NOOP("Draw a straight line through two points."), c.constructions);
     tool("intersect", QT_TR_NOOP("Intersection"), {}, Icons::Intersect, Canvas::Tool::Intersect,

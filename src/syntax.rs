@@ -8,7 +8,7 @@ mod program;
 pub use declaration::{Declaration, GeometryAccessor, Kind};
 pub(crate) use editing::instantiate;
 pub use editing::{
-    move_point, remove_lines, rename, set_curve, set_expression_point, set_function,
+    move_point, remove_lines, rename, set_curve, set_expression_point, set_function, set_path,
     set_plane_curve, set_scalar, set_slider,
 };
 pub(crate) use parser::{coordinate, validate_formula};

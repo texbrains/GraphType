@@ -466,6 +466,7 @@ int main(int argc, char **argv) {
     checkObjectState();
     checkDeletion();
     checkConstructionTools();
+    checkPathTools();
     checkStyles();
     checkFeedback();
     checkTheme();

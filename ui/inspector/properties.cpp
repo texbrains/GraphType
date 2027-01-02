@@ -11,6 +11,10 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QTableWidget>
+#include <QHeaderView>
+#include <QStringListModel>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -381,6 +385,10 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
             detail += "\n" + tr("Undefined inputs");
         return {tr("Coordinate bounds"), detail};
     }
+    if (object.kind=="path" || object.kind=="closedpath") {
+        const auto info=object.numerical["pathInfo"].toObject();
+        return {tr("Path segments"),tr("%1 segments, %2 point references").arg(info["segments"].toArray().size()).arg(info["pointIds"].toArray().size())};
+    }
     if (object.kind == "conic") {
         const auto info=object.numerical["plot"].toObject();
         return {tr("Classification"), PlaneCurveFields::classification(info["class"].toString())};
@@ -502,7 +510,7 @@ void Inspector::editStyle() {
                 if (object.kind == "arrow")
                     result.insert("arrow");
                 if (object.kind == "circle" || object.kind == "incircle" ||
-                    object.kind == "circumcircle" || object.kind == "triangle")
+                    object.kind == "circumcircle" || object.kind == "triangle" || object.kind == "closedpath")
                     result.unite({"fill", "fillOpacity"});
             }
             if (object.kind == "measure")
@@ -730,6 +738,7 @@ void Inspector::updateNumericalControls() {
     const bool single = row != byId.cend() && selectedIds().size() == 1 && !propertyDetails->isHidden();
     const bool slider = single && row->kind == "slider";
     const bool curve = single && curveKind(row->kind);
+    const bool path = single && (row->kind=="path" || row->kind=="closedpath");
     const bool linked = single && row->kind == "curvelabel";
     const bool scalar = single && row->kind == "scalar" && row->numerical["expression"].isString();
     const bool point = single && row->kind == "expressionpoint";
@@ -738,10 +747,11 @@ void Inspector::updateNumericalControls() {
     if (sliderGesture && !slider)
         cancelSliderDrag();
     sliderControls->setVisible(slider);
-    curveExpression->setVisible(curve || linked || scalar || point || getter || function);
-    curveEditButton->setVisible(curve);
+    curveExpression->setVisible(curve || path || linked || scalar || point || getter || function);
+    curveEditButton->setVisible(curve || path);
+    curveEditButton->setText(path ? tr("Edit path…") : tr("Edit curve…"));
     expressionEditButton->setVisible(scalar || point || function);
-    numericalControls->setVisible(slider || curve || linked || scalar || point || getter || function);
+    numericalControls->setVisible(slider || curve || path || linked || scalar || point || getter || function);
     updatePropertyBudget();
     if (slider && !sliderGesture) {
         const auto limits = row->numerical["slider"].toObject();
@@ -770,6 +780,11 @@ void Inspector::updateNumericalControls() {
         sliderThumb->setValue(distance(lo) <= distance(hi) ? lo : hi);
         sliderExact->setText(exactNumber(sliderCommitted));
         updateSliderHint();
+    }
+    if (path) {
+        const auto text=row->numerical["pathInfo"].toObject()["definition"].toString();
+        curveExpression->setText(text.size()>220?text.left(220)+QStringLiteral("…"):text);
+        curveExpression->setToolTip(text);
     }
     if (curve || linked) {
         auto curveData = row->numerical[curve ? "plot" : "curveLabel"].toObject();
@@ -856,8 +871,125 @@ bool Inspector::sliderEvent(QObject *watched, QEvent *event) {
     return false;
 }
 
+void Inspector::editPath() {
+    const auto row=byId.constFind(selectedId());
+    if(busy || draft || selectedIds().size()!=1 || row==byId.cend() || row->locked) return;
+    const auto target=nameOf(selectedId());
+    const auto info=row->numerical["pathInfo"].toObject();
+    const auto ids=info["pointIds"].toArray();
+    const auto segments=info["segments"].toArray();
+    if(ids.isEmpty() || segments.isEmpty()) return;
+    const auto names=pointNames();
+    if(names.isEmpty()) return;
+    auto *dialog=new QDialog(this);
+    dialog->setObjectName("pathEditDialog");
+    dialog->setWindowTitle(tr("Edit path…"));
+    auto *layout=new QVBoxLayout(dialog);
+    auto *form=new QFormLayout;
+    // One shared list model: a dense document must not duplicate thousands
+    // of point names in every segment combo box.
+    auto *pointModel=new QStringListModel(names,dialog);
+    auto pointChoice=[pointModel](const QString &initial) {
+        auto *box=new QComboBox;
+        box->setModel(pointModel);
+        box->setEditable(true);
+        box->setInsertPolicy(QComboBox::NoInsert);
+        if(!initial.isEmpty()) box->setCurrentText(initial);
+        return box;
+    };
+    auto *start=pointChoice(nameOf(ids[0].toInteger()));
+    start->setObjectName("pathStart");
+    form->addRow(tr("Start point"),start);
+    auto *closed=new QCheckBox(tr("Close contour"));
+    closed->setObjectName("pathClosed");
+    closed->setChecked(info["closed"].toBool());
+    form->addRow(closed);
+    layout->addLayout(form);
+    auto *hint=new QLabel(tr("Line: endpoint. Quadratic: control, endpoint. Cubic: control 1, control 2, endpoint."));
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
+    auto *table=new QTableWidget(0,4);
+    table->setObjectName("pathSegments");
+    table->setHorizontalHeaderLabels({tr("Segment"),tr("Point 1"),tr("Point 2"),tr("Point 3")});
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    auto addRow=[table,pointChoice,this](const QString &verb,const QStringList &initial) {
+        if(table->rowCount()>=256) return;
+        const int row=table->rowCount();
+        table->insertRow(row);
+        auto *kind=new QComboBox;
+        kind->addItem(tr("Line"),"line");
+        kind->addItem(tr("Quadratic Bezier"),"quad");
+        kind->addItem(tr("Cubic Bezier"),"cubic");
+        kind->setCurrentIndex(qMax(0,kind->findData(verb)));
+        table->setCellWidget(row,0,kind);
+        QList<QComboBox*> points;
+        for(int i=0;i<3;++i){
+            auto *choice=pointChoice(initial.value(i));
+            points.append(choice);table->setCellWidget(row,i+1,choice);
+        }
+        auto enable=[kind,points] {
+            for(int i=0;i<3;++i) points[i]->setEnabled(i<=kind->currentIndex());
+        };
+        connect(kind,&QComboBox::currentIndexChanged,kind,enable);
+        enable();
+        table->selectRow(row);
+    };
+    qsizetype index=1;
+    for(const auto &entry:segments) {
+        const auto verb=entry.toString();
+        const int count=verb=="line"?1:verb=="quad"?2:3;
+        QStringList points;
+        for(int i=0;i<count && index<ids.size();++i) points<<nameOf(ids[index++].toInteger());
+        addRow(verb,points);
+    }
+    layout->addWidget(table,1);
+    auto *actions=new QHBoxLayout;
+    auto *add=new QPushButton(tr("Add segment"));
+    add->setObjectName("pathAddSegment");
+    auto *remove=new QPushButton(tr("Remove segment"));
+    remove->setObjectName("pathRemoveSegment");
+    actions->addWidget(add);actions->addWidget(remove);actions->addStretch();
+    layout->addLayout(actions);
+    connect(add,&QPushButton::clicked,dialog,[addRow]{addRow("line",{});});
+    connect(remove,&QPushButton::clicked,dialog,[table]{
+        if(table->rowCount()>1 && table->currentRow()>=0) table->removeRow(table->currentRow());
+    });
+    auto *error=new QLabel;
+    error->setObjectName("pathError");error->setWordWrap(true);Theme::setTone(error,"error");layout->addWidget(error);
+    auto *buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
+    buttons->button(QDialogButtonBox::Ok)->setObjectName("pathApply");
+    buttons->button(QDialogButtonBox::Ok)->setProperty("uiRole","primary");
+    layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,dialog,&QDialog::reject);
+    connect(buttons,&QDialogButtonBox::accepted,this,[this,dialog,start,closed,table,target,error]{
+        QStringList args{start->currentText()};
+        for(int row=0;row<table->rowCount();++row) {
+            const auto *kind=qobject_cast<QComboBox*>(table->cellWidget(row,0));
+            QStringList refs;
+            for(int i=0;i<=kind->currentIndex();++i) refs<<qobject_cast<QComboBox*>(table->cellWidget(row,i+1))->currentText();
+            args<<kind->currentData().toString()+"("+refs.join(", ")+")";
+        }
+        if(closed->isChecked()) args<<"close";
+        const QPointer<QDialog> guard(dialog);
+        dialog->setEnabled(false);
+        emit expressionEditRequested({{"op","setPath"},{"name",target},{"definition","path("+args.join(", ")+")"}},
+            [guard,error](bool ok){
+                if(!guard) return;
+                guard->setEnabled(true);
+                if(ok) guard->accept(); else error->setText(tr("The path was rejected. Check point references and fill settings."));
+            });
+    });
+    dialog->resize(560,400);
+    openInput(dialog);
+}
+
+
 void Inspector::editCurve() {
     const auto row = byId.constFind(selectedId());
+    if (row!=byId.cend() && (row->kind=="path" || row->kind=="closedpath")) { editPath(); return; }
     if (busy || draft || selectedIds().size() != 1 || row == byId.cend() ||
         row->locked || !curveKind(row->kind))
         return;

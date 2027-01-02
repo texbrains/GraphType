@@ -23,6 +23,7 @@ pub(super) enum Warning {
     ExpressionPointRange,
     GeometryValueUndefined,
     ConicParameters,
+    PathDegenerate,
     Numeric(&'static str),
 }
 
@@ -39,6 +40,7 @@ impl Warning {
             Self::ExpressionPointRange => "expression_point_range",
             Self::GeometryValueUndefined => "geometry_value_undefined",
             Self::ConicParameters => "conic_parameters",
+            Self::PathDegenerate => "path_degenerate",
             Self::Numeric(code) => code,
         }
     }
@@ -55,6 +57,7 @@ impl Warning {
             Self::ExpressionPointRange => msg::expression_point_range(),
             Self::GeometryValueUndefined => msg::geometry_value_undefined(),
             Self::ConicParameters => msg::conic_parameters(),
+            Self::PathDegenerate => msg::path_degenerate(),
             Self::Numeric(code) => crate::numeric::EvalError::generic_message(code),
         }
     }
@@ -103,6 +106,18 @@ impl Construction {
         let mut bound = None;
         let shape = match kind {
             Kind::Point(x, y) => Some(Shape::Point((*x, *y))),
+            Kind::Path { spec, inputs } => {
+                let points = inputs
+                    .iter()
+                    .map(|name| point(name))
+                    .collect::<Option<Vec<_>>>()?;
+                if spec.build(&points).is_some() {
+                    Some(Shape::Path)
+                } else {
+                    warning = Some(Warning::PathDegenerate);
+                    None
+                }
+            }
             Kind::NamedFunction { expression, inputs } => {
                 // Capture only evaluated scalar values. The immutable closure
                 // is derived state: changing either body or capture invalidates
