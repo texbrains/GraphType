@@ -45,15 +45,15 @@ void checkFreeCanvas() {
     middle(canvas, QEvent::MouseButtonRelease, {1900, 100});
     check(QLineF(before + QPointF(1800, 0), canvas.toWidget({450, 320})).length() < .01,
           "Canvas pan still stops at the paper boundary");
-    QString expression;
-    QObject::connect(&canvas, &Canvas::add, &canvas, [&](const QString &, const QString &s) { expression = s; });
+    QJsonArray nodes;
+    QObject::connect(&canvas, &Canvas::drawingCreated, &canvas, [&](const QString &, const QJsonArray &n, const QJsonArray &) { nodes = n; });
     canvas.setTool(Canvas::Tool::Point);
     mouse(&canvas, QEvent::MouseButtonPress, {400, 400});
     mouse(&canvas, QEvent::MouseButtonRelease, {400, 400});
-    check(!expression.isEmpty(), "Cannot construct a point in the extended workspace");
-    const auto append = request(engine, {{"op", "append"}, {"source", "Outside = " + expression}});
+    check(!nodes.isEmpty(), "Cannot construct a point in the extended workspace");
+    const auto append = request(engine, {{"op", "draw"}, {"mode","point"},{"points",nodes}});
     check(append["ok"].toBool() && canvas.display(append), "Engine rejected an off-page construction");
-    const auto p = points(append).value("Outside");
+    const auto p = points(append).value("C");
     check(p["px"].toDouble() < 0 && canvas.contentBounds().left() < 0, "Point or finite bounds stayed confined to paper");
     const auto outside = canvas.toWidget({p["px"].toDouble(), p["py"].toDouble()});
     check(QLineF(outside, QPointF(400, 400)).length() < .01, "World coordinates jumped during off-page creation");

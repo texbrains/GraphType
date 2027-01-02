@@ -218,6 +218,15 @@ impl Session {
                 let edits: Vec<Edit> = decode(request["edits"].take())?;
                 editor.edit(edits, preview, prepare)?
             }
+            "draw" => {
+                let edit: Edit = decode(request)?;
+                editor.edit(vec![edit], false, |draft, before| {
+                    let (list, mut result) = prepare(draft, before)?;
+                    let root = draft.declarations().last().expect("draw appends a root");
+                    result["createdId"] = json!(draft.document().objects[&root.name].id);
+                    Ok((list, result))
+                })?
+            }
             "appendDocument" => {
                 let edit: Edit = decode(request)?;
                 editor.edit(vec![edit], false, |draft, before| {

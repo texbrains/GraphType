@@ -72,14 +72,16 @@ void checkSnapping() {
     canvas.setSnapSettings(settings);
     check(canvas.gridWorldSpacing()==1.&&canvas.grab().toImage()!=old,"World grid is not visible");
     canvas.setTool(Canvas::Tool::Point);
-    QString created;
-    QObject::connect(&canvas,&Canvas::add,&canvas,[&](const QString &,const QString &expression){created=expression;});
+    QJsonArray created;
+    QObject::connect(&canvas,&Canvas::drawingCreated,&canvas,[&](const QString &,const QJsonArray &nodes,const QJsonArray &){
+        created=nodes.first().toObject()["position"].toArray();canvas.drawingResult(true);
+    });
     const auto scale=blank["scale"].toDouble();
     const auto grid=canvas.toWidget({450+scale,320-scale*2});
     click(canvas,grid+QPointF(4,3));
-    check(created=="(1, 2)","Point creation did not snap to exact world grid");
+    check(created==QJsonArray{1,2},"Point creation did not snap to exact world grid");
     click(canvas,grid+QPointF(4,3),Qt::AltModifier);
-    check(created!="(1, 2)"&&!created.isEmpty(),"Alt did not temporarily bypass snapping");
+    check(created!=QJsonArray{1,2}&&!created.isEmpty(),"Alt did not temporarily bypass snapping");
     check(request(engine,{{"op","inspect"}})["document"]==blank["document"],
           "Grid or transient snapping unexpectedly edited the engine");
 

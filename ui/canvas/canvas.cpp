@@ -300,13 +300,7 @@ bool Canvas::display(const QJsonObject &scene) {
         dirty += selectionBounds();
         picks.clear();
     }
-    if (!pathPoints.isEmpty()) {
-        dirty += rect();
-        pathPoints = {};
-        pathVerbs.clear();
-        nextPathArity=1;
-        pathHover.reset();
-    }
+    if (directTool(tool)) clearDrawing();
     // Dense label changes can produce thousands of slivers. Keep the clip
     // simple once the region becomes more expensive than drawing its gaps.
     auto invalidate = [&](const Fragment &part) {

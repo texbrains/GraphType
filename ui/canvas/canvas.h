@@ -68,12 +68,13 @@ public:
     void resetView();
     void resetDocumentView();
     void cancelDrag();
+    void drawingResult(bool ok, const QString &reason = {});
     void zoomBy(double factor);
 
 signals:
     void toolChanged();
     void add(const QString &prefix, const QString &expression);
-    void pathCreated(const QString &mode, const QJsonArray &points);
+    void drawingCreated(const QString &mode, const QJsonArray &points, const QJsonArray &arities);
     void selected(qint64 id);
     void selectionSetRequested(const QList<qint64> &ids, qint64 primary);
     void groupMoved(const QList<qint64> &ids, double dx, double dy, bool preview);
@@ -95,6 +96,7 @@ private:
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
     void leaveEvent(QEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;
 
@@ -111,15 +113,51 @@ private:
     void paintSnapOverlay(QPainter &painter) const;
     void paintGrid(QPainter &painter) const;
     void finishMarquee();
+    // One transient input plan for all DU-1A tools. No native ID is
+    // allocated until the Rust draw operation commits.
+    struct DrawingNode {
+        qint64 id = 0;
+        int draftIndex = -1;
+        QPointF world;
+        QString name;
+        bool sameIdentity(const DrawingNode &other) const {
+            return id == other.id && draftIndex == other.draftIndex;
+        }
+    };
+    struct DrawingPress {
+        DrawingNode node;
+        QPointF pixel;
+        bool dragged = false;
+    };
+    struct DrawingDraft {
+        QList<DrawingNode> nodes;
+        QList<int> arities;
+        int nextArity = 1;
+        QList<DrawingNode> candidates;
+        int candidate = 0;
+        bool pinned = false;
+        QPointF pinnedAt, raw;
+        Qt::KeyboardModifiers mods;
+        std::optional<DrawingPress> press;
+        bool awaiting = false;
+        bool skipRelease = false;
+        QString error;
+    } drawing;
     static bool pathTool(Tool mode);
-    void pickPathPoint(QPointF position, Qt::KeyboardModifiers modifiers);
-    void finishPath();
-    void drawPathDraft(QPainter &painter) const;
-    QJsonArray pathPoints;
-    QList<int> pathVerbs;
-    int nextPathArity = 1;
+    static bool twoPointTool(Tool mode);
+    static bool directTool(Tool mode);
     int pathPending() const;
-    std::optional<QPointF> pathHover;
+    const DrawingNode *drawingHover() const;
+    void updateDrawingCandidate(QPointF position, Qt::KeyboardModifiers modifiers);
+    void beginDrawing(QPointF position, Qt::KeyboardModifiers modifiers);
+    void releaseDrawing(QPointF position, Qt::KeyboardModifiers modifiers);
+    void pickDrawingNode(DrawingNode node);
+    void finishDrawing();
+    void clearDrawing();
+    void clearDrawingHover();
+    void cycleDrawingCandidate(bool backward);
+    QRegion drawingBounds() const;
+    void drawDrawingDraft(QPainter &painter) const;
     QRectF marqueeRect() const;
 
 

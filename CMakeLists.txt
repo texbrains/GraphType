@@ -45,7 +45,7 @@ add_library(GraphTypeUi STATIC
     ui/inspector/inspector.cpp ui/inspector/inspector.h ui/inspector/tree_roles.h
     ui/inspector/object_tree.cpp ui/inspector/properties.cpp
     ui/editor/source_editor.cpp ui/editor/source_editor.h
-    ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp ui/canvas/label_paths.h ui/canvas/paper_chrome.h
+    ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp ui/canvas/drawing_gesture.cpp ui/canvas/label_paths.h ui/canvas/paper_chrome.h
     ui/canvas/snapping.cpp ui/canvas/snapping.h ui/canvas/snap_interaction.cpp
     ui/dialogs/style_editor.cpp ui/dialogs/style_editor.h ui/dialogs/math_dialog.cpp ui/dialogs/math_preview.h ui/dialogs/plane_curve_fields.h ui/dialogs/region_input.h ui/dialogs/curve_operation_input.h
     ui/document/native_files.cpp ui/document/native_file.h

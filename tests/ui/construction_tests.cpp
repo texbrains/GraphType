@@ -7,6 +7,7 @@
 #include <QTableWidget>
 #include <QCheckBox>
 #include <QDialog>
+#include <QJsonDocument>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QFile>
@@ -50,7 +51,13 @@ void checkConstructionTools() {
                    added.isEmpty() ? "no construction" : qPrintable(added.first()[1].toString()));
         added.clear();
     };
-    construct(Tool::Line, {b, c}, "line(B, C)");
+    QSignalSpy drawn(&canvas,&Canvas::drawingCreated);
+    canvas.setTool(Tool::Line);
+    click(b);check(drawn.isEmpty(),"First line pick committed");
+    click(c);
+    check(drawn.size()==1 && drawn.first()[0]=="line" &&
+          drawn.first()[1].toJsonArray()[0].toObject()["id"]==initial["document"].toObject()["objects"].toObject()["B"].toObject()["id"] &&
+          drawn.first()[1].toJsonArray()[1].toObject()["id"]==initial["document"].toObject()["objects"].toObject()["C"].toObject()["id"],"Existing line points not reused");
     construct(Tool::Intersect, {line, circle}, "intersect(l, c, 2)", Qt::ShiftModifier);
     construct(Tool::Foot, {p, edge}, "foot(P, s)");
     construct(Tool::Parallel, {c, edge}, "parallel(C, s)");
@@ -109,7 +116,7 @@ void checkPathTools() {
     const auto pts=points(initial);
     const auto a=location(canvas,pts["A"]), b=location(canvas,pts["B"]),c=location(canvas,pts["C"]),d=location(canvas,pts["D"]);
     auto click=[&](QPoint p) {QTest::mouseClick(&canvas,Qt::LeftButton,Qt::NoModifier,p);};
-    QSignalSpy created(&canvas,&Canvas::pathCreated);
+    QSignalSpy created(&canvas,&Canvas::drawingCreated);
     canvas.setTool(Tool::CubicBezier);
     click(a);click(b);click(c);
     check(created.isEmpty(),"Incomplete Bezier committed");
@@ -117,7 +124,7 @@ void checkPathTools() {
     check(created.size()==1 && created.first()[0].toString()=="bezier" && created.first()[1].toJsonArray().size()==4,
           "Native cubic construction failed");
     const auto nodes=created.first()[1].toJsonArray();
-    check(nodes[0].toObject()["name"]=="A" && nodes[3].toObject()["name"]=="D","Existing controls were not referenced");
+    check(nodes[0].toObject()["id"]==initial["document"].toObject()["objects"].toObject()["A"].toObject()["id"] && nodes[3].toObject()["id"]==initial["document"].toObject()["objects"].toObject()["D"].toObject()["id"],"Existing controls were not referenced");
     created.clear();
     canvas.setTool(Tool::Polyline);
     click(a);click(b);click(c);
@@ -134,8 +141,7 @@ void checkPathTools() {
     click(d);
     QTest::keyClick(&canvas,Qt::Key_Return);
     check(created.size()==1 && created.first()[0].toString()=="path" &&
-          created.first()[1].toJsonArray()[1].toObject()["arity"]==1 &&
-          created.first()[1].toJsonArray()[3].toObject()["arity"]==2,"Mixed native path gesture failed");
+          created.first()[2].toJsonArray()==QJsonArray{1,2},"Mixed native path gesture failed");
     created.clear();
     canvas.setTool(Tool::Polygon);
     click(a);click(b);
@@ -242,4 +248,110 @@ void checkPathTools() {
           "Direct mixed path did not enter the document");
     run("select");
     if(!screenshots.isEmpty())check(view->grab().save(screenshots+"-canvas.png"),"Path canvas screenshot failed");
+}
+
+void checkDirectDrawing(){
+    using Tool=Canvas::Tool;
+    Studio studio;studio.setAttribute(Qt::WA_DontShowOnScreen);studio.resize(1100,760);studio.show();waitIdle(studio);
+    auto *view=studio.findChild<Canvas*>();
+    auto *panel=studio.findChild<Inspector*>();
+    auto *source=panel->source;
+    auto run=[&](const char *name){
+        auto *action=studio.findChild<QAction*>(name);
+        check(action&&action->isEnabled(),"Direct drawing command unavailable");
+        action->trigger();waitIdle(studio);
+    };
+    auto click=[&](QPointF p){mouse(view,QEvent::MouseButtonPress,p);mouse(view,QEvent::MouseButtonRelease,p);waitIdle(studio);};
+    const auto a=view->toWidget({260,220}),b=view->toWidget({440,350}),c=view->toWidget({570,210});
+    Canvas::SnapSettings snap;snap.enabled=false;view->setSnapSettings(snap);
+    run("segment");
+    const auto blank=view->grab().toImage();
+    click(a);
+    mouse(view,QEvent::MouseMove,b);
+    check(source->sourceText().isEmpty()&&objectCount(panel->objects)==0&&view->grab().toImage()!=blank,
+          "First pick must show a preview but must not edit the document");
+    const auto screenshot=qEnvironmentVariable("GRAPHTYPE_DRAW_SCREENSHOT");
+    if(!screenshot.isEmpty())check(view->grab().save(screenshot+"-preview.png"),"Direct preview screenshot failed");
+    click(b);
+    const auto segment=source->sourceText();
+    check(segment.contains("s = segment(N, N1)")&&objectCount(panel->objects)==3&&panel->selectedNames()==QStringList{"s"},
+          "Direct segment did not create and select a native construction");
+    run("undo");
+    check(source->sourceText().isEmpty()&&objectCount(panel->objects)==0,"Undo left a helper");
+    run("segment");
+    mouse(view,QEvent::MouseButtonPress,a);
+    mouse(view,QEvent::MouseMove,b);
+    check(source->sourceText().isEmpty(),"Drag preview committed early");
+    mouse(view,QEvent::MouseButtonRelease,b);waitIdle(studio);
+    check(source->sourceText()==segment,"Click and drag did not create the same source");
+    run("undo");
+    run("circle");
+    mouse(view,QEvent::MouseButtonPress,a);mouse(view,QEvent::MouseMove,b);
+    mouse(view,QEvent::MouseButtonRelease,b);waitIdle(studio);
+    check(source->sourceText().contains("c = circle(N, N1)")&&objectCount(panel->objects)==3,"Direct circle drag failed");
+    run("undo");
+    // Cancellation and Backspace should never add source or undo history.
+    run("segment");
+    for(int i=0;i<100;++i) {click(a);QTest::keyClick(view,Qt::Key_Backspace);}
+    click(a);QTest::keyClick(view,Qt::Key_Escape);waitIdle(studio);
+    check(source->sourceText().isEmpty()&&objectCount(panel->objects)==0,"Cancelled gestures left objects");
+    run("point");click(a);const auto one=source->sourceText();
+    click(a);check(source->sourceText()==one&&objectCount(panel->objects)==1,"Point tool duplicated an existing point");
+    run("arrow");click(a);click(b);
+    check(source->sourceText().contains("v = arrow(A, N)")&&objectCount(panel->objects)==3,"Mixed reused/free arrow failed");
+    // Only the selected arrow exposes N as a hidden handle. Line should
+    // reuse it rather than materialize another coincident free point.
+    run("line");click(b);click(c);
+    check(source->sourceText().contains("l = line(N, N1)")&&objectCount(panel->objects)==5,"Hidden control was not reused");
+    run("undo");run("undo");run("undo");
+    check(source->sourceText().isEmpty(),"Three undos did not remove all created objects");
+    run("polygon");click(a);click(b);click(c);click(a);
+    check(source->sourceText().contains("path = polygon(N, N1, N2)")&&objectCount(panel->objects)==4,"Clicking start did not close polygon exactly once");
+    run("undo");
+    run("polyline");click(a);click(b);
+    QTest::mouseDClick(view,Qt::LeftButton,Qt::NoModifier,c.toPoint());waitIdle(studio);
+    check(source->sourceText().contains("path = polyline(N, N1, N2)")&&objectCount(panel->objects)==4,"Double click did not end path without duplicate");
+    run("undo");
+    run("segment");click(a);click(a);
+    check(source->sourceText().isEmpty(),"Coincident inputs committed a degenerate segment");
+    click(b);
+    check(source->sourceText().contains("s = segment(N, N1)")&&objectCount(panel->objects)==3,"Rejected second input did not preserve the first");
+    QTemporaryDir folder;check(folder.isValid(),"Direct drawing fixture directory unavailable");
+    const auto file=folder.filePath("direct.gtype");
+    auto fileOp=[&](auto action,const QString &name){
+        std::optional<bool> done;
+        (studio.*action)(name,[&](bool ok){done=ok;});
+        waitFor([&]{return done.has_value();},"Direct drawing file operation timed out");
+        return *done;
+    };
+    check(fileOp(&Studio::saveFile,file),"Direct drawing save failed");
+    QFile saved(file);check(saved.open(QIODevice::ReadOnly),"Direct drawing document missing");
+    const auto doc=QJsonDocument::fromJson(saved.readAll()).object();
+    const auto objs=doc["objects"].toObject();
+    check(objs["N"].toObject()["autoHelper"].toBool()&&objs["N1"].toObject()["hidden"].toBool()&&
+        !objs["s"].toObject()["autoHelper"].toBool(),"Automatic helper provenance or visibility not saved");
+    saved.close();
+    const auto old=source->sourceText();
+    check(fileOp(&Studio::openFile,file)&&source->sourceText()==old,"Direct drawing did not reopen");
+    std::optional<bool> published;
+    studio.exportFile(folder.filePath("direct.pdf"),"pdf",[&](bool ok){published=ok;});
+    waitFor([&]{return published.has_value();},"Direct drawing publication timed out");
+    check(*published,"Direct drawing failed PDF publication");
+    // Candidate cycling in a deliberately overlapping scene; no picking via
+    // invisible points unless exposed as an explicit input handle.
+    Canvas candidate(nullptr);candidate.setAttribute(Qt::WA_DontShowOnScreen);candidate.resize(900,640);candidate.show();
+    Session engine;
+    const auto frame=request(engine,{{"op","new"},{"source","A=(0,0)\nB=(0,0)"}});
+    check(candidate.display(frame),"Overlap candidate fixture failed");
+    const auto pts=points(frame);
+    const auto overlap=location(candidate,pts["A"]);
+    QSignalSpy drawn(&candidate,&Canvas::drawingCreated);
+    candidate.setTool(Tool::Segment);
+    mouse(&candidate,QEvent::MouseMove,overlap);
+    QTest::keyClick(&candidate,Qt::Key_Tab);
+    mouse(&candidate,QEvent::MouseButtonPress,overlap);mouse(&candidate,QEvent::MouseButtonRelease,overlap);
+    const auto end=overlap+QPoint(80,30);
+    mouse(&candidate,QEvent::MouseButtonPress,end);mouse(&candidate,QEvent::MouseButtonRelease,end);
+    check(drawn.size()==1 && drawn.first()[1].toJsonArray().first().toObject()["id"]==frame["document"].toObject()["objects"].toObject()["B"].toObject()["id"],
+        "Tab did not select the alternative existing point");
 }

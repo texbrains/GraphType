@@ -183,7 +183,7 @@ bool Canvas::hasPicked(qint64 id) const {
 bool Canvas::accepts(const Fragment &part, Tool mode) const {
     if (mode == Tool::Select)
         return true;
-    if (pathTool(mode)) return part.layer == 2;
+    if (directTool(mode)) return part.layer == 2;
     const auto target = construction(mode).inputs[picks.size()];
     if (part.layer == 2)
         return target == Target::Point || target == Target::Anchor;
@@ -202,11 +202,11 @@ bool Canvas::accepts(const Fragment &part, Tool mode) const {
 
 const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
     const auto paper = sheet();
-    if (mode == Tool::Point || (paperPreview && !paper.contains(position)))
+    if (paperPreview && !paper.contains(position))
         return nullptr;
     const auto controls = handles();
     for (auto it = controls.crbegin(); it != controls.crend(); ++it) {
-        if ((mode == Tool::Select || !hasPicked((*it)->id))
+        if (accepts(**it, mode) && (mode == Tool::Select || !hasPicked((*it)->id))
             && handleRect(**it).adjusted(-2, -2, 2, 2).contains(position))
             return *it;
     }
@@ -285,11 +285,7 @@ void Canvas::setTool(Tool next) {
     setHover(0);
     const auto old = picks.isEmpty() ? handleBounds() : selectionBounds();
     picks.clear();
-    if (!pathPoints.isEmpty()) update();
-    pathPoints = {};
-    pathVerbs.clear();
-    nextPathArity=1;
-    pathHover.reset();
+    clearDrawing();
     tool = next;
     update(old | handleBounds());
     unsetCursor();
@@ -297,27 +293,32 @@ void Canvas::setTool(Tool next) {
 }
 
 QString Canvas::instruction() const {
-    const bool start = picks.isEmpty();
+    if (directTool(tool) && !drawing.error.isEmpty())
+        return drawing.error + " " + tr("Press Backspace to adjust or Esc to cancel.");
+    const bool start = directTool(tool) ? drawing.nodes.isEmpty() : picks.isEmpty();
     auto cancelHint = [this](const QString &prompt) { return prompt + " " + tr("Press Esc to cancel."); };
     switch (tool) {
     case Tool::Select: return selection.size() > 1 ? tr("Drag the selection to move its construction inputs.") : tr("Select an object. Drag a free point or a label to move it.");
-    case Tool::Point: return tr("Click to place a point. Press Esc to return to Select.");
+    case Tool::Point: return tr("Click to place or reuse a point. Press Esc to return to Select.");
     case Tool::Polyline: case Tool::Polygon:
-        return tr("1 Line, 2 Quadratic, 3 Cubic. Next: %1. Enter completes; Backspace removes node; Esc cancels.")
-            .arg(pathPoints.isEmpty()?tr("start point"):
-                nextPathArity-pathPending()==1?tr("endpoint"):tr("control point"));
+        return (tool==Tool::Polygon
+            ? tr("1 Line, 2 Quadratic, 3 Cubic. Next: %1. Click the start or press Enter to close; Backspace removes node; Esc cancels.")
+            : tr("1 Line, 2 Quadratic, 3 Cubic. Next: %1. Enter or double-click completes; Backspace removes node; Esc cancels."))
+            .arg(drawing.nodes.isEmpty()?tr("start point"):
+                drawing.nextArity-pathPending()==1?tr("endpoint"):tr("control point"));
     case Tool::QuadraticBezier:
-        return pathPoints.isEmpty()?cancelHint(tr("Choose the start of the quadratic Bezier.")):pathPoints.size()==1?cancelHint(tr("Choose the quadratic control point.")):cancelHint(tr("Choose the endpoint."));
+        return drawing.nodes.isEmpty()?cancelHint(tr("Choose the start of the quadratic Bezier.")):drawing.nodes.size()==1?cancelHint(tr("Choose the quadratic control point.")):cancelHint(tr("Choose the endpoint."));
     case Tool::CubicBezier:
-        return pathPoints.isEmpty()?cancelHint(tr("Choose the start of the cubic Bezier.")):pathPoints.size()==1?cancelHint(tr("Choose the first control point.")):pathPoints.size()==2?cancelHint(tr("Choose the second control point.")):cancelHint(tr("Choose the endpoint."));
+        return drawing.nodes.isEmpty()?cancelHint(tr("Choose the start of the cubic Bezier.")):drawing.nodes.size()==1?cancelHint(tr("Choose the first control point.")):drawing.nodes.size()==2?cancelHint(tr("Choose the second control point.")):cancelHint(tr("Choose the endpoint."));
     case Tool::Segment:
     case Tool::Line:
+        return start ? cancelHint(tr("Click the first point or drag to draw.")) : tr("Click the second point. Press Esc to cancel.");
     case Tool::Midpoint:
         return start ? cancelHint(tr("Select the first point.")) : tr("Select the second point. Press Esc to cancel.");
     case Tool::Circle:
-        return start ? cancelHint(tr("Select the center.")) : tr("Select a point on the circle. Press Esc to cancel.");
+        return start ? cancelHint(tr("Click the center or drag to draw.")) : tr("Click a point on the circle. Press Esc to cancel.");
     case Tool::Arrow:
-        return start ? cancelHint(tr("Select the tail of the arrow.")) : tr("Select the tip of the arrow. Press Esc to cancel.");
+        return start ? cancelHint(tr("Click the tail or drag to draw.")) : tr("Click the tip. Press Esc to cancel.");
     case Tool::Intersect:
         return start ? cancelHint(tr("Select a line, segment, arrow or circle."))
                      : cancelHint(tr("Select another line, segment, arrow or circle. Shift-click for the second intersection."));
@@ -382,71 +383,27 @@ void Canvas::construct(const Fragment &part, Qt::KeyboardModifiers modifiers) {
     emit add(spec.prefix.toString(), spec.function.toString() + "(" + args.join(", ") + ")");
 }
 
-bool Canvas::pathTool(Tool mode) {
-    return mode==Tool::Polyline || mode==Tool::Polygon || mode==Tool::QuadraticBezier || mode==Tool::CubicBezier;
-}
-
-int Canvas::pathPending() const {
-    int count=pathPoints.isEmpty()?0:static_cast<int>(pathPoints.size()-1);
-    for (int arity:pathVerbs) count-=arity;
-    return count;
-}
-void Canvas::pickPathPoint(QPointF position, Qt::KeyboardModifiers modifiers) {
-    if (pathPoints.size()>=769) return;
-    QJsonObject node;
-    if (const auto *p=hit(position,tool); p && p->layer==2) {
-        node={{"name",p->name},{"x",p->point["x"]},{"y",p->point["y"]}};
-    } else {
-        const auto world=widgetToWorld(snapPosition(position,modifiers,false));
-        node={{"x",world.x()},{"y",world.y()}};
-    }
-    pathPoints.append(node);
-    if ((tool==Tool::Polyline || tool==Tool::Polygon) && pathPending()==nextPathArity)
-        pathVerbs.append(nextPathArity);
-    pathHover.reset();
-    clearSnap();
-    update();
-    emit toolChanged();
-    if ((tool==Tool::QuadraticBezier && pathPoints.size()==3) ||
-        (tool==Tool::CubicBezier && pathPoints.size()==4) || pathVerbs.size()==256) finishPath();
-}
-
-void Canvas::finishPath() {
-    const int required=tool==Tool::Polygon||tool==Tool::QuadraticBezier?3:tool==Tool::CubicBezier?4:2;
-    if (pathPoints.size()<required) return;
-    const bool multi=tool==Tool::Polyline || tool==Tool::Polygon;
-    if (multi && (pathVerbs.isEmpty() || pathPending()!=0)) return;
-    const bool mixed=multi && std::ranges::any_of(pathVerbs,[](int arity){return arity!=1;});
-    const QString mode=mixed?(tool==Tool::Polygon?"closedpath":"path"):
-        tool==Tool::Polygon?"polygon":tool==Tool::Polyline?"polyline":"bezier";
-    auto nodes=pathPoints;
-    if (mixed) {
-        qsizetype index=0;
-        for(int arity:pathVerbs) {
-            index+=arity;
-            auto end=nodes[index].toObject();
-            end["arity"]=arity;
-            nodes.replace(index,end);
-        }
-    }
-    setTool(tool);
-    emit pathCreated(mode,nodes);
-}
-
 void Canvas::keyPressEvent(QKeyEvent *event) {
-    if ((tool==Tool::Polyline || tool==Tool::Polygon) && event->modifiers()==Qt::NoModifier &&
-        event->key()>=Qt::Key_1 && event->key()<=Qt::Key_3) {
-        if(pathPending()==0) nextPathArity=event->key()-Qt::Key_0;
-        emit toolChanged();update();event->accept();return;
-    }
-    if (pathTool(tool) && !pathPoints.isEmpty()) {
-        if (event->key()==Qt::Key_Backspace) {
-            if ((tool==Tool::Polyline || tool==Tool::Polygon) && pathPending()==0 && !pathVerbs.isEmpty())
-                nextPathArity=pathVerbs.takeLast();
-            pathPoints.removeLast(); pathHover.reset(); update(); emit toolChanged(); event->accept(); return;
+    if (directTool(tool)) {
+        if (event->key() == Qt::Key_Escape && (!drawing.nodes.isEmpty() || drawing.press)) {
+            setTool(Tool::Select); event->accept(); return;
         }
-        if (event->key()==Qt::Key_Return || event->key()==Qt::Key_Enter) {
-            finishPath(); event->accept(); return;
+        if (!drawing.awaiting && event->key() == Qt::Key_Backspace && !drawing.nodes.isEmpty()) {
+            if ((tool==Tool::Polyline || tool==Tool::Polygon) && pathPending()==0 && !drawing.arities.isEmpty())
+                drawing.nextArity=drawing.arities.takeLast();
+            const auto old=drawingBounds();
+            drawing.nodes.removeLast();
+            drawing.error.clear();
+            update(old|drawingBounds());emit toolChanged();event->accept();return;
+        }
+        if (!drawing.awaiting && (tool==Tool::Polyline || tool==Tool::Polygon)) {
+            if (event->modifiers()==Qt::NoModifier && event->key()>=Qt::Key_1 && event->key()<=Qt::Key_3) {
+                if (pathPending()==0) drawing.nextArity=event->key()-Qt::Key_0;
+                update(drawingBounds());emit toolChanged();event->accept();return;
+            }
+            if (event->key()==Qt::Key_Return || event->key()==Qt::Key_Enter) {
+                finishDrawing();event->accept();return;
+            }
         }
     }
     if (event->key() == Qt::Key_Escape && (marquee || !dragName.isEmpty())) {
@@ -481,10 +438,11 @@ void Canvas::keyReleaseEvent(QKeyEvent *event) {
 }
 
 void Canvas::mousePressEvent(QMouseEvent *event) {
-    if (panButton != Qt::NoButton || !dragName.isEmpty() || marquee)
+    if (panButton != Qt::NoButton || !dragName.isEmpty() || marquee || drawing.press)
         return;
     setHover(0);
     if (event->button() == Qt::MiddleButton || (event->button() == Qt::LeftButton && spaceHeld)) {
+        clearDrawingHover();
         clearSnap();
         panButton = event->button();
         panStart = sheet().center() - QRectF(rect()).center() - event->position();
@@ -501,12 +459,8 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
             emit selected(0);
         return;
     }
-    if (pathTool(tool)) { pickPathPoint(origin,event->modifiers()); return; }
-    if (tool == Tool::Point) {
-        const auto world = widgetToWorld(snapPosition(origin,event->modifiers(),false));
-        clearSnap();
-        emit add({}, QString("(%1, %2)").arg(world.x(), 0, 'g', 12)
-                                        .arg(world.y(), 0, 'g', 12));
+    if (directTool(tool)) {
+        beginDrawing(origin,event->modifiers());
         return;
     }
     clearSnap();
@@ -646,17 +600,9 @@ void Canvas::mouseMoveEvent(QMouseEvent *event) {
         return;
     }
     if (dragName.isEmpty()) {
-        if (pathTool(tool)) {
-            const auto *part=hit(event->position(),tool);
-            setHover(part?part->id:0);
-            pathHover=part?QPointF(part->point["x"].toDouble(),part->point["y"].toDouble()):
-                widgetToWorld(snapPosition(event->position(),event->modifiers(),false));
-            setCursor(Qt::CrossCursor); update(); return;
-        }
-        if(tool==Tool::Point && snapConfig.enabled) {
-            (void)snapPosition(event->position(),event->modifiers(),false);
-            setCursor(Qt::CrossCursor);
-            return;
+        if (directTool(tool)) {
+            updateDrawingCandidate(event->position(),event->modifiers());
+            setCursor(Qt::CrossCursor);return;
         }
         clearSnap();
         const auto *part = hit(event->position(), tool);
@@ -689,6 +635,10 @@ void Canvas::mouseReleaseEvent(QMouseEvent *event) {
     }
     if (event->button() != Qt::LeftButton)
         return;
+    if (directTool(tool)) {
+        releaseDrawing(event->position(),event->modifiers());
+        return;
+    }
     if (marquee) {
         marqueeEnd = event->position();
         finishMarquee();
@@ -718,7 +668,7 @@ void Canvas::cancelDrag() {
 }
 
 void Canvas::leaveEvent(QEvent *event) {
-    if(pathHover) {pathHover.reset(); update();}
+    if(directTool(tool)&&!drawing.press) clearDrawingHover();
     setHover(0);
     if(dragName.isEmpty())clearSnap();
     if (dragName.isEmpty() && panButton == Qt::NoButton)
@@ -728,12 +678,27 @@ void Canvas::leaveEvent(QEvent *event) {
 
 bool Canvas::event(QEvent *event) {
     const auto type = event->type();
+    if (directTool(tool) && drawing.candidates.size()>1 &&
+        (type==QEvent::KeyPress || type==QEvent::ShortcutOverride)) {
+        const auto *key=static_cast<QKeyEvent*>(event);
+        if ((key->key()==Qt::Key_Tab || key->key()==Qt::Key_Backtab)
+            && !(key->modifiers() & (Qt::ControlModifier|Qt::AltModifier|Qt::MetaModifier))) {
+            if (type==QEvent::KeyPress)
+                cycleDrawingCandidate(key->key()==Qt::Key_Backtab || key->modifiers().testFlag(Qt::ShiftModifier));
+            event->accept();return true;
+        }
+    }
     if ((type == QEvent::UngrabMouse || type == QEvent::WindowDeactivate) && (!dragName.isEmpty() || marquee)) {
         cancelDrag();
         emit dragCancelled();
     }
     if (type == QEvent::WindowDeactivate || type == QEvent::FocusOut || type == QEvent::UngrabMouse
         || (type == QEvent::EnabledChange && !isEnabled())) {
+        if (type!=QEvent::UngrabMouse || drawing.press) {
+            const bool pendingDraft=!drawing.nodes.isEmpty() || drawing.press.has_value();
+            clearDrawing();
+            if(pendingDraft)emit toolChanged();
+        }
         spaceHeld = false;
         panButton = Qt::NoButton;
         clearSnap();

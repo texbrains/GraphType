@@ -19,6 +19,13 @@ pub enum Edit {
     AppendDocument {
         document: Document,
     },
+    #[serde(rename = "draw")]
+    Draw {
+        mode: super::DrawingMode,
+        points: Vec<super::DrawingNode>,
+        #[serde(default)]
+        arities: Vec<usize>,
+    },
     Fit,
     #[serde(rename = "setSlider")]
     SetSlider {
@@ -135,6 +142,11 @@ impl Scene {
         let replacing = matches!(edit, Edit::Apply { .. });
         let source = match edit {
             Edit::Apply { source } => source,
+            Edit::Draw {
+                mode,
+                points,
+                arities,
+            } => return self.draw(mode, points, arities, last_id),
             Edit::SetSlider { name, value } => {
                 self.editable(&name)?;
                 let source = syntax::set_slider(&self.doc.source, &name, value)?;
@@ -262,7 +274,15 @@ impl Scene {
                 let (names, offset) = self.paste_plan(&payload, offset)?;
                 let source = syntax::instantiate(&payload.source, &names, offset)?;
                 self.update(Edit::Append { source }, last_id)?;
+                let selected = payload.selected.clone();
+                let promoted: Vec<_> = selected
+                    .iter()
+                    .filter_map(|n| names.get(n).cloned())
+                    .collect();
                 self.import_items(&payload.objects, names);
+                for name in promoted {
+                    self.item_mut(&name)?.auto_helper = false;
+                }
                 return Ok(());
             }
             Edit::Translate {
@@ -324,16 +344,28 @@ impl Scene {
                 return Ok(());
             }
             Edit::Visibility { name, visible } => {
-                self.item_mut(&name)?.hidden = !visible;
+                let item = self.item_mut(&name)?;
+                item.hidden = !visible;
+                if visible {
+                    item.auto_helper = false;
+                }
                 return Ok(());
             }
             Edit::PointLabel { name, visible } => {
                 self.decls[self.index(&name)?].check_point()?;
-                self.item_mut(&name)?.label_hidden = !visible;
+                let item = self.item_mut(&name)?;
+                item.label_hidden = !visible;
+                if visible {
+                    item.auto_helper = false;
+                }
                 return Ok(());
             }
             Edit::Lock { name, locked } => {
-                self.item_mut(&name)?.locked = locked;
+                let item = self.item_mut(&name)?;
+                item.locked = locked;
+                if locked {
+                    item.auto_helper = false;
+                }
                 return Ok(());
             }
             Edit::Delete { name, cascade } => {
@@ -365,11 +397,12 @@ impl Scene {
             Edit::Rename { name, to } => {
                 let index = self.editable(&name)?;
                 let text = syntax::rename(&self.doc.source, &name, &to)?;
-                let item = self
+                let mut item = self
                     .doc
                     .objects
                     .remove(&name)
                     .expect("renamed declaration exists");
+                item.auto_helper = false;
                 self.doc.objects.insert(to.clone(), item);
                 self.decls[index].name = to;
                 text
@@ -379,6 +412,7 @@ impl Scene {
                 let decl = &self.decls[index];
                 let item = self.doc.objects.get_mut(&edit.name).expect("editable item");
                 edit.apply(item, &decl.kind, decl.measured(&self.decls, &self.geometry))?;
+                item.auto_helper = false;
                 return Ok(());
             }
             Edit::ResetStyle { name } => {
@@ -415,7 +449,7 @@ impl Scene {
             .collect();
         let mut objects = BTreeMap::new();
         for d in &decls {
-            let item = if old.get(&d.name) == Some(&std::mem::discriminant(&d.kind)) {
+            let mut item = if old.get(&d.name) == Some(&std::mem::discriminant(&d.kind)) {
                 self.doc.objects[&d.name].clone()
             } else {
                 *last_id = last_id.checked_add(1).ok_or_else(msg::no_ids)?;
@@ -427,8 +461,18 @@ impl Scene {
                     hidden: false,
                     label_hidden: false,
                     locked: false,
+                    auto_helper: false,
                 }
             };
+            if item.auto_helper
+                && replacing
+                && self
+                    .geometry
+                    .index(&d.name)
+                    .is_some_and(|i| self.decls[i].kind != d.kind)
+            {
+                item.auto_helper = false;
+            }
             // An edit can rebind a measurement, or change a path's closed
             // state without changing its object identity. Never accept an
             // incompatible style that would make the saved document unreadable.

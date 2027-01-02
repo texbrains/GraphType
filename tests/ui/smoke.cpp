@@ -474,6 +474,7 @@ int main(int argc, char **argv) {
     checkDeletion();
     checkConstructionTools();
     checkPathTools();
+    checkDirectDrawing();
     checkStyles();
     checkFeedback();
     checkTheme();

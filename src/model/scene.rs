@@ -259,6 +259,11 @@ impl Scene {
             if item.offset.is_some() {
                 d.check_label(item.offset)?;
             }
+            if item.auto_helper
+                && (!matches!(d.kind, Kind::Point(..)) || !item.hidden || item.locked)
+            {
+                return Err(msg::drawing_input().into());
+            }
             if item.label_hidden {
                 d.check_point()?;
             }

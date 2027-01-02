@@ -161,6 +161,25 @@
         <source>Grid snap</source>
         <translation>网格吸附</translation>
     </message>
+    <message><source>Click to place or reuse a point. Press Esc to return to Select.</source><translation>点击放置或复用点。按 Esc 返回选择工具。</translation></message>
+    <message><source>Click the first point or drag to draw.</source><translation>点击第一个点，或按住鼠标拖动绘制。</translation></message>
+    <message><source>Click the second point. Press Esc to cancel.</source><translation>点击第二个点。按 Esc 取消。</translation></message>
+    <message><source>Click the center or drag to draw.</source><translation>点击圆心，或按住鼠标拖动绘制。</translation></message>
+    <message><source>Click a point on the circle. Press Esc to cancel.</source><translation>点击圆周上的点。按 Esc 取消。</translation></message>
+    <message><source>Click the tail or drag to draw.</source><translation>点击箭尾，或按住鼠标拖动绘制。</translation></message>
+    <message><source>Click the tip. Press Esc to cancel.</source><translation>点击箭头终点。按 Esc 取消。</translation></message>
+    <message><source>Press Backspace to adjust or Esc to cancel.</source><translation>按 Backspace 回退或 Esc 取消。</translation></message>
+    <message><source>Choose a different position.</source><translation>请选择不同的位置。</translation></message>
+    <message><source>Complete the current construction first.</source><translation>请先完成当前构造。</translation></message>
+    <message><source>The drawing operation was not completed.</source><translation>绘制操作未完成。</translation></message>
+    <message><source>Radius: %1</source><translation>半径：%1</translation></message>
+    <message><source>Length: %1</source><translation>长度：%1</translation></message>
+    <message><source>Close path</source><translation>闭合路径</translation></message>
+    <message><source>Reuse point %1</source><translation>复用点 %1</translation></message>
+    <message><source>Free point</source><translation>自由点</translation></message>
+    <message><source>Tab: other candidate</source><translation>Tab：切换候选</translation></message>
+    <message><source>1 Line, 2 Quadratic, 3 Cubic. Next: %1. Enter or double-click completes; Backspace removes node; Esc cancels.</source><translation>1 直线，2 二次，3 三次。下一步：%1。Enter 或双击完成；Backspace 回退；Esc 取消。</translation></message>
+    <message><source>1 Line, 2 Quadratic, 3 Cubic. Next: %1. Click the start or press Enter to close; Backspace removes node; Esc cancels.</source><translation>1 直线，2 二次，3 三次。下一步：%1。点击起点或 Enter 闭合；Backspace 回退；Esc 取消。</translation></message>
 </context>
 <context>
     <name>Engine</name>
@@ -2855,6 +2874,15 @@ Parameter interval: %1 to %2</source><translation>
     <message><source>Object name</source><translation>对象名称</translation></message>
     <message><source>First curve parameter</source><translation>第一条曲线参数</translation></message>
     <message><source>Second curve parameter</source><translation>第二条曲线参数</translation></message>
+    <message><source>The drawing changed. Please try again.</source><translation>图稿已变化，请重新操作。</translation></message>
+    <message><source>The drawing operation was not completed.</source><translation>绘制操作未完成。</translation></message>
+    <message><source>Click empty space to place a point, or click an existing point to reuse it.</source><translation>点击空白放置点，或点击已有点复用。</translation></message>
+    <message><source>Click two endpoints or drag to draw a segment.</source><translation>点击两个端点，或拖动绘制线段。</translation></message>
+    <message><source>Click center and radius point, or drag to draw a circle.</source><translation>点击圆心和圆周点，或拖动绘制圆。</translation></message>
+    <message><source>Click tail and tip, or drag to draw an arrow.</source><translation>点击箭尾和箭头，或拖动绘制箭头。</translation></message>
+    <message><source>Click nodes; 1 line, 2 quadratic, 3 cubic. Enter or double-click finishes the path.</source><translation>点击节点；1 直线、2 二次、3 三次。Enter 或双击完成路径。</translation></message>
+    <message><source>Click nodes; 1 line, 2 quadratic, 3 cubic. Click start or Enter closes the contour.</source><translation>点击节点；1 直线、2 二次、3 三次。点击起点或 Enter 闭合轮廓。</translation></message>
+    <message><source>Click two points or drag to draw an infinite line.</source><translation>点击两点，或拖动绘制无限直线。</translation></message>
 </context>
 <context>
     <name>StyleEditor</name>

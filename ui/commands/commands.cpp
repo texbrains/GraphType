@@ -406,30 +406,30 @@ void Studio::createCommands() {
     c.select = tool("select", QT_TR_NOOP("Select"), Qt::Key_V, Icons::Select, Canvas::Tool::Select,
                     QT_TR_NOOP("Select an object or drag a free point or label."));
     c.select->setChecked(true);
-    tool("point", QT_TR_NOOP("Point"), Qt::Key_P, Icons::Point, Canvas::Tool::Point, QT_TR_NOOP("Click to place a free point."));
+    tool("point", QT_TR_NOOP("Point"), Qt::Key_P, Icons::Point, Canvas::Tool::Point, QT_TR_NOOP("Click empty space to place a point, or click an existing point to reuse it."));
     tool("segment", QT_TR_NOOP("Segment"), Qt::Key_L, Icons::Segment, Canvas::Tool::Segment,
-         QT_TR_NOOP("Choose the two endpoints in order."));
+         QT_TR_NOOP("Click two endpoints or drag to draw a segment."));
     tool("midpoint", QT_TR_NOOP("Midpoint"), Qt::Key_M, Icons::Midpoint, Canvas::Tool::Midpoint,
          QT_TR_NOOP("Choose two points to construct their midpoint."));
     tool("circle", QT_TR_NOOP("Circle"), Qt::Key_C, Icons::Circle, Canvas::Tool::Circle,
-         QT_TR_NOOP("Choose the center, then a point on the circle."));
+         QT_TR_NOOP("Click center and radius point, or drag to draw a circle."));
     tool("arrow", QT_TR_NOOP("Arrow"), Qt::Key_A, Icons::Arrow, Canvas::Tool::Arrow,
-         QT_TR_NOOP("Choose the tail and tip of the arrow."));
+         QT_TR_NOOP("Click tail and tip, or drag to draw an arrow."));
     tool("formula", QT_TR_NOOP("Formula"), Qt::Key_T, Icons::Formula, Canvas::Tool::Formula,
          QT_TR_NOOP("Attach a LaTeX formula to a point, segment or arrow."));
     tool("text", QT_TR_NOOP("Text"), Qt::Key_N, Icons::Text, Canvas::Tool::Text,
          QT_TR_NOOP("Add a multiline note with optional inline math."));
     c.constructions = new QMenu(tr("Construct"), this);
     tool("polyline", QT_TR_NOOP("Free path"), {}, Icons::Polyline, Canvas::Tool::Polyline,
-         QT_TR_NOOP("Click nodes; 1 line, 2 quadratic, 3 cubic. Enter finishes an open path."), c.constructions);
+         QT_TR_NOOP("Click nodes; 1 line, 2 quadratic, 3 cubic. Enter or double-click finishes the path."), c.constructions);
     tool("polygon", QT_TR_NOOP("Closed path"), {}, Icons::Polygon, Canvas::Tool::Polygon,
-         QT_TR_NOOP("Click nodes; 1 line, 2 quadratic, 3 cubic. Enter closes the contour."), c.constructions);
+         QT_TR_NOOP("Click nodes; 1 line, 2 quadratic, 3 cubic. Click start or Enter closes the contour."), c.constructions);
     tool("quadraticBezier", QT_TR_NOOP("Quadratic Bezier"), {}, Icons::Bezier, Canvas::Tool::QuadraticBezier,
          QT_TR_NOOP("Click start, control point and endpoint."), c.constructions);
     tool("cubicBezier", QT_TR_NOOP("Cubic Bezier"), {}, Icons::Bezier, Canvas::Tool::CubicBezier,
          QT_TR_NOOP("Click start, two control points and endpoint."), c.constructions);
     tool("line", QT_TR_NOOP("Line"), {}, Icons::Line, Canvas::Tool::Line,
-         QT_TR_NOOP("Draw a straight line through two points."), c.constructions);
+         QT_TR_NOOP("Click two points or drag to draw an infinite line."), c.constructions);
     tool("intersect", QT_TR_NOOP("Intersection"), {}, Icons::Intersect, Canvas::Tool::Intersect,
          QT_TR_NOOP("Choose two lines, segments, arrows or circles. Shift-click the second for the other intersection."),
          c.constructions);

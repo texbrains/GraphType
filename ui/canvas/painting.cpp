@@ -308,7 +308,7 @@ void Canvas::paintEvent(QPaintEvent *event) {
         painter.drawRect(paper);
     }
     paintSnapOverlay(painter);
-    drawPathDraft(painter);
+    drawDrawingDraft(painter);
     if (marquee) {
         const bool crossing = marqueeEnd.x() < origin.x();
         const auto color = crossing ? PaperChrome::crossing : PaperChrome::selection;
@@ -316,41 +316,4 @@ void Canvas::paintEvent(QPaintEvent *event) {
         painter.setBrush(QColor(color.red(), color.green(), color.blue(), 28));
         painter.drawRect(marqueeRect());
     }
-}
-
-void Canvas::drawPathDraft(QPainter &painter) const {
-    if (pathPoints.isEmpty()) return;
-    QList<QPointF> nodes;
-    for (const auto &entry : pathPoints) {
-        const auto node=entry.toObject();
-        nodes.append(worldToWidget({node["x"].toDouble(),node["y"].toDouble()}));
-    }
-    if(pathHover) nodes.append(worldToWidget(*pathHover));
-    painter.save();
-    if(paperPreview) painter.setClipRect(sheet());
-    const auto color=PaperChrome::selection;
-    painter.setPen(QPen(color,1.25,Qt::DashLine));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawPolyline(QPolygonF(nodes));
-    QPainterPath preview;
-    preview.moveTo(nodes.front());
-    if(tool==Tool::QuadraticBezier && nodes.size()==3) preview.quadTo(nodes[1],nodes[2]);
-    else if(tool==Tool::CubicBezier && nodes.size()==4) preview.cubicTo(nodes[1],nodes[2],nodes[3]);
-    else if(tool==Tool::Polyline || tool==Tool::Polygon) {
-        qsizetype i=1;
-        auto add=[&](int arity){
-            if(arity==1)preview.lineTo(nodes[i]);
-            else if(arity==2)preview.quadTo(nodes[i],nodes[i+1]);
-            else preview.cubicTo(nodes[i],nodes[i+1],nodes[i+2]);
-            i+=arity;
-        };
-        for(int arity:pathVerbs) add(arity);
-        if(nodes.size()-i==nextPathArity) add(nextPathArity);
-        if(tool==Tool::Polygon && nodes.size()>2 && i==nodes.size()) preview.closeSubpath();
-    }
-    painter.setPen(QPen(color,2.,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
-    painter.drawPath(preview);
-    painter.setBrush(PaperChrome::paper);
-    for(qsizetype i=0;i<pathPoints.size();++i) painter.drawEllipse(nodes[i],3.5,3.5);
-    painter.restore();
 }

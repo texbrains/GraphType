@@ -121,6 +121,7 @@ void checkObjectState();
 void checkDeletion();
 void checkConstructionTools();
 void checkPathTools();
+void checkDirectDrawing();
 void checkStyles();
 void checkFeedback();
 void checkTheme();

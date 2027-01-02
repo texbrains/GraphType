@@ -97,7 +97,7 @@ private:
     QWidget *createTools();
     QWidget *createSnapControl();
     void addObject(const QString &prefix, const QString &expression);
-    void addPath(const QString &mode, const QJsonArray &points);
+    void addDrawing(const QString &mode, const QJsonArray &points, const QJsonArray &arities);
     void showMathDialog();
     void previewCurve(const QJsonObject &command, QLabel *target);
 

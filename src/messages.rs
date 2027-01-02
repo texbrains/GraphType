@@ -875,6 +875,16 @@ message!(
     "区域计算超过几何预算。"
 );
 message!(
+    drawing_input,
+    "The drawing input is no longer available or is invalid.",
+    "绘制输入已失效或不合法。"
+);
+message!(
+    drawing_degenerate,
+    "This construction is degenerate. Choose a different position.",
+    "当前构造退化，请选择其他位置。"
+);
+message!(
     region_precision,
     "Region boundaries cannot be resolved at the supported precision.",
     "区域边界无法在支持的精度下可靠分辨。"

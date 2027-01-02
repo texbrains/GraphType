@@ -465,7 +465,7 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     });
     connect(canvas, &Canvas::toolChanged, this, &Studio::updateControls);
     connect(canvas, &Canvas::add, this, &Studio::addObject);
-    connect(canvas, &Canvas::pathCreated, this, &Studio::addPath);
+    connect(canvas, &Canvas::drawingCreated, this, &Studio::addDrawing);
     connect(canvas, &Canvas::dragCancelled, &session, &Session::cancelDrag);
     connect(canvas, &Canvas::moved, this, [this](const QString &name, double x, double y, bool preview) {
         session.drag({{"op", "move"}, {"name", name}, {"x", x}, {"y", y}}, preview);

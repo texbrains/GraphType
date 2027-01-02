@@ -20,6 +20,10 @@ pub struct Item {
     pub label_hidden: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// Created by an interactive construction as a hidden free input.
+    /// Provenance only; future cleanup must separately check the live DAG.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_helper: bool,
 }
 
 /// Publication scale is independent of geometry, model-unit labels and the camera.

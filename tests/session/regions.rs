@@ -145,3 +145,32 @@ fn mcp_explicit_no_fill_and_uncertain_region_gate() {
     assert_eq!(app.tool(7, "render.preview", json!({}))["isError"], true);
     app.finish();
 }
+
+#[test]
+fn direct_drawing_mcp_preview_and_commit_share_engine_and_publication() {
+    let mut app = Client::start("--mcp", None);
+    let parse = |r: Value| {
+        assert_eq!(r["isError"], false, "{r}");
+        serde_json::from_str::<Value>(r["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let command =
+        json!({"op":"draw","mode":"circle","points":[{"position":[0,0]},{"position":[3,0]}]});
+    let preview = parse(app.tool(
+        1,
+        "scene.apply",
+        json!({"revision":0,"preview":true,"edits":[command]}),
+    ));
+    assert_eq!(preview["revision"], 0);
+    let state = parse(app.tool(2, "scene.inspect", json!({})));
+    assert_eq!(state["objects"].as_array().unwrap().len(), 0);
+    let result = parse(app.tool(
+        3,
+        "scene.apply",
+        json!({"revision":0,"preview":false,"edits":[command]}),
+    ));
+    assert_eq!(row(&result, "N")["autoHelper"], true);
+    assert_eq!(row(&result, "N1")["autoHelper"], true);
+    assert_eq!(result["revision"], 1);
+    assert_eq!(app.tool(4, "render.preview", json!({}))["isError"], false);
+    app.finish();
+}
