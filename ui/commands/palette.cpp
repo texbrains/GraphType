@@ -1,4 +1,5 @@
 #include "studio.h"
+#include "theme.h"
 #include "inspector.h"
 
 #include <QCoreApplication>
@@ -28,7 +29,7 @@ public:
         if (key.isEmpty())
             return;
         p->save();
-        p->setPen(option.state & QStyle::State_Enabled ? QColor("#565f72") : QColor("#9399a7"));
+        p->setPen(option.state & QStyle::State_Enabled ? (option.state & QStyle::State_Selected ? Theme::colors().selectionText : Theme::colors().muted) : Theme::colors().disabled);
         p->drawText(option.rect.adjusted(0, 0, -14, 0), Qt::AlignRight | Qt::AlignVCenter, key);
         p->restore();
     }
@@ -42,16 +43,7 @@ public:
         setObjectName(id);
         setWindowTitle(title);
         resize(530, 402);
-        setStyleSheet(R"(
-            QDialog { background: white; }
-            QLineEdit { padding: 8px; font-size: 16px; }
-            QListWidget { border: 0; background: white; outline: 0; }
-            QListWidget::item { height: 36px; padding: 0 10px; border-radius: 6px; }
-            QListWidget::item:hover { background: #f4f6fa; }
-            QListWidget::item:selected { background: #ecf2ff; color: #214bb4; }
-            QListWidget::item:disabled { color: #9399a7; }
-            QLabel { font-size: 13px; color: #626978; padding: 4px; }
-        )");
+        setProperty("picker", true);
         auto *body = new QVBoxLayout(this);
         body->setContentsMargins(14, 14, 14, 10);
         search->setObjectName("search");

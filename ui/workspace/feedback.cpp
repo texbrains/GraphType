@@ -1,4 +1,5 @@
 #include "feedback.h"
+#include "theme.h"
 #include "diagnostics.h"
 
 #include <QAction>
@@ -39,9 +40,7 @@ QLabel *plain(QWidget *parent = nullptr) {
     label->setTextFormat(Qt::PlainText);
     return label;
 }
-constexpr auto warningStyle = "QFrame#feedbackBar{background:#fff7e7;border:1px solid #c18b37;border-radius:6px;} QLabel{color:#704609;}";
-constexpr auto errorStyle = "QFrame#feedbackBar{background:#fff0ed;border:1px solid #c76650;border-radius:6px;} QLabel{color:#96371f;}";
-constexpr auto toastStyle = "QFrame#successToast{background:#edf7f1;border:1px solid #5b9673;border-radius:6px;} QLabel{color:#22583a;}";
+
 }
 
 Feedback::Feedback(QWidget *host, QWidget *canvas, QPushButton *indicator,
@@ -74,11 +73,11 @@ Feedback::Feedback(QWidget *host, QWidget *canvas, QPushButton *indicator,
 
     toastFrame = new QFrame(host);
     toastFrame->setObjectName("successToast");
-    toastFrame->setStyleSheet(toastStyle);
     auto *toastLayout = new QHBoxLayout(toastFrame);
     toastLayout->setContentsMargins(10, 4, 6, 4);
     toastLayout->setSpacing(4);
     auto *toastSymbol = new QLabel(toastFrame);
+    toastSymbol->setObjectName("toastSymbol");
     toastSymbol->setPixmap(qApp->style()->standardIcon(QStyle::SP_DialogApplyButton).pixmap(16, 16));
     toastLayout->addWidget(toastSymbol);
     toastMessage = plain(toastFrame);
@@ -109,6 +108,11 @@ Feedback::Feedback(QWidget *host, QWidget *canvas, QPushButton *indicator,
     connect(indicator, &QPushButton::clicked, this, &Feedback::showCenter);
     host->installEventFilter(this);
     canvas->installEventFilter(this);
+    connect(&Theme::controller(), &Theme::Controller::changed, this, [this, toastSymbol] {
+        toastSymbol->setPixmap(qApp->style()->standardIcon(QStyle::SP_DialogApplyButton).pixmap(16, 16));
+        bannerSymbol->setProperty("error", QVariant());
+        refresh();
+    });
     retranslate();
 }
 
@@ -286,8 +290,7 @@ void Feedback::refresh() {
     }
     if (message.isEmpty()) banner->hide();
     else {
-        const QString style = error ? errorStyle : warningStyle;
-        if (banner->styleSheet() != style) banner->setStyleSheet(style);
+        Theme::setTone(banner, error ? "error" : "warning");
         bannerIcon->setText(error ? tr("Error") : tr("Warning"));
         if (bannerSymbol->property("error").isNull() || bannerSymbol->property("error").toBool() != error) {
             bannerSymbol->setProperty("error", error);
@@ -509,9 +512,9 @@ void Feedback::refreshCenter() {
         row->setData(0, Qt::UserRole, key(entry));
         row->setData(0, Qt::UserRole + 1, shown.size());
         row->setToolTip(3, entry.message);
-        if (entry.level == Level::Error) row->setForeground(0, QColor("#a3381d"));
-        if (entry.level == Level::Warning) row->setForeground(0, QColor("#805412"));
-        if (entry.level == Level::Success) row->setForeground(0, QColor("#237a53"));
+        if (entry.level == Level::Error) row->setForeground(0, Theme::colors().errorText);
+        if (entry.level == Level::Warning) row->setForeground(0, Theme::colors().warningText);
+        if (entry.level == Level::Success) row->setForeground(0, Theme::colors().successText);
         if (key(entry) == previous) selected = row;
         shown.append(entry);
     }

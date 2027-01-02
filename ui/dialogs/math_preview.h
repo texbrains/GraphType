@@ -1,6 +1,7 @@
 #pragma once
 
 #include "canvas/label_paths.h"
+#include "canvas/paper_chrome.h"
 
 #include <QCoreApplication>
 #include <QHideEvent>
@@ -108,6 +109,7 @@ protected:
             return;
         }
         QPainter painter(this);
+        painter.fillRect(contentsRect(), PaperChrome::paper); // preview the actual paper ink, independent of UI theme
         const QRectF area = QRectF(contentsRect()).adjusted(8, 6, -8, -6);
         const double zoom = std::min({area.width() / bounds.width(),
                                      area.height() / bounds.height(), 1.5});

@@ -1,4 +1,5 @@
 #include "inspector.h"
+#include "theme.h"
 #include "tree_roles.h"
 
 #include <QContextMenuEvent>
@@ -591,8 +592,8 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
             QFont heading = objects->font();
             heading.setBold(true);
             group->setFont(0, heading);
-            group->setForeground(0, QColor("#4b5569"));
-            group->setBackground(0, QColor("#f4f6fa"));
+            group->setForeground(0, Theme::colors().groupText);
+            group->setBackground(0, Theme::colors().groupBackground);
             groups.insert(key, group);
             if (!groupExpanded.contains(key))
                 groupExpanded.insert(key, rows.size() <= 40);

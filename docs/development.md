@@ -261,3 +261,7 @@ For another locale, register its catalog in [CMake](../CMakeLists.txt), add its 
 ## License
 
 GraphType is licensed under [GNU AGPL version 3](../LICENSE). Dependencies and font resources retain their own terms. See [TexType](https://github.com/texbrains/TexType/blob/81be8e8ebe4f30b17b833236e24f79ec609b315f/LICENSE), its [glyph notices](https://github.com/texbrains/TexType/blob/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset/data/glyphs/LICENSES.md) and [alternate profile](https://github.com/texbrains/TexType/blob/81be8e8ebe4f30b17b833236e24f79ec609b315f/core/typeset/data/profiles/ntx/glyphs/LICENSES.md), and [Qt licensing](https://www.qt.io/licensing/).
+
+### 工作区主题（UX-1B.2）
+
+主题只存在于 GraphTypeUi 的 workspace/theme 层。Controller 从 QSettings 读取 light/dark/system，监听 Qt 色彩方案通知，协调原生 Palette、集中 QSS 及 WorkspaceStyle，并广播界面变化；Session、Rust、原生 JSON 和各出版程序均不读取该偏好。图标缓存键包含语义颜色、尺寸和状态；对象色图标保留真实颜色，源码只原位重新高亮，不重建文档。纸面辅助色单独定义于 canvas/paper_chrome.h，打印预览只设置外部工作区背景。拖动性能基准固定浅色界面，不修改用户偏好。

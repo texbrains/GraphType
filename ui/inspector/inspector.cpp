@@ -1,4 +1,5 @@
 #include "inspector.h"
+#include "theme.h"
 #include "tree_roles.h"
 #include "icons/icons.h"
 
@@ -65,7 +66,6 @@ Inspector::Inspector(QWidget *parent)
     objectDiagnostic = label({}, "objectDiagnostic");
     objectDiagnostic->setTextFormat(Qt::PlainText);
     objectDiagnostic->setWordWrap(true);
-    objectDiagnostic->setStyleSheet("color:#805412;background:#fff7e7;border-bottom:1px solid #e8c98a;padding:7px;");
     objectDiagnostic->setMaximumHeight(52);
     objectDiagnostic->hide();
     side->addWidget(objectDiagnostic);
@@ -197,7 +197,6 @@ Inspector::Inspector(QWidget *parent)
     sourceError->setTextFormat(Qt::PlainText);
     sourceError->setWordWrap(true);
     sourceError->setMaximumHeight(55);
-    sourceError->setStyleSheet("color:#96371f;background:#fff0ed;border:1px solid #c76650;border-radius:4px;padding:5px;");
     sourceError->hide();
     sourceErrorLocate = new QPushButton(tr("Locate error"));
     sourceErrorLocate->setObjectName("locateSourceError");
@@ -225,6 +224,35 @@ Inspector::Inspector(QWidget *parent)
         const auto id = byLine.value(line);
         if (!draft && !source->isReadOnly() && id && (id != selectedId() || selectedIds().size() > 1))
             select(id);
+    });
+    connect(&Theme::controller(), &Theme::Controller::changed, this, [this] {
+        const auto &c = Theme::colors();
+        const QSignalBlocker block(objects);
+        const auto selected = selectedIds();
+        for (int i = 0; i < objects->topLevelItemCount(); ++i) {
+            auto *group = objects->topLevelItem(i);
+            group->setForeground(0, c.groupText);
+            group->setBackground(0, c.groupBackground);
+        }
+        for (auto &row : byId) {
+            row.item->setIcon(0, Icons::object(row.kind, row.color()));
+            row.item->setForeground(0, row.hidden ? QBrush(c.disabled) : QBrush());
+            row.item->setForeground(1, row.hidden ? c.disabled : c.muted);
+        }
+        const auto row = byId.constFind(selectedId());
+        if (row != byId.cend()) {
+            symbol->setPixmap((selected.size() > 1 ? Icons::get(Icons::Objects) : row->item->icon(0))
+                                  .pixmap({24, 24}, devicePixelRatioF()));
+            const auto current = row->color();
+            const bool common = std::ranges::all_of(selected, [this, current](qint64 id) {
+                return byId.constFind(id)->color() == current;
+            });
+            for (auto *button : colors) {
+                const auto color = button->property("shade").value<QColor>();
+                button->setIcon(Icons::swatch(color, common && color == current));
+            }
+        }
+        objects->viewport()->update();
     });
 }
 

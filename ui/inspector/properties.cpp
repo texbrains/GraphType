@@ -1,4 +1,5 @@
 #include "inspector.h"
+#include "theme.h"
 #include "tree_roles.h"
 #include "icons/icons.h"
 #include "style_editor.h"
@@ -234,8 +235,8 @@ void Inspector::updateAppearance(Object &row, const QJsonObject &item) {
     }
     for (auto key : {"color", "width", "dash", "fill", "opacity", "fillOpacity", "strokeOpacity", "arrow", "fontSize", "pointRadius", "precision", "unit"})
         row.appearance.insert(key, item[key]);
-    row.item->setForeground(0, row.hidden ? QBrush(QColor("#858b98")) : QBrush());
-    row.item->setForeground(1, QColor(row.hidden ? "#858b98" : "#656c79"));
+    row.item->setForeground(0, row.hidden ? QBrush(Theme::colors().disabled) : QBrush());
+    row.item->setForeground(1, (row.hidden ? Theme::colors().disabled : Theme::colors().muted));
     row.item->setIcon(1, row.locked ? lockIcon : QIcon());
     row.item->setIcon(eyeColumn, row.renderable() ? (row.hidden ? hiddenIcon : visibleIcon) : QIcon());
     row.item->setData(eyeColumn, Qt::AccessibleTextRole,
@@ -608,10 +609,10 @@ void Inspector::buildNumericalControls(QVBoxLayout *side) {
             return;
         if (!decimal(sliderExact->text(), value) || value < sliderMinimum || value > sliderMaximum) {
             sliderExact->setToolTip(tr("Enter a finite value within the slider range."));
-            sliderExact->setStyleSheet("color: #a3381d");
+            Theme::setTone(sliderExact, "error");
             return;
         }
-        sliderExact->setStyleSheet({});
+        Theme::setTone(sliderExact, {});
         sliderExact->setToolTip({});
         if (value != sliderCommitted)
             emit editRequested({{"op", "setSlider"}, {"name", nameOf(id)}, {"value", value}});
@@ -741,7 +742,7 @@ void Inspector::updateNumericalControls() {
         };
         sliderThumb->setValue(distance(lo) <= distance(hi) ? lo : hi);
         sliderExact->setText(exactNumber(sliderCommitted));
-        sliderExact->setStyleSheet({});
+        Theme::setTone(sliderExact, {});
         sliderExact->setToolTip({});
     }
     if (curve || linked) {
@@ -846,7 +847,7 @@ void Inspector::editCurve() {
     auto *error = new QLabel;
     error->setObjectName("curveError");
     error->setWordWrap(true);
-    error->setStyleSheet("color: #a3381d");
+    Theme::setTone(error, "error");
     layout->addWidget(error);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setObjectName("curveApply");
@@ -936,7 +937,7 @@ void Inspector::editExpression() {
     auto *error = new QLabel;
     error->setObjectName("expressionError");
     error->setWordWrap(true);
-    error->setStyleSheet("color: #a3381d");
+    Theme::setTone(error, "error");
     layout->addWidget(error);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setObjectName("expressionApply");

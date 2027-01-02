@@ -178,6 +178,7 @@ int main(int argc, char **argv) {
           "Output options require --mixed-only or --blocks");
     QApplication app(argc, argv);
     configureApplication(app);
+    Theme::controller().setMode(Theme::Mode::Light, false); // stable benchmark chrome, no saved preference change
     Translations translations(app);
     for (int scenario = mixedOnly ? 3 : 0; scenario < 4; ++scenario) {
         const bool fanOut = scenario == 1;

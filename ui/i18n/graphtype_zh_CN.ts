@@ -1031,6 +1031,27 @@
 <context>
     <name>Studio</name>
     <message>
+        <source>Appearance</source>
+        <translation>外观</translation>
+    </message>
+    <message>
+        <source>Light</source>
+        <translation>浅色</translation>
+    </message>
+    <message>
+        <source>Dark</source>
+        <translation>深色</translation>
+    </message>
+    <message>
+        <source>Follow system</source>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
+        <source>Could not save your appearance preference.</source>
+        <translation>无法保存外观偏好。</translation>
+    </message>
+
+    <message>
         <source>Check dependencies</source>
         <translation>检查依赖</translation>
     </message>

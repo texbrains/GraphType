@@ -1,4 +1,5 @@
 #include "studio.h"
+#include "theme.h"
 #include "inspector.h"
 #include "editor/source_editor.h"
 #include "expression_input.h"
@@ -394,7 +395,7 @@ public:
         error = new QLabel;
         error->setObjectName("mathError");
         error->setWordWrap(true);
-        error->setStyleSheet("color: #a3381d");
+        Theme::setTone(error, "error");
         error->hide();
         layout->addWidget(error);
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Ok);

@@ -1,4 +1,5 @@
 #include "style_editor.h"
+#include "theme.h"
 #include "icons/icons.h"
 
 #include <QCheckBox>
@@ -19,28 +20,31 @@
 
 namespace {
 QIcon sample(Qt::PenStyle stroke, const QString &arrow = {}) {
-    QPixmap image(96, 32);
-    image.fill(Qt::transparent);
-    QPainter painter(&image);
-    painter.setRenderHint(QPainter::Antialiasing);
-    const QColor ink("#343947");
-    painter.setPen(QPen(ink, 4, stroke, Qt::FlatCap));
-    painter.drawLine(4, 16, 92, 16);
-    auto tip = [&](int end, int base) {
-        painter.setPen(QPen(ink, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        const QPolygon points{{base, 6}, {end, 16}, {base, 26}};
-        if (arrow == "open")
-            painter.drawPolyline(points);
-        else {
-            painter.setBrush(ink);
-            painter.drawPolygon(points);
-        }
-    };
-    if (arrow == "start" || arrow == "both")
-        tip(4, 20);
-    if (arrow == "end" || arrow == "both" || arrow == "open")
-        tip(92, 76);
-    return QIcon(image);
+    return Icons::themed(QString("lineSample:%1:%2").arg(int(stroke)).arg(arrow), [stroke, arrow](QIcon::Mode mode, QIcon::State) {
+        QPixmap image(96, 32);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QColor ink = mode == QIcon::Disabled ? Theme::colors().disabled : Theme::colors().buttonText;
+        painter.setPen(QPen(ink, 4, stroke, Qt::FlatCap));
+        painter.drawLine(4, 16, 92, 16);
+        auto tip = [&](int end, int base) {
+            painter.setPen(QPen(ink, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const QPolygon points{{base, 6}, {end, 16}, {base, 26}};
+            if (arrow == "open")
+                painter.drawPolyline(points);
+            else {
+                painter.setBrush(ink);
+                painter.drawPolygon(points);
+            }
+        };
+        if (arrow == "start" || arrow == "both")
+            tip(4, 20);
+        if (arrow == "end" || arrow == "both" || arrow == "open")
+            tip(92, 76);
+        painter.end();
+        return image;
+    });
 }
 }
 
@@ -51,16 +55,6 @@ StyleEditor::StyleEditor(const QString &name, const QString &kind, const QJsonOb
     setObjectName("styleEditor");
     setWindowTitle(tr("Style · %1").arg(name));
     setMinimumWidth(374);
-    setStyleSheet(R"(
-        QDialog#styleEditor { background: white; }
-        QLabel { color: #535967; }
-        QSlider::groove:horizontal { height: 4px; background: #e1e4eb; border-radius: 2px; }
-        QSlider::sub-page:horizontal { background: #3265ed; border-radius: 2px; }
-        QSlider::handle:horizontal {
-            background: #fff; border: 2px solid #3265ed; border-radius: 7px; width: 10px; margin: -5px 0;
-        }
-    )");
-
     auto *body = new QVBoxLayout(this);
     body->setContentsMargins(20, 18, 20, 16);
     body->setSpacing(20);

@@ -39,13 +39,13 @@ target_link_libraries(GraphTypeSession PUBLIC Qt6::Core)
 # by the desktop executable, tests and drag benchmark.
 add_library(GraphTypeUi STATIC
     ui/workspace/studio.cpp ui/workspace/studio.h ui/workspace/feedback.cpp ui/workspace/feedback.h ui/workspace/layout.cpp
-    ui/workspace/theme.h ui/workspace/translations.h ui/workspace/window_placement.h
+    ui/workspace/theme.cpp ui/workspace/theme.h ui/workspace/translations.h ui/workspace/window_placement.h
     ui/commands/commands.cpp ui/commands/palette.cpp ui/commands/deletion.cpp
     ui/commands/clipboard.cpp ui/commands/snap_controls.cpp
     ui/inspector/inspector.cpp ui/inspector/inspector.h ui/inspector/tree_roles.h
     ui/inspector/object_tree.cpp ui/inspector/properties.cpp
     ui/editor/source_editor.cpp ui/editor/source_editor.h
-    ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp ui/canvas/label_paths.h
+    ui/canvas/canvas.cpp ui/canvas/canvas.h ui/canvas/painting.cpp ui/canvas/interaction.cpp ui/canvas/label_paths.h ui/canvas/paper_chrome.h
     ui/canvas/snapping.cpp ui/canvas/snapping.h ui/canvas/snap_interaction.cpp
     ui/dialogs/style_editor.cpp ui/dialogs/style_editor.h ui/dialogs/math_dialog.cpp ui/dialogs/math_preview.h
     ui/document/native_files.cpp ui/document/native_file.h
@@ -114,7 +114,7 @@ if(BUILD_TESTING)
     add_test(NAME diagnostics COMMAND GraphTypeDiagnosticsTests)
     add_executable(GraphTypeSmoke
         tests/ui/smoke.cpp tests/ui/interaction_tests.cpp tests/ui/object_tests.cpp
-        tests/ui/construction_tests.cpp tests/ui/style_tests.cpp tests/ui/feedback_tests.cpp tests/ui/measurement_tests.cpp
+        tests/ui/construction_tests.cpp tests/ui/style_tests.cpp tests/ui/feedback_tests.cpp tests/ui/theme_tests.cpp tests/ui/measurement_tests.cpp
         tests/ui/recovery_tests.cpp tests/ui/autosave_dialog_tests.cpp tests/ui/test_helpers.h
         tests/ui/window_placement_tests.cpp tests/ui/source_folding_tests.cpp tests/ui/source_policy_tests.cpp tests/ui/document_transaction_tests.cpp tests/ui/diagnostic_bundle_tests.cpp tests/ui/numerical_tests.cpp
         tests/ui/publication_region_tests.cpp tests/ui/free_canvas_tests.cpp
@@ -123,12 +123,14 @@ if(BUILD_TESTING)
     add_dependencies(GraphTypeSmoke GraphTypeEngine GraphTypeStudio)
     add_test(NAME desktop COMMAND GraphTypeSmoke --language en)
     add_test(NAME desktop_zh COMMAND GraphTypeSmoke --language zh_CN)
+    add_test(NAME theme_hidpi COMMAND GraphTypeSmoke --language zh_CN)
+    set_tests_properties(theme_hidpi PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=2;GRAPHTYPE_TEST_THEME_ONLY=1;GRAPHTYPE_TEST_THEME_START=dark")
     # Keep keyboard and popup focus inside the test process on unattended runners.
     set_tests_properties(desktop desktop_zh PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     if(WIN32)
         target_sources(GraphTypeSmoke PRIVATE tests/ui/emf_playback_tests.cpp)
         target_link_libraries(GraphTypeSmoke PRIVATE gdiplus gdi32)
-        set_tests_properties(engine session autosave diagnostics desktop desktop_zh PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(engine session autosave diagnostics desktop desktop_zh theme_hidpi PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;QT_QPA_FONTDIR=set:$ENV{WINDIR}/Fonts")
     endif()
 endif()

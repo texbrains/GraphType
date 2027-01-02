@@ -1,4 +1,6 @@
 #include "canvas.h"
+#include "theme.h"
+#include "paper_chrome.h"
 
 #include <QPaintEvent>
 #include <QPainter>
@@ -131,12 +133,12 @@ void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, const QRect
         if (hovered) {
             if (layer == 2) {
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(QColor(50, 101, 237, 60));
+                painter.setBrush(PaperChrome::withAlpha(PaperChrome::selection, 60));
                 const auto radius = ink->radius + halo / zoom;
                 painter.drawEllipse(ink->vertices.front(), radius, radius);
             } else {
                 painter.setBrush(Qt::NoBrush);
-                painter.setPen(QPen(QColor(50, 101, 237, 33), ink->pen.widthF() + 6 / zoom,
+                painter.setPen(QPen(PaperChrome::withAlpha(PaperChrome::selection, 33), ink->pen.widthF() + 6 / zoom,
                                     Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
                 ink->draw(painter, infinite, clip);
             }
@@ -146,10 +148,10 @@ void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, const QRect
             if (layer == 2) {
                 const bool selected = highlight == Highlight::Selected;
                 const auto ring = ink->radius + (selected ? 3.5 : 2.5) / zoom;
-                painter.setPen(QPen(QColor(50, 101, 237, selected ? 255 : 165), (selected ? 2 : 1.5) / zoom));
+                painter.setPen(QPen(PaperChrome::withAlpha(PaperChrome::selection, selected ? 255 : 165), (selected ? 2 : 1.5) / zoom));
                 painter.drawEllipse(ink->vertices.front(), ring, ring);
             } else {
-                painter.setPen(QPen(QColor(50, 101, 237, 48), ink->pen.widthF() + 8 / zoom,
+                painter.setPen(QPen(PaperChrome::withAlpha(PaperChrome::selection, 48), ink->pen.widthF() + 8 / zoom,
                                     Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
                 ink->draw(painter, infinite, clip);
             }
@@ -162,8 +164,8 @@ void Canvas::Fragment::paint(QPainter &painter, const QRectF &paper, const QRect
     const QPointF topLeft = paper.topLeft() + bounds.topLeft() * zoom;
     if (hovered || highlight == Highlight::Selected) {
         const QRectF outline(topLeft, bounds.size() * zoom);
-        painter.setPen(highlight == Highlight::Selected ? QColor(50, 101, 237, 180) : QColor(Qt::transparent));
-        painter.setBrush(QColor(50, 101, 237, hovered ? 30 : 12));
+        painter.setPen(highlight == Highlight::Selected ? PaperChrome::withAlpha(PaperChrome::selection, 180) : QColor(Qt::transparent));
+        painter.setBrush(PaperChrome::withAlpha(PaperChrome::selection, hovered ? 30 : 12));
         painter.drawRoundedRect(outline.adjusted(-3, -3, 3, 3), 4, 4);
     }
 
@@ -241,9 +243,9 @@ void Canvas::paintEvent(QPaintEvent *event) {
             painter.fillRect(paper.adjusted(-1, 0, 1, 4), QColor(24, 35, 60, 8));
             painter.fillRect(paper.translated(0, 2), QColor(24, 35, 60, 12));
         }
-        painter.fillRect(paper, Qt::white);
+        painter.fillRect(paper, PaperChrome::paper);
     } else {
-        painter.fillRect(rect(), Qt::white);
+        painter.fillRect(rect(), PaperChrome::paper);
     }
 
     {
@@ -280,22 +282,22 @@ void Canvas::paintEvent(QPaintEvent *event) {
         if (!box.intersects(rect()))
             continue;
         const bool hovered = hoverId == handle->id || hasPicked(handle->id);
-        const auto color = handle->draggable() ? QColor("#3265ed") : QColor("#747c90");
+        const auto color = handle->draggable() ? PaperChrome::selection : PaperChrome::derivedHandle;
         painter.setPen(QPen(color, hovered ? 2.5 : 1.5));
-        painter.setBrush(hovered ? QColor("#dbe7ff") : QColor(Qt::white));
+        painter.setBrush(hovered ? PaperChrome::hoverHandle : PaperChrome::paper);
         painter.drawRoundedRect(box, 3, 3);
     }
     painter.restore();
     ink.finish();
     Profile::Span overlay("qt_paint_overlay", paintTrace);
     if (paperPreview) {
-        painter.setPen(QColor("#dde1e8"));
+        painter.setPen(Theme::colors().paperEdge);
         painter.drawRect(paper);
     }
     paintSnapOverlay(painter);
     if (marquee) {
         const bool crossing = marqueeEnd.x() < origin.x();
-        const auto color = crossing ? QColor("#237a53") : QColor("#3265ed");
+        const auto color = crossing ? PaperChrome::crossing : PaperChrome::selection;
         painter.setPen(QPen(color, 1., crossing ? Qt::DashLine : Qt::SolidLine));
         painter.setBrush(QColor(color.red(), color.green(), color.blue(), 28));
         painter.drawRect(marqueeRect());

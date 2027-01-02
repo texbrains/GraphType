@@ -1,4 +1,5 @@
 #include "studio.h"
+#include "theme.h"
 #include "diagnostics.h"
 #include "canvas/canvas.h"
 #include "editor/source_editor.h"
@@ -21,14 +22,14 @@ void Studio::start(const QString &directory, const QString &filename) {
     connect(autosave.get(), &Autosave::saved, this, [this] {
         recoveryStatus->setText(tr("Recovery copy saved"));
         recoveryStatus->setToolTip(tr("Use Save to write the drawing to its file."));
-        recoveryStatus->setStyleSheet("color: #53617a");
+        Theme::setTone(recoveryStatus, "muted");
         recoveryStatus->show();
         if (feedback) feedback->resolve("autosave.failed");
     });
     connect(autosave.get(), &Autosave::failed, this, [this](const QString &error) {
         recoveryStatus->setText(tr("Recovery copy error"));
         recoveryStatus->setToolTip(error);
-        recoveryStatus->setStyleSheet("color: #a3381d");
+        Theme::setTone(recoveryStatus, "error");
         recoveryStatus->show();
         showNotice(error, true, "autosave.failed");
     });

@@ -1,4 +1,5 @@
 #include "canvas.h"
+#include "paper_chrome.h"
 
 #include <QPainter>
 #include <algorithm>
@@ -144,8 +145,8 @@ void Canvas::paintGrid(QPainter &painter) const {
         for(int i=0;pos<=max+1. && i<3000;++i,pos+=step){
             if(pos<min-1.)continue;
             const double tick=index+i;
-            painter.setPen(QPen(std::abs(tick)<.5?QColor("#b7c3d6"):
-                      std::abs(std::fmod(tick,5.))<.5?QColor("#dfe5ee"):QColor("#edf0f4"),1.));
+            painter.setPen(QPen(std::abs(tick)<.5?PaperChrome::gridOrigin:
+                      std::abs(std::fmod(tick,5.))<.5?PaperChrome::gridMajor:PaperChrome::gridMinor,1.));
             const auto x=qRound(pos)+.5;
             if(vertical)painter.drawLine(QPointF(x,view.top()),QPointF(x,view.bottom()));
             else painter.drawLine(QPointF(view.left(),x),QPointF(view.right(),x));
@@ -163,12 +164,12 @@ void Canvas::paintSnapOverlay(QPainter &painter) const {
     painter.save();
     painter.setClipRect(view,Qt::IntersectClip);
     painter.setRenderHint(QPainter::Antialiasing);
-    const auto color=s.kind==Snap::Kind::Guide?QColor("#17815c"):QColor("#3265ed");
+    const auto color=s.kind==Snap::Kind::Guide?PaperChrome::guide:PaperChrome::selection;
     painter.setPen(QPen(color,1.,Qt::DashLine));
     if(s.guideX)painter.drawLine(QPointF(*s.guideX,view.top()),QPointF(*s.guideX,view.bottom()));
     if(s.guideY)painter.drawLine(QPointF(view.left(),*s.guideY),QPointF(view.right(),*s.guideY));
     painter.setPen(QPen(color,1.5));
-    painter.setBrush(QColor(255,255,255,215));
+    painter.setBrush(PaperChrome::withAlpha(PaperChrome::paper,215));
     painter.drawEllipse(s.position,4.,4.);
     QString tag;
     switch(s.kind) {
@@ -184,7 +185,7 @@ void Canvas::paintSnapOverlay(QPainter &painter) const {
     const auto font=painter.fontMetrics();
     const QRectF badge(s.position+QPointF(10,-26),QSizeF(font.horizontalAdvance(tag)+12,font.height()+6));
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(255,255,255,240));
+    painter.setBrush(PaperChrome::withAlpha(PaperChrome::paper,240));
     painter.drawRoundedRect(badge,4,4);
     painter.setPen(color);
     painter.drawText(badge,Qt::AlignCenter,tag);

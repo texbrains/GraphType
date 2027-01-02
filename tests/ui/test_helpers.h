@@ -120,6 +120,7 @@ void checkDeletion();
 void checkConstructionTools();
 void checkStyles();
 void checkFeedback();
+void checkTheme();
 void checkRecovery();
 void checkAutosaveDialog();
 int autosaveExitChild(const QString &directory, const QString &mode);

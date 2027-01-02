@@ -1,4 +1,5 @@
 #include "print_preview.h"
+#include "theme.h"
 #include "canvas/canvas.h"
 #include "publication_destination.h"
 #include "diagnostics.h"
@@ -16,6 +17,7 @@
 #include <QLocale>
 #include <QPageLayout>
 #include <QPrintPreviewWidget>
+#include <QGraphicsView>
 #include <QPrinterInfo>
 #include <QPointer>
 #include <QPushButton>
@@ -60,6 +62,13 @@ PrintPreview::PrintPreview(QWidget *parent, const Canvas &canvas, QPrinter &prin
     previewPolicy.setRetainSizeWhenHidden(true);
     preview->setSizePolicy(previewPolicy);
     body->addWidget(preview, 1);
+    // Qt owns the printed page; change only the preview view's surrounding desk.
+    auto updateDesk = [this] {
+        if (auto *view = preview->findChild<QGraphicsView *>())
+            view->setBackgroundBrush(Theme::colors().desk);
+    };
+    updateDesk();
+    connect(&Theme::controller(), &Theme::Controller::changed, this, updateDesk);
 
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);

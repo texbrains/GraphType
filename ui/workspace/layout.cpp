@@ -1,4 +1,5 @@
 #include "studio.h"
+#include "theme.h"
 #include "canvas/canvas.h"
 #include "icons/icons.h"
 #include "inspector.h"
@@ -6,6 +7,7 @@
 
 #include <QActionGroup>
 #include <QLabel>
+#include <QFile>
 #include <QLocale>
 #include <QMenu>
 #include <QPainter>
@@ -32,14 +34,29 @@ QPushButton *iconButton(QBoxLayout *row, const QString &id, const QString &label
 }
 
 QLabel *brandImage(const QString &file, const QString &name, QSize size, qreal dpr) {
-    QPixmap image(size * dpr);
-    image.setDevicePixelRatio(dpr);
-    image.fill(Qt::transparent);
-    QPainter painter(&image);
-    QSvgRenderer(file).render(&painter, QRectF({}, size));
     auto *label = new QLabel;
-    label->setPixmap(image);
     label->setAccessibleName(name);
+    auto render = [label, file, size, dpr] {
+        QPixmap image(size * dpr);
+        image.setDevicePixelRatio(dpr);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        QFile asset(file);
+        if (asset.open(QIODevice::ReadOnly)) {
+            auto bytes = asset.readAll();
+            if (file == ":/wordmark.svg") {
+                const auto color = Theme::colors().wordmark.name().toLatin1();
+                bytes.replace("#1c2029", color);
+                bytes.replace("#f3f5fa", color);
+            }
+            QSvgRenderer(bytes).render(&painter, QRectF({}, size));
+        }
+        painter.end();
+        label->setPixmap(image);
+    };
+    render();
+    if (file == ":/wordmark.svg")
+        QObject::connect(&Theme::controller(), &Theme::Controller::changed, label, render);
     return label;
 }
 
@@ -106,11 +123,46 @@ QWidget *Studio::createHeader() {
     addLanguage("English", "en", QLocale::English);
     addLanguage("简体中文", "zh_CN", QLocale::Chinese);
     language->setMenu(languages);
-    connect(group, &QActionGroup::triggered, this, [this, group, language, file](QAction *action) {
+    auto *appearance = iconButton(right, "appearance", tr("Appearance"), Icons::get(Icons::Appearance));
+    auto *themes = new QMenu(appearance);
+    themes->setObjectName("appearanceMenu");
+    auto *themeGroup = new QActionGroup(appearance);
+    themeGroup->setExclusive(true);
+    auto addTheme = [&](Theme::Mode mode) {
+        auto *action = themes->addAction(QString());
+        action->setObjectName("theme-" + Theme::key(mode));
+        action->setCheckable(true);
+        action->setData(Theme::key(mode));
+        themeGroup->addAction(action);
+        return action;
+    };
+    auto *light = addTheme(Theme::Mode::Light);
+    auto *dark = addTheme(Theme::Mode::Dark);
+    auto *system = addTheme(Theme::Mode::System);
+    auto translateTheme = [this, appearance, light, dark, system] {
+        appearance->setAccessibleName(tr("Appearance"));
+        appearance->setToolTip(tr("Appearance"));
+        light->setText(tr("Light"));
+        dark->setText(tr("Dark"));
+        system->setText(tr("Follow system"));
+    };
+    translateTheme();
+    auto syncTheme = [themeGroup] {
+        for (auto *action : themeGroup->actions())
+            action->setChecked(action->data().toString() == Theme::key(Theme::controller().mode()));
+    };
+    syncTheme();
+    appearance->setMenu(themes);
+    connect(&Theme::controller(), &Theme::Controller::changed, appearance, syncTheme);
+    connect(themeGroup, &QActionGroup::triggered, this, [this](QAction *action) {
+        if (!Theme::controller().setMode(Theme::modeFromKey(action->data().toString())))
+            showNotice(tr("Could not save your appearance preference."), true);
+    });
+    connect(group, &QActionGroup::triggered, this, [this, group, language, file, translateTheme](QAction *action) {
         const auto code = action->data().toString();
         group->setEnabled(false);
-        session.enqueue([this, code, language, file](Session::Step step) {
-            step.request({{"op", "language"}, {"language", code}}, [this, step, code, language, file](const QJsonObject &reply) {
+        session.enqueue([this, code, language, file, translateTheme](Session::Step step) {
+            step.request({{"op", "language"}, {"language", code}}, [this, step, code, language, file, translateTheme](const QJsonObject &reply) {
                 if (!reply["ok"].toBool() || !Translations::switchTo(code)) {
                     step.finish(false);
                     return;
@@ -120,12 +172,13 @@ QWidget *Studio::createHeader() {
                 applyDiagnostics(reply);
                 if (feedback) feedback->retranslate();
                 file->setText(tr("File"));
+                translateTheme();
                 language->setAccessibleName(tr("Language"));
                 language->setToolTip(tr("Language"));
                 retryEngine->setText(tr("Retry engine"));
                 saveSnapshotButton->setText(tr("Save confirmed copy…"));
                 if (!recoveryStatus->isHidden()) {
-                    const bool error = recoveryStatus->styleSheet().contains("#a3381d");
+                    const bool error = recoveryStatus->property("tone").toString() == "error";
                     recoveryStatus->setText(error ? tr("Recovery copy error") : tr("Recovery copy saved"));
                     if (!error)
                         recoveryStatus->setToolTip(tr("Use Save to write the drawing to its file."));

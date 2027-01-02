@@ -229,15 +229,25 @@ void checkInspector(Studio &studio, const QJsonObject &scene, const QString &scr
 
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
-    configureApplication(app);
     QTemporaryDir testSettings;
     check(testSettings.isValid(), "Cannot isolate test preferences");
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,testSettings.path());
+    app.setOrganizationName("texbrains");
+    app.setApplicationName("GraphType");
+    const auto startupTheme = qEnvironmentVariable("GRAPHTYPE_TEST_THEME_START", "light");
+    QSettings().setValue("workspace/theme", startupTheme);
+    configureApplication(app);
+    check(Theme::controller().mode() == Theme::modeFromKey(startupTheme), "Startup theme preference ignored");
     Translations translations(app);
     const auto exitFixture = qEnvironmentVariable("GRAPHTYPE_TEST_EXIT_FIXTURE");
     if (!exitFixture.isEmpty())
         return autosaveExitChild(exitFixture, qEnvironmentVariable("GRAPHTYPE_TEST_EXIT_MODE"));
+    if (qEnvironmentVariableIsSet("GRAPHTYPE_TEST_THEME_ONLY")) {
+        checkTheme();
+        qInfo("GraphType theme smoke passed");
+        return 0;
+    }
     Studio studio;
     // The offscreen platform needs a mapped virtual window to dispatch keyboard shortcuts.
     studio.setAttribute(Qt::WA_DontShowOnScreen, app.platformName() != "offscreen");
@@ -452,6 +462,7 @@ int main(int argc, char **argv) {
     checkConstructionTools();
     checkStyles();
     checkFeedback();
+    checkTheme();
     checkRecovery();
     checkAutosaveDialog();
     qInfo("GraphType UI smoke passed");

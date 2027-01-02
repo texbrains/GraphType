@@ -1,6 +1,9 @@
 #include "icons.h"
+#include "theme.h"
 
 #include <QPainter>
+#include <QIconEngine>
+#include <QPixmapCache>
 #include <QSvgRenderer>
 
 namespace {
@@ -31,6 +34,7 @@ const char *pathFor(Icons::Shape shape) {
     case ParallelMark: return "M3 12h18M8 7l4 5-4 5m5-10 4 5-4 5";
     case Undo: return "M8 4 3 9l5 5M4 9h10a5.5 5.5 0 0 1 0 11h-4";
     case Redo: return "M16 4l5 5-5 5M20 9H10a5.5 5.5 0 0 0 0 11h4";
+    case Appearance: return "M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4M5.6 18.4l1.4-1.4m10-10 1.4-1.4M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10Z";
     case Language: return "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M3 12h18M12 3c-5 4-5 14 0 18 5-4 5-14 0-18Z";
     case Panel: return "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM14 4v16";
     case Export: return "M12 15V3M7 8l5-5 5 5M4 14v5q0 1.5 1.5 1.5h13Q20 20.5 20 19v-5";
@@ -59,19 +63,79 @@ QPixmap render(const char *path, const QColor &color) {
 }
 }
 
+namespace {
+class ThemedEngine final : public QIconEngine {
+public:
+    using Render = std::function<QPixmap(QIcon::Mode, QIcon::State)>;
+    ThemedEngine(QString id, Render render) : id(std::move(id)), render(std::move(render)) {}
+    QIconEngine *clone() const override { return new ThemedEngine(id, render); }
+    bool isNull() override { return false; }
+    QString key() const override { return "GraphTypeThemeIcon"; }
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override {
+        const auto cache = QString("GraphType:%1:%2:%3:%4:%5x%6").arg(id, Theme::colors().icon.name())
+            .arg(int(mode)).arg(int(state)).arg(size.width()).arg(size.height());
+        QPixmap image;
+        if (!QPixmapCache::find(cache, &image)) {
+            image = render(mode, state).scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+            QPixmapCache::insert(cache, image);
+        }
+        return image;
+    }
+    QPixmap scaledPixmap(const QSize &size, QIcon::Mode mode, QIcon::State state, qreal scale) override {
+        // Qt 6.8+ passes the device-independent requested size.
+        auto result = pixmap(size * scale, mode, state);
+        result.setDevicePixelRatio(scale);
+        return result;
+    }
+    void paint(QPainter *painter, const QRect &rect, QIcon::Mode mode, QIcon::State state) override {
+        const auto scale = painter->device()->devicePixelRatioF();
+        const auto image = scaledPixmap(rect.size(), mode, state, scale);
+        auto target = QRect(QPoint(), image.deviceIndependentSize().toSize());
+        target.moveCenter(rect.center());
+        painter->drawPixmap(target, image);
+    }
+private:
+    QString id;
+    Render render;
+};
+}
+
+QIcon Icons::themed(const QString &id, std::function<QPixmap(QIcon::Mode, QIcon::State)> render) {
+    return QIcon(new ThemedEngine(id, std::move(render)));
+}
+
 QIcon Icons::get(Shape shape) {
-    const auto path = pathFor(shape);
-    QIcon icon(render(path, shape == Export ? Qt::white : QColor("#414756")));
-    if (shape >= Select && shape <= ParallelMark)
-        icon.addPixmap(render(path, Qt::white), QIcon::Normal, QIcon::On);
-    return icon;
+    return themed(QString("shape:%1").arg(int(shape)), [shape](QIcon::Mode mode, QIcon::State state) {
+        const auto &c = Theme::colors();
+        const bool on = shape == Export || (shape >= Select && shape <= ParallelMark && state == QIcon::On);
+        const auto color = mode == QIcon::Disabled ? c.disabled : on ? c.onPrimary : c.icon;
+        return render(pathFor(shape), color);
+    });
 }
 
 QIcon Icons::object(const QString &kind, const QColor &color) {
-    // The selected row must still show the object's actual stroke color.
-    auto icon = [](const QPixmap &image) {
-        QIcon result(image);
-        result.addPixmap(image, QIcon::Selected);
+    // A small contrasting plate keeps actual black/white ink visible without recoloring it.
+    auto icon = [color](const QPixmap &image) {
+        QPixmap display = image;
+        if (Theme::controller().dark() && color.lightness() < 110) {
+            display.fill(Qt::transparent);
+            QPainter p(&display);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor("#b6c1d0"));
+            p.drawRoundedRect(display.rect().adjusted(1, 1, -1, -1), 9, 9);
+            p.drawPixmap(0, 0, image);
+        } else if (!Theme::controller().dark() && color.lightness() > 222) {
+            display.fill(Qt::transparent);
+            QPainter p(&display);
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen);
+            p.setBrush(QColor("#4b5569"));
+            p.drawRoundedRect(display.rect().adjusted(1, 1, -1, -1), 9, 9);
+            p.drawPixmap(0, 0, image);
+        }
+        QIcon result(display);
+        result.addPixmap(display, QIcon::Selected);
         return result;
     };
     static constexpr std::pair<QStringView, Shape> shapes[] = {
@@ -107,9 +171,10 @@ QIcon Icons::swatch(const QColor &color, bool current) {
     QPainter p(&image);
     p.setRenderHint(QPainter::Antialiasing);
     const QPoint center(28, 28);
-    p.setPen(QPen(color, 3));
+    p.setPen(QPen(Theme::colors().accent, 3));
     if (current)
         p.drawEllipse(center, 25, 25);
+    p.setPen(QPen(Theme::colors().border, 2));
     p.setBrush(color);
     p.drawEllipse(center, 17, 17);
     if (current) {

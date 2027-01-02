@@ -1,4 +1,5 @@
 #include "source_editor.h"
+#include "theme.h"
 #include "source_policy.h"
 
 #include <QAbstractTextDocumentLayout>
@@ -23,7 +24,6 @@
 #include <utility>
 
 namespace {
-const QColor lineHighlight("#ecf2ff");
 constexpr int foldWidth = 16;
 constexpr auto wrapSetting = "workspace/sourceWrap";
 
@@ -40,9 +40,10 @@ private:
         while (matches.hasNext()) {
             const auto match = matches.next();
             const auto first = match.capturedView().front();
-            const auto color = first == '"' ? "#8150a8" : first == '#' ? "#686e7b" : first.isLetter() || first == '_'
-                ? "#2354ca" : "#95471f";
-            setFormat(match.capturedStart(), match.capturedLength(), QColor(color));
+            const auto &c = Theme::colors();
+            const auto color = first == '"' ? c.codeString : first == '#' ? c.codeComment : first.isLetter() || first == '_'
+                ? c.codeFunction : c.codeNumber;
+            setFormat(match.capturedStart(), match.capturedLength(), color);
         }
     }
 };
@@ -104,15 +105,15 @@ private:
             const int number = start + 1;
             const bool selected = number == source->declarationLine || selectedFold == start;
             if (selected) {
-                painter.fillRect(row, lineHighlight);
-                painter.fillRect(0, row.top(), 2, row.height(), QColor("#3265ed"));
+                painter.fillRect(row, Theme::colors().selection);
+                painter.fillRect(0, row.top(), 2, row.height(), Theme::colors().accent);
             }
             const auto first = firstRowFor(block, row);
             const bool diagnostic = number == source->diagnosticLine ||
                 diagnosticFold == start;
             if (source->diagnosticLine && diagnostic)
-                painter.fillRect(QRect(0, first.top(), 3, first.height()), QColor("#a3381d"));
-            painter.setPen(QColor(source->diagnosticLine && diagnostic ? "#a3381d" : (selected ? "#2354ca" : "#787f8c")));
+                painter.fillRect(QRect(0, first.top(), 3, first.height()), Theme::colors().errorText);
+            painter.setPen((source->diagnosticLine && diagnostic ? Theme::colors().errorText : (selected ? Theme::colors().accentText : Theme::colors().subtle)));
             painter.drawText(first.adjusted(0, 0, -foldWidth - 5, 0), Qt::AlignRight | Qt::AlignVCenter,
                              QString::number(number));
             if (source->folds.contains(start)) {
@@ -186,7 +187,14 @@ SourceEditor::SourceEditor(QWidget *parent) : QPlainTextEdit(parent), gutter(new
     mono.setFamilies({"Cascadia Mono", "Menlo", "DejaVu Sans Mono", "Consolas", mono.family()});
     setFont(mono);
     applyVisualWrap(QSettings().value(wrapSetting, true).toBool());
-    new DrawingHighlighter(document());
+    auto *highlighter = new DrawingHighlighter(document());
+    connect(&Theme::controller(), &Theme::Controller::changed, this, [this, highlighter] {
+        const QScopedValueRollback guard(updatingFolds, true);
+        highlighter->rehighlight();
+        setDeclarationLine(declarationLine);
+        viewport()->update();
+        gutter->update();
+    });
 
     // Studio blocks editor signals when applying a patch from the engine. Observe
     // the document itself, so structural changes cannot strand hidden text.
@@ -529,7 +537,7 @@ void SourceEditor::setDeclarationLine(int line) {
         if (visualWrap())
             highlight.cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
         highlight.format.setProperty(QTextFormat::FullWidthSelection, true);
-        highlight.format.setBackground(lineHighlight);
+        highlight.format.setBackground(Theme::colors().selection);
         setExtraSelections({highlight});
     } else {
         setExtraSelections({});

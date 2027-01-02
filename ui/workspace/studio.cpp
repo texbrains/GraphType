@@ -1,4 +1,5 @@
 #include "studio.h"
+#include "theme.h"
 #include "canvas/canvas.h"
 #include "inspector.h"
 
@@ -89,9 +90,7 @@ void Studio::updateDocument(const QJsonObject &reply, Session::Change change) {
 }
 
 void Studio::showStatus(const QString &message, bool problem) {
-    const auto style = problem ? "color: #a3381d" : "color: #585f70";
-    if (notice->styleSheet() != style)
-        notice->setStyleSheet(style);
+    Theme::setTone(notice, problem ? "error" : "muted");
     notice->setText(message);
     notice->setToolTip(message);
 }

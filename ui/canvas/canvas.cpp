@@ -1,4 +1,5 @@
 #include "canvas.h"
+#include "theme.h"
 
 #include <QJsonArray>
 #include <QPainter>
@@ -26,13 +27,18 @@ Canvas::Canvas(QWidget *parent) : QWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(350, 300);
-    QPixmap tile(16, 16);
-    tile.fill(QColor("#f4f5f8"));
-    QPainter dots(&tile);
-    dots.setPen(QColor("#d6dbe5"));
-    dots.drawPoint(8, 8);
-    dots.end();
-    desk.setTexture(tile);
+    auto refreshDesk = [this] {
+        QPixmap tile(16, 16);
+        tile.fill(Theme::colors().desk);
+        QPainter dots(&tile);
+        dots.setPen(Theme::colors().deskDot);
+        dots.drawPoint(8, 8);
+        dots.end();
+        desk.setTexture(tile);
+        update();
+    };
+    refreshDesk();
+    connect(&Theme::controller(), &Theme::Controller::changed, this, refreshDesk);
 }
 
 bool Canvas::Ink::readGeometry(const QJsonObject &body, int layer) {
