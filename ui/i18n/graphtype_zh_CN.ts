@@ -759,6 +759,14 @@
         <source>Wrap long source lines visually without changing the source.</source>
         <translation>仅在视觉上折行显示过长的源码行，不改变源码。</translation>
     </message>
+    <message>
+        <source>Locate error</source>
+        <translation>定位错误</translation>
+    </message>
+    <message>
+        <source>Warning</source>
+        <translation>警告</translation>
+    </message>
 </context>
 <context>
     <name>PrintPreview</name>
@@ -2680,6 +2688,30 @@
         <source>Expression preview unavailable.</source>
         <translation>表达式预览不可用。</translation>
     </message>
+    <message>
+        <source>Diagnostics center</source>
+        <translation>诊断中心</translation>
+    </message>
+    <message>
+        <source>Saved %1</source>
+        <translation>已保存 %1</translation>
+    </message>
+    <message>
+        <source>Saved PDF %1</source>
+        <translation>已保存 PDF %1</translation>
+    </message>
+    <message>
+        <source>Source changes applied.</source>
+        <translation>已应用源码修改。</translation>
+    </message>
+    <message>
+        <source> (+%1 more)</source>
+        <translation>（另有 %1 项）</translation>
+    </message>
+    <message>
+        <source>Print job submitted.</source>
+        <translation>已提交打印任务。</translation>
+    </message>
 </context>
 <context>
     <name>StyleEditor</name>
@@ -2806,6 +2838,169 @@
     <message>
         <source>Apply %1 to all selected objects (mixed values)</source>
         <translation>将 %1 应用于所有选中对象（混合值）</translation>
+    </message>
+</context>
+<context>
+    <name>Feedback</name>
+    <message>
+        <source>All levels</source>
+        <translation>所有级别</translation>
+    </message>
+    <message>
+        <source>Clear history</source>
+        <translation>清空历史</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Copy details</source>
+        <translation>复制详情</translation>
+    </message>
+    <message>
+        <source>Current issues</source>
+        <translation>当前问题</translation>
+    </message>
+    <message>
+        <source>Details</source>
+        <translation>详情</translation>
+    </message>
+    <message>
+        <source>Diagnostic scope</source>
+        <translation>诊断范围</translation>
+    </message>
+    <message>
+        <source>Diagnostic severity</source>
+        <translation>诊断级别</translation>
+    </message>
+    <message>
+        <source>Diagnostics (%1)</source>
+        <translation>诊断（%1）</translation>
+    </message>
+    <message>
+        <source>Diagnostics center</source>
+        <translation>诊断中心</translation>
+    </message>
+    <message>
+        <source>Diagnostics</source>
+        <translation>诊断</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>收起</translation>
+    </message>
+    <message>
+        <source>Drawing has %1 diagnostic issue(s).</source>
+        <translation>图稿存在 %1 项诊断。</translation>
+    </message>
+    <message>
+        <source>Error</source>
+        <translation>错误</translation>
+    </message>
+    <message>
+        <source>Event: %1</source>
+        <translation>事件：%1</translation>
+    </message>
+    <message>
+        <source>Information</source>
+        <translation>信息</translation>
+    </message>
+    <message>
+        <source>Level</source>
+        <translation>级别</translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation>行号</translation>
+    </message>
+    <message>
+        <source>Locate source</source>
+        <translation>定位源码</translation>
+    </message>
+    <message>
+        <source>Message</source>
+        <translation>消息</translation>
+    </message>
+    <message>
+        <source>No diagnostics match this view.</source>
+        <translation>此视图没有匹配的诊断。</translation>
+    </message>
+    <message>
+        <source>Object</source>
+        <translation>对象</translation>
+    </message>
+    <message>
+        <source>Open file</source>
+        <translation>打开文件</translation>
+    </message>
+    <message>
+        <source>Recent activity</source>
+        <translation>近期操作</translation>
+    </message>
+    <message>
+        <source>Request: %1</source>
+        <translation>请求：%1</translation>
+    </message>
+    <message>
+        <source>Retry engine</source>
+        <translation>重试引擎</translation>
+    </message>
+    <message>
+        <source>Revision: %1</source>
+        <translation>修订：%1</translation>
+    </message>
+    <message>
+        <source>Search diagnostics</source>
+        <translation>搜索诊断</translation>
+    </message>
+    <message>
+        <source>Select object</source>
+        <translation>选中对象</translation>
+    </message>
+    <message>
+        <source>Show drawing diagnostics and recent activity</source>
+        <translation>查看图稿诊断和近期操作</translation>
+    </message>
+    <message>
+        <source>Success: %1</source>
+        <translation>成功：%1</translation>
+    </message>
+    <message>
+        <source>Success</source>
+        <translation>成功</translation>
+    </message>
+    <message>
+        <source>Warning</source>
+        <translation>警告</translation>
+    </message>
+    <message>
+        <source>Session: %1</source>
+        <translation>会话：%1</translation>
+    </message>
+    <message>
+        <source>Object ID: %1</source>
+        <translation>对象 ID：%1</translation>
+    </message>
+    <message>
+        <source>Retry</source>
+        <translation>重试</translation>
+    </message>
+    <message>
+        <source>Finish or revert the source draft before navigating to this accepted object.</source>
+        <translation>请先完成或还原源码草稿，再定位已确认对象。</translation>
+    </message>
+    <message>
+        <source>Undefined</source>
+        <translation>无定义</translation>
+    </message>
+    <message>
+        <source>Unavailable</source>
+        <translation>不可用</translation>
+    </message>
+    <message>
+        <source>State: %1</source>
+        <translation>状态：%1</translation>
     </message>
 </context>
 </TS>

@@ -53,11 +53,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let compute = profile::span("rust_session");
         let response = match parsed {
             Ok(request) if protocol => mcp::respond(&mut session, request),
-            Ok(request) => Some(
-                session
-                    .request(request)
-                    .unwrap_or_else(|error| json!({"ok":false,"error":error})),
-            ),
+            Ok(request) => Some(session.request(request).unwrap_or_else(|error| {
+                let mut result = json!({"ok":false,"error":error});
+                if let Some(line) = msg::error_line(&error) {
+                    result["errorLine"] = line.into();
+                }
+                result
+            })),
             Err(_) if protocol => Some(
                 json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":msg::parse_error()}}),
             ),

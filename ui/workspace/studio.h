@@ -3,6 +3,7 @@
 #include "session.h"
 #include "recovery.h"
 #include "document_io.h"
+#include "feedback.h"
 #include <QAction>
 #include <QJsonArray>
 #include <QRectF>
@@ -77,7 +78,13 @@ private:
     void showExamples();
     void openExample(const QString &id);
     void addAnnotation(qint64 id, bool formula);
-    void showNotice(const QString &message, bool problem = false);
+    void showStatus(const QString &message, bool problem = false);
+    void showNotice(const QString &message, bool problem = false, const QString &code = {});
+    void showSuccess(const QString &message, const QString &code, const QString &file = {});
+    void showDiagnostics();
+    void applyDiagnostics(const QJsonObject &reply, bool replaced = false);
+    void reportRejection(const QString &op, const QString &message, int line, bool preview,
+                         quint64 request, qint64 revision);
     void updateDocument(const QJsonObject &reply, Session::Change change);
     QWidget *createHeader();
     QWidget *createTools();
@@ -129,9 +136,10 @@ private:
     QLabel *title;
     QLabel *notice;
     QLabel *summary;
+    Feedback *feedback = nullptr;
     struct Commands {
         QAction *newFile, *open, *appendDrawing, *fileAssociation, *save, *saveAs, *exportDrawing, *print, *recover, *publicationScale, *mathFont;
-        QAction *undo, *redo, *sidebar, *fit, *shortcuts, *restart, *openLogs, *exportLogs;
+        QAction *undo, *redo, *sidebar, *fit, *shortcuts, *restart, *openLogs, *exportLogs, *diagnosticCenter;
         QAction *palette, *examples, *math, *zoomIn, *zoomOut, *resetView, *resetLabel, *fitView, *paperPreview;
         QAction *rename, *color, *style, *addMeasurement, *locate, *apply, *restore;
         QAction *visibility, *pointLabel, *lock, *dependents, *deleteObject;

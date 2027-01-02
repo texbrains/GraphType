@@ -174,6 +174,12 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
+### Accepted-frame feedback metadata
+
+The desktop session preserves the existing language-independent geometryDiagnostics array with objectId, line and code. On accepted frames and the language response, diagnosticDetails carries localized message and state (undefined/unavailable/warning) paired with that identity; undefinedObjects lists the IDs of currently unavailable model objects, including dependents which need not duplicate a root diagnostic. These fields are not serialized into the native document, are not returned with ordinary drag previews, and the display list/export semantics are unchanged. Session failures originating from the existing catalog's line wrapper include an optional numeric errorLine for draft location. No UI parses localized diagnostic text to infer a geometry object identity.
+
+The feedback center uses the current accepted diagnostics and a bounded in-memory recent history, not a readback of JSONL. The level, stable reason/event code, session/request/revision/object/line can correlate to the existing sanitized log. User text and paths are never written as log messages. Preview errors stay in status/inline; canceled/overwritten requests do not report success. View overlays do not resize or alter the canvas model.
+
 ## Publication from a desktop session
 
 With `graphtype --session`, send one UTF-8 JSON object per line. After applying a drawing, send `{"op":"export","format":"svg"}` for self-contained paths. The `svg-text` format keeps native text editable. Both return `svg` and draw built-in math with paths. Use `tikz` to receive a `tikz` string that keeps the formulas editable. Export uses the committed drawing.

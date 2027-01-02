@@ -203,6 +203,13 @@ void Studio::printDrawing() {
         connect(&session, &Session::interrupted, &preview, &QDialog::reject);
         const bool printed = preview.exec() == QDialog::Accepted && step.current();
         state->dialogClosed = true;
+        if (printed) {
+            if (!printer.outputFileName().isEmpty() && printer.outputFormat() == QPrinter::PdfFormat)
+                showSuccess(tr("Saved PDF %1").arg(QFileInfo(printer.outputFileName()).fileName()),
+                            "publication.print", printer.outputFileName());
+            else
+                showSuccess(tr("Print job submitted."), "publication.print");
+        }
         if (!state->inFlight)
             step.finish(printed);
     });
@@ -339,8 +346,8 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
                 : PublicationDestination::check(filename, suffix, protectedPaths);
             if (result == PublicationDestination::Result::Allowed)
                 return true;
-            Diagnostics::event("export.path_rejected", "warning");
-            showNotice(PublicationDestination::message(result, suffix), true);
+            session.logOperation("export.path_rejected", "warning");
+            showNotice(PublicationDestination::message(result, suffix), true, "publication.export");
             return false;
         };
         if (!validate()) {
@@ -367,7 +374,7 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
         command.insert("format", format);
         step.request(command, [this, filename, format, validate, step](const QJsonObject &output) {
             if (!output["ok"].toBool()) {
-                Diagnostics::event("export.failed", "error");
+                session.logOperation("export.failed", "error");
                 step.finish(false);
                 return;
             }
@@ -376,8 +383,8 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
                 ? QByteArray::fromBase64(output["base64"].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors)
                 : output[format == "tikz" ? "tikz" : "svg"].toString().toUtf8();
             if (bytes.isEmpty()) {
-                Diagnostics::event("export.failed", "error");
-                showNotice(tr("The drawing engine returned an empty file."), true);
+                session.logOperation("export.failed", "error");
+                showNotice(tr("The drawing engine returned an empty file."), true, "publication.export");
                 step.finish(false);
                 return;
             }
@@ -391,8 +398,8 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
             QSaveFile file(target);
             file.setDirectWriteFallback(false);
             if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
-                Diagnostics::event("export.failed", "error");
-                showNotice(tr("Could not save the file. %1").arg(file.errorString()), true);
+                session.logOperation("export.failed", "error");
+                showNotice(tr("Could not save the file. %1").arg(file.errorString()), true, "publication.export");
                 step.finish(false);
                 return;
             }
@@ -402,11 +409,11 @@ void Studio::storeExportFile(const QString &filename, const QString &format,
                 return;
             }
             const bool ok = file.commit();
-            Diagnostics::event(ok ? "export.succeeded" : "export.failed", ok ? "info" : "error");
+            session.logOperation(ok ? "export.succeeded" : "export.failed", ok ? "info" : "error");
             if (ok)
-                showNotice(tr("Exported %1").arg(filename));
+                showSuccess(tr("Exported %1").arg(filename), "publication.export", filename);
             else
-                showNotice(tr("Could not save the file. %1").arg(file.errorString()), true);
+                showNotice(tr("Could not save the file. %1").arg(file.errorString()), true, "publication.export");
             step.finish(ok);
         });
     }, std::move(done));

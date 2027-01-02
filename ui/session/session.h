@@ -41,6 +41,15 @@ public:
 
     const QJsonObject &document() const { return confirmed; }
     State state() const { return status; }
+    qint64 revision() const { return logRevision; }
+    quint64 diagnosticSessionId() const { return logSession; }
+    void logOperation(const char *code, const char *level = "info") const {
+        Diagnostics::event(code, level, logSession, generation, ticket, logRevision);
+    }
+    quint64 requestId() const { return ticket; }
+    void logUiFailure() const {
+        Diagnostics::event("ui.operation_failed", "warning", logSession, generation, ticket, logRevision);
+    }
     bool idle() const;
     bool busy() const { return !idle() || dragging || status != State::Online; }
     bool blockGestures() const;
@@ -49,6 +58,8 @@ signals:
     void scheduleChanged();
     void interrupted(const QString &reason);
     void problem(const QString &message);
+    void requestRejected(const QString &op, const QString &message, int line, bool preview,
+                         quint64 request, qint64 revision);
     void committed(const QJsonObject &reply, Session::Change change);
     void previewed(const QJsonObject &command);
 

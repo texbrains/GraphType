@@ -291,6 +291,7 @@ void Studio::createCommands() {
         }
         session.restart();
     });
+    c.diagnosticCenter = add("diagnosticsCenter", QT_TR_NOOP("Diagnostics center"), {}, &Studio::showDiagnostics);
     c.openLogs = add("openLogs", QT_TR_NOOP("Open diagnostic logs"), {}, [this] {
         const auto root = Diagnostics::directory();
         if (root.isEmpty() || !QDir().mkpath(root) || !QDesktopServices::openUrl(QUrl::fromLocalFile(root)))

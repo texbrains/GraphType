@@ -172,15 +172,20 @@ void Session::accept(const QJsonObject &command, const QJsonObject &reply, Reply
             return disconnectEngine(reply["error"].toString());
         if (!preview && command.contains("preview")) {
             // A rejected release leaves the last preview on screen.
-            send({{"op", "inspect"}}, [this, done, reply](const QJsonObject &frame) {
+            const auto rejected = ticket;
+            send({{"op", "inspect"}}, [this, done, reply, op, rejected](const QJsonObject &frame) {
                 if (!applyFrame(frame, false, Change::Edit))
                     return disconnectEngine(tr("Could not restore the drawing."));
                 emit problem(reply["error"].toString());
+                emit requestRejected(op, reply["error"].toString(), reply["errorLine"].toInt(),
+                                     false, rejected, logRevision);
                 done(reply);
             });
             return;
         }
         emit problem(reply["error"].toString());
+        emit requestRejected(op, reply["error"].toString(), reply["errorLine"].toInt(),
+                             preview, ticket, logRevision);
     } else if (op != "dependencies" && op != "export" && op != "language" && op != "copy") {
         const auto change = op == "open" || op == "new" ? Change::Replace : Change::Edit;
         if (!applyFrame(reply, preview, change)) {

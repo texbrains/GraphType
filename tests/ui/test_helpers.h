@@ -119,6 +119,7 @@ void checkObjectState();
 void checkDeletion();
 void checkConstructionTools();
 void checkStyles();
+void checkFeedback();
 void checkRecovery();
 void checkAutosaveDialog();
 int autosaveExitChild(const QString &directory, const QString &mode);

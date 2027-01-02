@@ -16,6 +16,8 @@
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QSlider>
+#include <QStyle>
+#include <QTabWidget>
 #include <QVBoxLayout>
 #include <QColorDialog>
 #include <QInputDialog>
@@ -46,6 +48,11 @@ QString Inspector::objectTip(qint64 id) const {
         tip += "\n" + tr("Point name hidden");
     if (row->manual)
         tip += "\n" + tr("Manual label position");
+    if (undefinedIds.contains(id))
+        tip += "\n" + tr("Undefined");
+    const auto reasons = issuesById.value(id);
+    if (!reasons.isEmpty())
+        tip += "\n" + reasons.join("\n");
     return tip;
 }
 
@@ -141,6 +148,76 @@ void Inspector::updateScene(const QJsonObject &reply, bool newDocument) {
     }
 }
 
+void Inspector::setDiagnostics(const QJsonArray &details, const QJsonArray &unavailableObjects) {
+    QHash<qint64, QStringList> next;
+    QSet<qint64> unavailable;
+    QSet<qint64> affected = undefinedIds;
+    for (auto it = issuesById.cbegin(); it != issuesById.cend(); ++it) affected.insert(it.key());
+    for (const auto &value : details) {
+        const auto row = value.toObject();
+        const auto id = row["objectId"].toInteger();
+        const auto message = row["message"].toString();
+        if (id > 0 && !message.isEmpty()) {
+            next[id].append(message);
+            affected.insert(id);
+        }
+    }
+    for (const auto &v : unavailableObjects) {
+        const auto id = v.toInteger();
+        if (id > 0) { unavailable.insert(id); affected.insert(id); }
+    }
+    const auto priorIssues = std::exchange(issuesById, std::move(next));
+    const auto priorUndefined = std::exchange(undefinedIds, std::move(unavailable));
+    const bool hasIssues = !issuesById.isEmpty() || !undefinedIds.isEmpty();
+    if (objects->isColumnHidden(diagnosticColumn) == hasIssues)
+        objects->setColumnHidden(diagnosticColumn, !hasIssues);
+    const auto icon = style()->standardIcon(QStyle::SP_MessageBoxWarning);
+    for (const auto id : affected) {
+        const auto it = byId.constFind(id);
+        if (it == byId.cend()) continue;
+        const auto messages = issuesById.value(id);
+        if (priorIssues.value(id) == messages && priorUndefined.contains(id) == undefinedIds.contains(id)) continue;
+        const bool undefined = undefinedIds.contains(id);
+        QString text = undefined ? tr("Undefined") : QString();
+        if (!messages.isEmpty()) text += (text.isEmpty() ? QString() : "\n") + messages.join("\n");
+        it->item->setIcon(diagnosticColumn, text.isEmpty() ? QIcon() : icon);
+        it->item->setToolTip(diagnosticColumn, text);
+        it->item->setData(diagnosticColumn, Qt::AccessibleTextRole, text);
+    }
+    updateSelectedDiagnostic();
+}
+
+void Inspector::updateSelectedDiagnostic() {
+    if (!objectDiagnostic) return;
+    const auto ids = selectedIds();
+    if (ids.size() != 1) { objectDiagnostic->hide(); return; }
+    const auto id = ids.front();
+    const auto messages = issuesById.value(id);
+    const bool undefined = undefinedIds.contains(id);
+    if (messages.isEmpty() && !undefined) { objectDiagnostic->hide(); return; }
+    QString text = undefined ? tr("Undefined") : tr("Warning");
+    if (!messages.isEmpty()) text += ": " + messages.join(" · ");
+    objectDiagnostic->setText(text);
+    objectDiagnostic->setToolTip(text);
+    objectDiagnostic->show();
+}
+
+void Inspector::setSourceError(const QString &message, int line) {
+    if (!sourceError) return;
+    sourceErrorLine = line > 0 && line <= source->blockCount() ? line : 0;
+    sourceError->setText(message);
+    sourceError->setToolTip(message);
+    sourceError->setVisible(!message.isEmpty());
+    sourceErrorLocate->setVisible(!message.isEmpty() && sourceErrorLine > 0);
+    source->setDiagnosticLine(message.isEmpty() ? 0 : sourceErrorLine);
+}
+
+void Inspector::locateDiagnosticLine(int line) {
+    if (line <= 0 || line > source->blockCount()) return;
+    tabs->setCurrentIndex(1);
+    source->locateDeclaration(line);
+}
+
 void Inspector::updateAppearance(Object &row, const QJsonObject &item) {
     row.hidden = item["hidden"].toBool();
     row.locked = item["locked"].toBool();
@@ -172,6 +249,7 @@ void Inspector::showSelection() {
     lastPrimary = id;
     const auto row = byId.constFind(id);
     properties->setVisible(row != byId.cend());
+    updateSelectedDiagnostic();
     if (sliderGesture && (ids.size() != 1 || id != sliderGesture)) cancelSliderDrag();
     if (row == byId.cend()) {
         updateNumericalControls();

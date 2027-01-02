@@ -106,7 +106,7 @@ impl Session {
                     return Err(error);
                 }
             };
-            let mut reply = json!({"warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(self.editor.current(), &list),"publicationError":list.publication_error});
+            let mut reply = json!({"warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(self.editor.current(), &list),"diagnosticDetails":rows::diagnostic_details(self.editor.current(), &list),"undefinedObjects":rows::undefined_objects(self.editor.current()),"publicationError":list.publication_error});
             self.status(&mut reply);
             return Ok(reply);
         }
@@ -256,6 +256,8 @@ impl Session {
         if !preview {
             result["warnings"] = json!(next.warnings);
             result["geometryDiagnostics"] = geometry_diagnostics(editor.current(), &next);
+            result["diagnosticDetails"] = rows::diagnostic_details(editor.current(), &next);
+            result["undefinedObjects"] = rows::undefined_objects(editor.current());
             result["publicationError"] = json!(next.publication_error);
         }
         self.status(&mut result);

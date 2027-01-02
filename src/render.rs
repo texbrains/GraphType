@@ -28,6 +28,8 @@ pub struct DisplayList {
     pub warnings: Vec<String>,
     pub publication_error: Option<String>,
     pub plot_diagnostics: Vec<(u32, usize, &'static str)>,
+    /// Localized diagnostic messages paired by stable object identity and reason.
+    pub plot_diagnostic_details: Vec<(u32, usize, &'static str, String, bool)>,
     plot_cache: BTreeMap<u32, plots::CachedPlot>,
     quality: f64,
     math_font: crate::MathFont,

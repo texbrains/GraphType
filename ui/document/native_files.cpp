@@ -152,7 +152,7 @@ void Studio::appendDrawing(const QString &filename, Step step) {
     QJsonObject inputs;
     const auto error = readObject(filename, inputs);
     if (!error.isEmpty()) {
-        showNotice(tr("Could not append %1. %2").arg(QFileInfo(filename).fileName(), error), true);
+        showNotice(tr("Could not append %1. %2").arg(QFileInfo(filename).fileName(), error), true, "native.append");
         step.finish(false);
         return;
     }
@@ -168,7 +168,7 @@ void Studio::appendDrawing(const QString &filename, Step step) {
             panel->selectMany(ids, ids.first());
             canvas->revealObjects(ids);
         }
-        showNotice(tr("Drawing appended. Undo once to remove the imported drawing."));
+        showSuccess(tr("Drawing appended. Undo once to remove the imported drawing."), "native.append");
         step.finish(true);
     });
 }
@@ -196,14 +196,14 @@ void Studio::loadDrawing(const QString &filename, Step step) {
     DocumentIo::Stamp stamp;
     const auto error = readObject(filename, inputs, DocumentIo::maxNativeBytes, &stamp);
     if (!error.isEmpty()) {
-        Diagnostics::event("native.open_failed", "warning");
+        session.logOperation("native.open_failed", "warning");
         showNotice(error, true);
         step.finish(false);
         return;
     }
     step.request({{"op", "open"}, {"document", inputs}}, [this, filename, stamp, step](const QJsonObject &reply) {
         const bool opened = reply["ok"].toBool();
-        Diagnostics::event(opened ? "native.open_succeeded" : "native.open_failed",
+        session.logOperation(opened ? "native.open_succeeded" : "native.open_failed",
                            opened ? "info" : "warning");
         if (opened && !filename.startsWith(":/")) {
             path = QFileInfo(filename).absoluteFilePath();
@@ -232,11 +232,11 @@ bool Studio::validDestination(const QString &filename) {
     if (filename.isEmpty())
         return false;
     if (!nativeFile(filename)) {
-        showNotice(tr("Choose a file name ending in .gtype."), true);
+        showNotice(tr("Choose a file name ending in .gtype."), true, "native.save");
         return false;
     }
     if (recoveredFrom && !recoveredFrom->isEmpty() && DocumentIo::sameTarget(filename, *recoveredFrom)) {
-        showNotice(tr("Choose a different file to keep the original drawing intact."), true);
+        showNotice(tr("Choose a different file to keep the original drawing intact."), true, "native.save");
         return false;
     }
     return true;
@@ -259,21 +259,21 @@ std::shared_ptr<DocumentIo::NativeWrite> Studio::prepareNativeWrite(const QStrin
         return {};
     auto transaction = std::make_shared<DocumentIo::NativeWrite>(filename);
     if (const auto result = transaction->prepare(); !result) {
-        Diagnostics::event(result.failure == DocumentIo::Failure::Locked ? "native.save_locked"
+        session.logOperation(result.failure == DocumentIo::Failure::Locked ? "native.save_locked"
                                                                          : "native.save_failed", "warning");
-        showNotice(result.error, true);
+        showNotice(result.error, true, "native.save");
         return {};
     }
     if (!path.isEmpty() && DocumentIo::sameTarget(filename, path)) {
         if (!diskStamp || !DocumentIo::sameStamp(transaction->before(), *diskStamp)) {
-            Diagnostics::event("native.save_conflict", "warning");
-            showNotice(tr("The drawing file changed on disk. Save as a different file or reopen the latest drawing."), true);
+            session.logOperation("native.save_conflict", "warning");
+            showNotice(tr("The drawing file changed on disk. Save as a different file or reopen the latest drawing."), true, "native.save");
             return {};
         }
     } else if (transaction->before().exists) {
         if (!interactive) {
-            Diagnostics::event("native.save_conflict", "warning");
-            showNotice(tr("A file already exists at this destination. Choose a different file."), true);
+            session.logOperation("native.save_conflict", "warning");
+            showNotice(tr("A file already exists at this destination. Choose a different file."), true, "native.save");
             return {};
         }
         QMessageBox confirm(QMessageBox::Warning, "GraphType",
@@ -294,13 +294,13 @@ bool Studio::commitNativeWrite(DocumentIo::NativeWrite &transaction, const QByte
                                DocumentIo::Stamp *written) {
     const auto result = transaction.commit(bytes, written);
     if (!result) {
-        Diagnostics::event(result.failure == DocumentIo::Failure::Changed ? "native.save_conflict"
+        session.logOperation(result.failure == DocumentIo::Failure::Changed ? "native.save_conflict"
                                                                           : "native.save_failed", "warning");
         showNotice(result.failure == DocumentIo::Failure::Write
-            ? tr("Could not save the file. %1").arg(result.error) : result.error, true);
+            ? tr("Could not save the file. %1").arg(result.error) : result.error, true, "native.save");
         return false;
     }
-    Diagnostics::event("native.save_succeeded");
+    session.logOperation("native.save_succeeded");
     return true;
 }
 
@@ -323,7 +323,7 @@ void Studio::saveSnapshot() {
     }
     const auto transaction = prepareNativeWrite(filename, true);
     if (transaction && commitNativeWrite(*transaction, QJsonDocument(document).toJson(QJsonDocument::Compact)))
-        showNotice(tr("Saved the last confirmed drawing. Unapplied source changes are not included."));
+        showSuccess(tr("Saved the last confirmed drawing. Unapplied source changes are not included."), "native.save", filename);
 }
 
 void Studio::storeDrawing(const QString &filename, Step step, Completion done, bool interactive) {
@@ -348,6 +348,7 @@ void Studio::storeDrawing(const QString &filename, Step step, Completion done, b
         saved = document;
         transaction->release();
         updateControls();
+        showSuccess(tr("Saved %1").arg(QFileInfo(filename).fileName()), "native.save", filename);
         done(true);
     };
     if (pending())

@@ -105,27 +105,24 @@ bool Session::applyFrame(const QJsonObject &reply, bool preview, Change change) 
             const auto reason = warning["code"].toString();
             if (id <= 0 || line <= 0)
                 continue;
-            const char *code = nullptr;
-            static constexpr std::pair<const char *, const char *> known[] = {
-                {"unstable", "geometry.unstable"}, {"coincident", "geometry.coincident"},
-                {"no_intersection", "geometry.no_intersection"}, {"no_tangent", "geometry.no_tangent"},
-                {"degenerate", "geometry.degenerate"}, {"not_right", "geometry.not_right"},
-                {"coordinate_range", "numeric.coordinate_range"},
-                {"undefined_variable", "numeric.undefined_variable"}, {"domain", "numeric.domain"},
-                {"division_by_zero", "numeric.division_by_zero"}, {"non_finite", "numeric.non_finite"},
-                {"budget", "numeric.budget"}, {"plot_budget", "numeric.plot_budget"},
-                {"plot_unresolved", "numeric.plot_unresolved"}, {"plot_undefined", "numeric.plot_undefined"},
-                {"plot_empty", "numeric.plot_empty"}, {"plot_outside_domain", "numeric.plot_outside_domain"},
-                {"coordinates_undefined", "numeric.coordinates_undefined"}};
-            for (const auto &[name, event] : known)
-                if (reason == QLatin1StringView(name))
-                    code = event;
+            const char *code = Diagnostics::geometryEvent(reason);
             if (!code)
                 continue;
             const auto key = QString("%1:%2:%3").arg(id).arg(line).arg(reason);
             currentWarnings.insert(key);
             if (!loggedGeometryWarnings.contains(key))
                 Diagnostics::event(code, "warning", logSession, generation, ticket, logRevision, id, line);
+        }
+        for (const auto &entry : reply["diagnosticDetails"].toArray()) {
+            const auto warning = entry.toObject();
+            if (warning["code"] != "measurement_undefined") continue;
+            const auto id = warning["objectId"].toInteger(-1);
+            const auto line = warning["line"].toInteger(-1);
+            if (id <= 0 || line <= 0) continue;
+            const auto key = QString("%1:%2:measurement_undefined").arg(id).arg(line);
+            currentWarnings.insert(key);
+            if (!loggedGeometryWarnings.contains(key))
+                Diagnostics::event("geometry.measurement_undefined", "warning", logSession, generation, ticket, logRevision, id, line);
         }
         if (!reply["publicationError"].toString().isEmpty()) {
             const auto key = QStringLiteral("publication.unavailable");

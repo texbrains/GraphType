@@ -48,6 +48,22 @@ impl Scene {
             .collect()
     }
 
+    /// Localized presentation paired with the unchanged stable diagnostic identity.
+    pub fn geometry_diagnostic_details(&self) -> Vec<(u32, usize, &'static str, String)> {
+        self.decls
+            .iter()
+            .enumerate()
+            .filter_map(|(index, decl)| {
+                Some((
+                    self.doc.objects[&decl.name].id,
+                    decl.line,
+                    self.geometry.warning_code(index)?,
+                    msg::warning(&decl.name, self.geometry.warning_text(index)?),
+                ))
+            })
+            .collect()
+    }
+
     pub fn quantity(&self, decl: &Declaration) -> Option<Quantity> {
         decl.kind
             .quantity()

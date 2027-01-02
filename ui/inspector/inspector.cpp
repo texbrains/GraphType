@@ -62,6 +62,13 @@ Inspector::Inspector(QWidget *parent)
     buildProperties();
     side->addWidget(properties);
     buildNumericalControls(side);
+    objectDiagnostic = label({}, "objectDiagnostic");
+    objectDiagnostic->setTextFormat(Qt::PlainText);
+    objectDiagnostic->setWordWrap(true);
+    objectDiagnostic->setStyleSheet("color:#805412;background:#fff7e7;border-bottom:1px solid #e8c98a;padding:7px;");
+    objectDiagnostic->setMaximumHeight(52);
+    objectDiagnostic->hide();
+    side->addWidget(objectDiagnostic);
     tabs = new QTabWidget;
     tabs->setDocumentMode(true);
     tabs->setIconSize({17, 17});
@@ -97,7 +104,7 @@ Inspector::Inspector(QWidget *parent)
     empty->setAlignment(Qt::AlignCenter);
     body->addWidget(empty, 1);
     objects = new QTreeWidget;
-    objects->setColumnCount(3);
+    objects->setColumnCount(4);
     objects->setHeaderHidden(true);
     objects->setObjectName("objectTree");
     objects->setRootIsDecorated(true);
@@ -113,6 +120,9 @@ Inspector::Inspector(QWidget *parent)
     objects->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     objects->header()->setSectionResizeMode(eyeColumn, QHeaderView::Fixed);
     objects->setColumnWidth(eyeColumn, 36);
+    objects->header()->setSectionResizeMode(diagnosticColumn, QHeaderView::Fixed);
+    objects->setColumnWidth(diagnosticColumn, 30);
+    objects->setColumnHidden(diagnosticColumn, true);
     objects->setAccessibleName(tr("Objects"));
     objects->setMouseTracking(true);
     objects->installEventFilter(this);
@@ -181,6 +191,22 @@ Inspector::Inspector(QWidget *parent)
     source->setObjectName("source");
     source->setAccessibleName(tr("Drawing source"));
     source->setPlaceholderText("A = (0, 0)\nB = (4, 0)\nM = midpoint(A, B)\ns = segment(A, B)\nc = circle(M, A)");
+    auto *sourceFeedback = new QHBoxLayout;
+    sourceFeedback->setContentsMargins(12, 0, 12, 0);
+    sourceError = label({}, "sourceError");
+    sourceError->setTextFormat(Qt::PlainText);
+    sourceError->setWordWrap(true);
+    sourceError->setMaximumHeight(55);
+    sourceError->setStyleSheet("color:#96371f;background:#fff0ed;border:1px solid #c76650;border-radius:4px;padding:5px;");
+    sourceError->hide();
+    sourceErrorLocate = new QPushButton(tr("Locate error"));
+    sourceErrorLocate->setObjectName("locateSourceError");
+    sourceErrorLocate->setProperty("uiRole", "ghost");
+    sourceErrorLocate->hide();
+    sourceFeedback->addWidget(sourceError, 1);
+    sourceFeedback->addWidget(sourceErrorLocate);
+    editor->addLayout(sourceFeedback);
+    connect(sourceErrorLocate, &QPushButton::clicked, this, [this] { locateDiagnosticLine(sourceErrorLine); });
     editor->addWidget(source, 1);
     auto *actions = new QHBoxLayout;
     actions->setContentsMargins(12, 0, 12, 0);
@@ -356,6 +382,8 @@ void Inspector::buildProperties() {
 }
 
 void Inspector::retranslate() {
+    if (sourceErrorLocate)
+        sourceErrorLocate->setText(tr("Locate error"));
     apply->setText(tr("Apply changes"));
     restore->setText(tr("Revert source"));
     objectSearch->setPlaceholderText(tr("Search objects"));

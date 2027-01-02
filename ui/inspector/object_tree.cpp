@@ -389,8 +389,9 @@ bool Inspector::eventFilter(QObject *watched, QEvent *event) {
         if (event->type() == QEvent::ToolTip) {
             const auto *help = static_cast<QHelpEvent *>(event);
             const auto *item = objects->itemAt(help->pos());
-            const auto tip = item && objects->columnAt(help->pos().x()) == eyeColumn
-                ? item->data(eyeColumn, Qt::AccessibleTextRole).toString() : objectTip(itemId(item));
+            const auto column = objects->columnAt(help->pos().x());
+            const auto tip = item && (column == eyeColumn || column == diagnosticColumn)
+                ? item->data(column, Qt::AccessibleTextRole).toString() : objectTip(itemId(item));
             QToolTip::showText(help->globalPos(), tip, view);
             if (tip.isEmpty())
                 event->ignore();
@@ -568,6 +569,8 @@ void Inspector::rebuild(const QJsonArray &rows, const QList<qint64> &selection, 
     objects->clear();
     byId.clear();
     byLine.clear();
+    issuesById.clear();
+    undefinedIds.clear();
     directDependents.clear();
     const auto labels = kindLabels();
     const auto titles = groupTitles();

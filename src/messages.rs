@@ -65,6 +65,14 @@ message!(
     "Line {number}: {reason}",
     "第 {number} 行：{reason}"
 );
+/// The current diagnostic catalog wraps line-specific failures with this prefix.
+pub fn error_line(error: &str) -> Option<usize> {
+    let pattern = line(0, "");
+    let (prefix, suffix) = pattern.split_once('0')?;
+    let (number, _) = error.strip_prefix(prefix)?.split_once(suffix)?;
+    number.parse::<usize>().ok().filter(|n| *n > 0)
+}
+
 message!(
     name_length,
     "Use 1 to 64 ASCII characters for a name.",

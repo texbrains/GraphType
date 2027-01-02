@@ -399,6 +399,9 @@ impl DisplayList {
         output
             .plot_diagnostics
             .retain(|(_, _, code)| !code.starts_with("plot_"));
+        output
+            .plot_diagnostic_details
+            .retain(|(_, _, code, _, _)| !code.starts_with("plot_"));
         for (order, decl) in scene.decls.iter().enumerate() {
             if !matches!(scene.shape(&decl.name), Some(Shape::Function)) {
                 continue;
@@ -420,6 +423,13 @@ impl DisplayList {
             if let Some((code, warning, block)) = plot_issue(&decl.name, &cache, mark.is_some()) {
                 output.plot_diagnostics.push((item.id, decl.line, code));
                 let text = msg::line(decl.line, warning);
+                output.plot_diagnostic_details.push((
+                    item.id,
+                    decl.line,
+                    code,
+                    text.clone(),
+                    block,
+                ));
                 if block {
                     blocked.push(text.clone());
                 }

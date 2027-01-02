@@ -77,7 +77,7 @@ QWidget *Studio::createHeader() {
     menu->addSeparator();
     menu->addActions({commands.palette, commands.shortcuts, commands.restart});
     menu->addSeparator();
-    menu->addActions({commands.openLogs, commands.exportLogs});
+    menu->addActions({commands.diagnosticCenter, commands.openLogs, commands.exportLogs});
     file->setMenu(menu);
     left->addWidget(file);
     for (auto *command : {commands.undo, commands.redo})
@@ -117,6 +117,8 @@ QWidget *Studio::createHeader() {
                 }
                 diagnostics = reply["warnings"].toArray();
                 publicationError = reply["publicationError"].toString();
+                applyDiagnostics(reply);
+                if (feedback) feedback->retranslate();
                 file->setText(tr("File"));
                 language->setAccessibleName(tr("Language"));
                 language->setToolTip(tr("Language"));
@@ -240,7 +242,8 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     notice = new QLabel;
     notice->setObjectName("notice");
     notice->setTextFormat(Qt::PlainText);
-    notice->setWordWrap(true);
+    notice->setWordWrap(false);
+    notice->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     status->addWidget(notice, 1);
     recoveryStatus = new QLabel;
     recoveryStatus->setObjectName("recoveryStatus");
@@ -259,6 +262,39 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     summary = new QLabel;
     summary->setObjectName("summary");
     status->addWidget(summary);
+    auto *diagnosticButton = new QPushButton;
+    diagnosticButton->setObjectName("diagnosticsButton");
+    diagnosticButton->setProperty("uiRole", "ghost");
+    status->addWidget(diagnosticButton);
+    feedback = new Feedback(this, canvas, diagnosticButton, commands.openLogs, commands.exportLogs);
+    feedback->setSessionId(session.diagnosticSessionId());
+    feedback->setObjectNameResolver([this](qint64 id) { return panel->nameOf(id); });
+    feedback->setRetry([this](const QString &code) {
+        if (code == "engine.disconnected") { session.restart(); return; }
+        auto *command = code == "native.save" ? commands.save :
+                        code == "native.append" ? commands.appendDrawing :
+                        code == "publication.print" ? commands.print : commands.exportDrawing;
+        if (command->isEnabled()) command->trigger();
+    });
+    feedback->setLocate([this](qint64 id, int line, bool sourceLine) {
+        if (!idle() || session.state() != Session::State::Online)
+            return false;
+        panel->show();
+        if (sourceLine && line > 0 && pending() && id == 0) {
+            panel->locateDiagnosticLine(line);
+            return true;
+        }
+        if (pending()) return false;
+        if (id > 0 && !panel->nameOf(id).isEmpty())
+            panel->select(id);
+        else if (!sourceLine || line <= 0)
+            return false;
+        if (sourceLine) {
+            if (line > 0) panel->locateDiagnosticLine(line);
+            else panel->locateSource();
+        }
+        return true;
+    });
     separator(status);
     auto *zoom = new QPushButton("100%");
     zoom->setProperty("uiRole", "ghost");
@@ -331,21 +367,37 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     connect(canvas, &Canvas::contextRequested, this, &Studio::showContextMenu);
     connect(panel, &Inspector::contextRequested, this, &Studio::showContextMenu);
     connect(panel, &Inspector::selectionSetChanged, this, &Studio::updateCommands);
-    connect(source, &QPlainTextEdit::textChanged, this, &Studio::updateControls);
+    connect(source, &QPlainTextEdit::textChanged, this, [this] {
+        panel->setSourceError({}, 0);
+        if (feedback) feedback->setSourceError(std::nullopt);
+        updateControls();
+    });
     connect(source, &SourceEditor::unsafeInput, this, [this] {
-        showNotice(SourceEditor::unsafeInputMessage(), true);
+        const auto message = SourceEditor::unsafeInputMessage();
+        const int line = source->textCursor().blockNumber() + 1;
+        showStatus(message, true);
+        panel->setSourceError(message, line);
+        if (feedback) feedback->setSourceError(Feedback::Entry{
+            Feedback::Level::Error, "source.unsafe_input", message, 0, line,
+            session.revision(), session.requestId()});
+        session.logOperation("source.unsafe_input", "warning");
     });
 
     session.setPresenter([this](const QJsonObject &frame) { return canvas->display(frame); });
     connect(&session, &Session::scheduleChanged, this, &Studio::updateSchedule);
     connect(&session, &Session::committed, this, &Studio::updateDocument);
-    connect(&session, &Session::problem, this, [this](const QString &reason) { showNotice(reason, true); });
+    connect(&session, &Session::requestRejected, this, &Studio::reportRejection);
     connect(&session, &Session::interrupted, this, [this](const QString &reason) {
         canvas->cancelDrag();
         panel->cancelSliderDrag();
         panel->pauseInput(true);
-        if (session.state() == Session::State::Offline)
-            showNotice(tr("Engine offline. %1").arg(reason), true);
+        if (session.state() == Session::State::Offline) {
+            const auto message = tr("Engine offline. %1").arg(reason);
+            showStatus(message, true);
+            if (feedback) feedback->setEngineError(Feedback::Entry{
+                Feedback::Level::Error, "engine.disconnected", message, 0, 0,
+                session.revision(), session.requestId()});
+        }
     });
     connect(&session, &Session::previewed, this, [this](const QJsonObject &command) {
         if (command["op"] == "setSlider") {

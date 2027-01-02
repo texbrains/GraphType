@@ -93,6 +93,7 @@ private:
         painter.setFont(source->font());
         painter.fillRect(rect(), source->palette().base());
         const int selectedFold = source->enclosingFold(source->declarationLine - 1);
+        const int diagnosticFold = source->enclosingFold(source->diagnosticLine - 1);
         for (auto block = source->firstVisibleBlock(); block.isValid(); block = block.next()) {
             if (!block.isVisible())
                 continue;
@@ -107,7 +108,11 @@ private:
                 painter.fillRect(0, row.top(), 2, row.height(), QColor("#3265ed"));
             }
             const auto first = firstRowFor(block, row);
-            painter.setPen(QColor(selected ? "#2354ca" : "#787f8c"));
+            const bool diagnostic = number == source->diagnosticLine ||
+                diagnosticFold == start;
+            if (source->diagnosticLine && diagnostic)
+                painter.fillRect(QRect(0, first.top(), 3, first.height()), QColor("#a3381d"));
+            painter.setPen(QColor(source->diagnosticLine && diagnostic ? "#a3381d" : (selected ? "#2354ca" : "#787f8c")));
             painter.drawText(first.adjusted(0, 0, -foldWidth - 5, 0), Qt::AlignRight | Qt::AlignVCenter,
                              QString::number(number));
             if (source->folds.contains(start)) {
@@ -509,6 +514,11 @@ void SourceEditor::changeEvent(QEvent *event) {
         gutter->setAccessibleName(tr("Source line numbers and folding"));
     if (event->type() == QEvent::FontChange)
         layoutGutter();
+}
+
+void SourceEditor::setDiagnosticLine(int line) {
+    diagnosticLine = line > 0 && line <= blockCount() ? line : 0;
+    gutter->update();
 }
 
 void SourceEditor::setDeclarationLine(int line) {

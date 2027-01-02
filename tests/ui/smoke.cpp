@@ -451,6 +451,7 @@ int main(int argc, char **argv) {
     checkDeletion();
     checkConstructionTools();
     checkStyles();
+    checkFeedback();
     checkRecovery();
     checkAutosaveDialog();
     qInfo("GraphType UI smoke passed");

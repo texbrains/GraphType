@@ -11,6 +11,30 @@ pub(super) fn geometry_diagnostics(scene: &Scene, list: &DisplayList) -> Value {
         .collect::<Vec<_>>())
 }
 
+/// UI detail and availability are derived from the accepted model, not from
+/// parsing localized warning strings. Stable geometryDiagnostics stays unchanged.
+pub(super) fn diagnostic_details(scene: &Scene, list: &DisplayList) -> Value {
+    let root = scene.geometry_diagnostic_details().into_iter().map(|(id,line,code,message)|
+        json!({"objectId":id,"line":line,"code":code,"message":message,"state":"undefined"}));
+    let rendered = list
+        .plot_diagnostic_details
+        .iter()
+        .map(|(id, line, code, message, block)| {
+            json!({"objectId":id,"line":line,"code":code,"message":message,
+               "state":if *block {"unavailable"} else {"warning"}})
+        });
+    json!(root.chain(rendered).collect::<Vec<_>>())
+}
+
+pub(super) fn undefined_objects(scene: &Scene) -> Value {
+    json!(scene
+        .declarations()
+        .iter()
+        .filter(|d| scene.shape(&d.name).is_none())
+        .map(|d| scene.document().objects[&d.name].id)
+        .collect::<Vec<_>>())
+}
+
 // Derived math values are transported for the inspector/MCP, never stored in
 // native document metadata. Keep the numeric fields separate from style edits.
 pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Option<Value> {

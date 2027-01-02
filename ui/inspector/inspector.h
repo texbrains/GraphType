@@ -29,6 +29,9 @@ class Inspector final : public QWidget {
 public:
     explicit Inspector(QWidget *parent = nullptr);
     void updateScene(const QJsonObject &reply, bool newDocument);
+    void setDiagnostics(const QJsonArray &details, const QJsonArray &undefined);
+    void setSourceError(const QString &message, int line);
+    void locateDiagnosticLine(int line);
     void select(qint64 id);
     void selectMany(const QList<qint64> &ids, qint64 primary = 0);
     QList<qint64> selectedIds() const;
@@ -137,10 +140,17 @@ private:
     static std::pair<QString, QString> formattedMeasure(const Object &object);
     void showSelection();
     void showMeasure(const Object &object);
+    void updateSelectedDiagnostic();
 
     const QIcon visibleIcon, hiddenIcon, lockIcon;
     QHash<qint64, Object> byId;
     QHash<int, qint64> byLine;
+    QHash<qint64, QStringList> issuesById;
+    QSet<qint64> undefinedIds;
+    QLabel *objectDiagnostic = nullptr;
+    QLabel *sourceError = nullptr;
+    QPushButton *sourceErrorLocate = nullptr;
+    int sourceErrorLine = 0;
     QHash<qint64, QList<qint64>> directDependents;
     QTabWidget *tabs;
     QWidget *properties;

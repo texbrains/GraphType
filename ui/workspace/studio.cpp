@@ -2,6 +2,7 @@
 #include "canvas/canvas.h"
 #include "inspector.h"
 
+#include <QApplication>
 #include <QFileInfo>
 #include <QInputDialog>
 #include <QJsonDocument>
@@ -19,7 +20,9 @@ void Studio::updateSchedule() {
     const bool offline = session.state() == Session::State::Offline;
     const bool online = session.state() == Session::State::Online;
     if (session.state() == Session::State::Restoring)
-        showNotice(tr("Restarting the drawing engine…"));
+        showStatus(tr("Restarting the drawing engine…"));
+    if (online && feedback)
+        feedback->setEngineError(std::nullopt);
     retryEngine->setVisible(offline);
     saveSnapshotButton->setVisible(offline && !document.isEmpty());
     canvas->setAttribute(Qt::WA_TransparentForMouseEvents, session.blockGestures() || panel->isSliderDragging());
@@ -34,7 +37,9 @@ void Studio::updateSchedule() {
 
 void Studio::apply() {
     if (pending())
-        session.submit({{"op", "apply"}, {"source", source->sourceText()}});
+        session.submit({{"op", "apply"}, {"source", source->sourceText()}}, [this](bool ok) {
+            if (ok) showSuccess(tr("Source changes applied."), "source.apply");
+        });
 }
 
 void Studio::updateDocument(const QJsonObject &reply, Session::Change change) {
@@ -54,6 +59,11 @@ void Studio::updateDocument(const QJsonObject &reply, Session::Change change) {
     if (updateText)
         source->document()->clearUndoRedoStacks();
     panel->updateScene(reply, newDocument);
+    applyDiagnostics(reply, newDocument);
+    if (!pending()) {
+        panel->setSourceError({}, 0);
+        if (feedback) feedback->setSourceError(std::nullopt);
+    }
     if (starting || newDocument) {
         path.clear();
         diskStamp.reset();
@@ -70,15 +80,69 @@ void Studio::updateDocument(const QJsonObject &reply, Session::Change change) {
     updateControls();
     if (restored)
         panel->pauseInput(false);
-    if (restored && !starting)
-        showNotice(tr("Engine restarted. The last confirmed drawing was restored. Unconfirmed actions were cancelled and drawing undo history was cleared."), true);
+    if (restored && !starting) {
+        const auto message = tr("Engine restarted. The last confirmed drawing was restored. Unconfirmed actions were cancelled and drawing undo history was cleared.");
+        showStatus(message, true);
+        if (feedback) feedback->post({Feedback::Level::Warning, "engine.restored", message, 0, 0,
+                                      session.revision(), session.requestId()}, true);
+    }
 }
 
-void Studio::showNotice(const QString &message, bool problem) {
+void Studio::showStatus(const QString &message, bool problem) {
     const auto style = problem ? "color: #a3381d" : "color: #585f70";
     if (notice->styleSheet() != style)
         notice->setStyleSheet(style);
     notice->setText(message);
+    notice->setToolTip(message);
+}
+
+void Studio::showNotice(const QString &message, bool problem, const QString &code) {
+    showStatus(message, problem);
+    if (feedback && problem) {
+        if (code.isEmpty()) session.logUiFailure();
+        feedback->post({Feedback::Level::Error, code.isEmpty() ? QStringLiteral("ui.operation_failed") : code,
+                        message, 0, 0, session.revision(), session.requestId()}, true);
+    }
+}
+
+void Studio::showSuccess(const QString &message, const QString &code, const QString &file) {
+    showStatus(message);
+    if (feedback)
+        feedback->post({Feedback::Level::Success, code, message, 0, 0,
+                        session.revision(), session.requestId()}, false, file);
+}
+
+void Studio::showDiagnostics() {
+    if (feedback) feedback->showCenter();
+}
+
+void Studio::applyDiagnostics(const QJsonObject &reply, bool replaced) {
+    const auto rows = reply["diagnosticDetails"].toArray();
+    panel->setDiagnostics(rows, reply["undefinedObjects"].toArray());
+    if (feedback)
+        feedback->setDrawing(rows, diagnostics, publicationError, session.revision(), replaced);
+}
+
+void Studio::reportRejection(const QString &op, const QString &message, int line, bool preview,
+                             quint64 request, qint64 revision) {
+    showStatus(message, true);
+    if (!feedback || preview)
+        return;
+    const auto *modal = QApplication::activeModalWidget();
+    const bool printDialog = op == "export" && modal && modal->objectName() == "printPreviewDialog";
+    Feedback::Entry entry{Feedback::Level::Error, op == "apply" ? "source.apply" :
+                          printDialog ? "publication.print" : op == "export" ? "publication.export" : "engine." + op,
+                          message, 0, line, revision, request};
+    if (op == "apply") {
+        panel->setSourceError(message, line);
+        feedback->setSourceError(entry);
+        return;
+    }
+    // Inspector edit dialogs show their own errors; no duplicate overlay
+    // behind a modal entry form. Actual accepted failures remain in history.
+    const bool inlineDialog = printDialog || op == "setCurve" || op == "setFunction" ||
+                              op == "setScalar" || op == "setExpressionPoint";
+    feedback->post(entry, !inlineDialog);
 }
 
 void Studio::updateControls() {
@@ -94,6 +158,7 @@ void Studio::updateControls() {
                              recoveredFrom.value_or(path));
         else {
             recoveryStatus->hide();
+            if (feedback) feedback->resolve("autosave.failed");
             autosave->clear();
         }
     }
@@ -109,16 +174,16 @@ void Studio::updateControls() {
     const auto count = int(document["objects"].toObject().size());
     summary->setText(count == 1 ? tr("1 object") : tr("%n objects", nullptr, count));
     if (draft) {
-        showNotice(tr("Apply your source changes to update the canvas."), true);
+        showStatus(tr("Apply your source changes to update the canvas."), true);
         return;
     }
     QStringList warnings;
     for (auto warning : diagnostics)
         warnings << warning.toString();
     if (!warnings.isEmpty())
-        showNotice(warnings.join("  ·  "), true);
+        showStatus(warnings.front() + (warnings.size() > 1 ? tr(" (+%1 more)").arg(warnings.size() - 1) : QString()), true);
     else
-        showNotice(canvas->instruction());
+        showStatus(canvas->instruction());
 }
 
 void Studio::addAnnotation(qint64 id, bool formula) {

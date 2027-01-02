@@ -94,6 +94,7 @@ impl DisplayList {
         let mut functions = Vec::new();
         let mut plot_cache = BTreeMap::new();
         let mut plot_diagnostics = Vec::new();
+        let mut plot_diagnostic_details = Vec::new();
         let mut plot_warnings = Vec::new();
         let mut undefined = Vec::new();
         let mut undefined_derived = Vec::new();
@@ -107,10 +108,16 @@ impl DisplayList {
                 }
                 if let Kind::Measure(target) = &decl.kind {
                     if !item.hidden {
-                        undefined.push(msg::line(
+                        let message =
+                            msg::line(decl.line, msg::undefined_measurement(name, target));
+                        plot_diagnostic_details.push((
+                            item.id,
                             decl.line,
-                            msg::undefined_measurement(name, target),
+                            "measurement_undefined",
+                            message.clone(),
+                            true,
                         ));
+                        undefined.push(message);
                     }
                 }
                 if !item.hidden {
@@ -125,7 +132,15 @@ impl DisplayList {
                     };
                     if let Some((code, warning)) = failure {
                         plot_diagnostics.push((item.id, decl.line, code));
-                        undefined.push(msg::line(decl.line, warning));
+                        let message = msg::line(decl.line, warning);
+                        plot_diagnostic_details.push((
+                            item.id,
+                            decl.line,
+                            code,
+                            message.clone(),
+                            true,
+                        ));
+                        undefined.push(message);
                     }
                 }
                 continue;
@@ -216,7 +231,15 @@ impl DisplayList {
 
         for (id, line, warning) in derived_unavailable(scene, &undefined_derived) {
             plot_diagnostics.push((id, line, "derived_geometry_undefined"));
-            undefined.push(msg::line(line, warning));
+            let message = msg::line(line, warning);
+            plot_diagnostic_details.push((
+                id,
+                line,
+                "derived_geometry_undefined",
+                message.clone(),
+                true,
+            ));
+            undefined.push(message);
         }
 
         drop(geometry);
@@ -267,6 +290,7 @@ impl DisplayList {
             {
                 plot_diagnostics.push((item.id, decl.line, code));
                 let text = msg::line(decl.line, warning);
+                plot_diagnostic_details.push((item.id, decl.line, code, text.clone(), block));
                 if block {
                     undefined.push(text);
                 } else {
@@ -308,6 +332,7 @@ impl DisplayList {
             warnings,
             publication_error,
             plot_diagnostics,
+            plot_diagnostic_details,
             plot_cache,
             quality: 1.,
             math_font,

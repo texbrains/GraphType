@@ -99,6 +99,10 @@ impl Construction {
         self.results.get(index)?.warning.map(Warning::code)
     }
 
+    pub fn warning_text(&self, index: usize) -> Option<&'static str> {
+        self.results.get(index)?.warning.map(Warning::text)
+    }
+
     pub fn evaluate(decls: &[Declaration], order: Vec<usize>, previous: Option<&Scene>) -> Self {
         let _profile = crate::profile::span("rust_dependency_evaluate");
         let mut result = Self {

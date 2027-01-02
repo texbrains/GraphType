@@ -236,6 +236,25 @@ quint64 newSession() {
     return ++sessions;
 }
 
+const char *geometryEvent(QStringView reason) {
+    static constexpr std::pair<const char *, const char *> known[] = {
+        {"unstable", "geometry.unstable"}, {"coincident", "geometry.coincident"},
+        {"no_intersection", "geometry.no_intersection"}, {"no_tangent", "geometry.no_tangent"},
+        {"degenerate", "geometry.degenerate"}, {"not_right", "geometry.not_right"},
+        {"coordinate_range", "numeric.coordinate_range"},
+        {"undefined_variable", "numeric.undefined_variable"}, {"domain", "numeric.domain"},
+        {"division_by_zero", "numeric.division_by_zero"}, {"non_finite", "numeric.non_finite"},
+        {"budget", "numeric.budget"}, {"plot_budget", "numeric.plot_budget"},
+        {"plot_unresolved", "numeric.plot_unresolved"}, {"plot_undefined", "numeric.plot_undefined"},
+        {"plot_empty", "numeric.plot_empty"}, {"plot_outside_domain", "numeric.plot_outside_domain"},
+        {"coordinates_undefined", "numeric.coordinates_undefined"},
+        {"derived_geometry_undefined", "geometry.derived_undefined"}};
+    for (const auto &[name, eventCode] : known)
+        if (reason == QLatin1StringView(name)) return eventCode;
+    if (reason == QLatin1StringView("measurement_undefined")) return "geometry.measurement_undefined";
+    return nullptr;
+}
+
 void event(const char *code, const char *level, quint64 session, quint64 generation, quint64 request, qint64 revision, qint64 objectId, qint64 line) {
     writer().enqueue({code, level, qint64(session), qint64(generation), qint64(request), revision, objectId, line,
                       QDateTime::currentDateTimeUtc()});

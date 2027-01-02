@@ -38,7 +38,7 @@ target_link_libraries(GraphTypeSession PUBLIC Qt6::Core)
 # Public include directories preserve the existing flat header interface used
 # by the desktop executable, tests and drag benchmark.
 add_library(GraphTypeUi STATIC
-    ui/workspace/studio.cpp ui/workspace/studio.h ui/workspace/layout.cpp
+    ui/workspace/studio.cpp ui/workspace/studio.h ui/workspace/feedback.cpp ui/workspace/feedback.h ui/workspace/layout.cpp
     ui/workspace/theme.h ui/workspace/translations.h ui/workspace/window_placement.h
     ui/commands/commands.cpp ui/commands/palette.cpp ui/commands/deletion.cpp
     ui/commands/clipboard.cpp ui/commands/snap_controls.cpp
@@ -114,7 +114,7 @@ if(BUILD_TESTING)
     add_test(NAME diagnostics COMMAND GraphTypeDiagnosticsTests)
     add_executable(GraphTypeSmoke
         tests/ui/smoke.cpp tests/ui/interaction_tests.cpp tests/ui/object_tests.cpp
-        tests/ui/construction_tests.cpp tests/ui/style_tests.cpp tests/ui/measurement_tests.cpp
+        tests/ui/construction_tests.cpp tests/ui/style_tests.cpp tests/ui/feedback_tests.cpp tests/ui/measurement_tests.cpp
         tests/ui/recovery_tests.cpp tests/ui/autosave_dialog_tests.cpp tests/ui/test_helpers.h
         tests/ui/window_placement_tests.cpp tests/ui/source_folding_tests.cpp tests/ui/source_policy_tests.cpp tests/ui/document_transaction_tests.cpp tests/ui/diagnostic_bundle_tests.cpp tests/ui/numerical_tests.cpp
         tests/ui/publication_region_tests.cpp tests/ui/free_canvas_tests.cpp

@@ -81,6 +81,8 @@ fn session_recovers_from_bad_input_and_keeps_drag_previews_temporary() {
             "measurements",
             "warnings",
             "geometryDiagnostics",
+            "diagnosticDetails",
+            "undefinedObjects",
             "textEdit",
         ] {
             assert!(
@@ -336,9 +338,20 @@ fn session_switches_language_without_editing_or_resetting_history() {
     let expected = json!([{"objectId":before["document"]["objects"]["s"]["id"],
                           "line":2,"code":"coincident"}]);
     assert_eq!(before["geometryDiagnostics"], expected);
+    let details = &before["diagnosticDetails"][0];
+    assert_eq!(details["objectId"], expected[0]["objectId"]);
+    assert_eq!(details["code"], "coincident");
+    assert_eq!(details["line"], 2);
+    assert_eq!(details["state"], "undefined");
+    assert_eq!(details["message"], before["warnings"][0]);
+    assert_eq!(before["undefinedObjects"], json!([expected[0]["objectId"]]));
     let switched = app.request(json!({"op":"language","language":"zh_CN"}));
     assert_eq!(switched["ok"], true);
     assert_eq!(switched["geometryDiagnostics"], expected);
+    assert_eq!(
+        switched["diagnosticDetails"][0]["message"],
+        switched["warnings"][0]
+    );
     assert_eq!(switched["warnings"], json!(["s：两点重合"]));
     for field in ["revision", "canUndo", "canRedo"] {
         assert_eq!(before[field], switched[field]);
@@ -347,6 +360,7 @@ fn session_switches_language_without_editing_or_resetting_history() {
     assert!(switched.get("document").is_none());
     let invalid = app.request(json!({"op":"apply","source":"A=(1,2)\ns=segment(A,B)"}));
     assert_eq!(invalid["error"], "第 2 行：未定义“B”");
+    assert_eq!(invalid["errorLine"], 2);
     let rejected = app.request(json!({"op":"language","language":"unsupported"}));
     assert_eq!(rejected["ok"], false);
     let undo = app.request(json!({"op":"undo"}));
@@ -355,6 +369,8 @@ fn session_switches_language_without_editing_or_resetting_history() {
     assert_eq!(redo["warnings"], switched["warnings"]);
     assert_eq!(redo["geometryDiagnostics"], expected);
     assert_eq!(undo["geometryDiagnostics"], json!([]));
+    assert_eq!(undo["diagnosticDetails"], json!([]));
+    assert_eq!(undo["undefinedObjects"], json!([]));
     let english = app.request(json!({"op":"language","language":"en"}));
     assert_eq!(english["warnings"], before["warnings"]);
     assert_eq!(english["revision"], redo["revision"]);

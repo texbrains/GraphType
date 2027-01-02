@@ -9,6 +9,7 @@ class SourceEditor final : public QPlainTextEdit {
 public:
     explicit SourceEditor(QWidget *parent = nullptr);
     void setDeclarationLine(int line);
+    void setDiagnosticLine(int line);
     void locateDeclaration(int line);
     QString sourceText() const;
     static QString editorText(QString text);
@@ -52,5 +53,6 @@ private:
     };
     QMap<int, FoldAnchor> collapsed;
     int declarationLine = 0;
+    int diagnosticLine = 0;
     bool updatingFolds = false;
 };
