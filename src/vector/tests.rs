@@ -279,6 +279,7 @@ fn pdf_font_programs(doc: &str) -> Vec<Vec<u8>> {
                 .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
                 .collect()
         })
+        .filter(|bytes: &Vec<u8>| bytes.starts_with(&[0, 1, 0, 0]))
         .collect()
 }
 
@@ -329,6 +330,9 @@ fn pdf_native_words_are_visible_cid_truetype_with_exact_unicode_clusters() {
     let mut map = BTreeMap::new();
     let mut active = false;
     for line in doc.lines() {
+        if line == "endcmap" {
+            break; // Only the first (native TrueType) font's character map.
+        }
         if line.ends_with("beginbfchar") {
             active = true;
             continue;
@@ -374,7 +378,8 @@ fn pdf_native_words_are_visible_cid_truetype_with_exact_unicode_clusters() {
         map.len() + 1
     );
     assert!(font.cmap().is_ok() && font.name().is_ok() && font.hmtx().is_ok());
-    assert!(doc.contains(" c\n") && doc.contains("\nf\n")); // formula path remains drawn
+    assert!(doc.contains("/Subtype /CIDFontType0C") && doc.contains("/FontFile3"));
+    assert_eq!(decode_math_pdf(&doc), "x2"); // visible mathematical glyphs, not a second text layer
 }
 
 #[test]
@@ -461,4 +466,179 @@ fn pdf_weight_color_rotation_transparency_and_crop_remain_real_text() {
         let at = reference[..10].parse::<usize>().unwrap();
         assert!(doc[at..].starts_with(&format!("{} 0 obj", i + 1)));
     }
+}
+
+// Reconstruct only actual mathematical text operators through their own
+// ToUnicode maps. This catches both incorrect glyph-slot mappings and PDF
+// resource mismatches without relying on external PDF viewers in Cargo tests.
+fn decode_math_pdf(doc: &str) -> String {
+    use std::collections::BTreeMap;
+    let mut maps = BTreeMap::<usize, BTreeMap<u16, String>>::new();
+    let mut current = None;
+    let mut active = false;
+    for line in doc.lines() {
+        if let Some(name) = line.strip_prefix("/CMapName /") {
+            current = name
+                .split_once("+GraphTypeMath-")
+                .and_then(|(_, s)| s.split_once("-UCS"))
+                .and_then(|(index, _)| index.parse::<usize>().ok())
+                .map(|i| i - 1);
+            continue;
+        }
+        if line.ends_with("beginbfchar") {
+            active = true;
+            continue;
+        } else if line == "endbfchar" || line == "endcmap" {
+            active = false;
+            continue;
+        }
+        if let Some(index) = current.filter(|_| active) {
+            let Some((a, b)) = line
+                .trim_start_matches('<')
+                .trim_end_matches('>')
+                .split_once("> <")
+            else {
+                continue;
+            };
+            let cid = u16::from_str_radix(a, 16).unwrap();
+            let units = (0..b.len())
+                .step_by(4)
+                .map(|i| u16::from_str_radix(&b[i..i + 4], 16).unwrap())
+                .collect::<Vec<_>>();
+            maps.entry(index)
+                .or_default()
+                .insert(cid, String::from_utf16(&units).unwrap());
+        }
+    }
+    let mut result = String::new();
+    for line in doc.lines() {
+        if let Some(tail) = line.strip_prefix("BT /M") {
+            let index = tail
+                .split_whitespace()
+                .next()
+                .unwrap()
+                .parse::<usize>()
+                .unwrap();
+            let (_, cid) = line.split_once(" Tm <").unwrap();
+            let (cid, _) = cid.split_once("> Tj ET").unwrap();
+            result.push_str(&maps[&index][&u16::from_str_radix(cid, 16).unwrap()]);
+        }
+    }
+    result
+}
+
+#[test]
+fn pdf_actual_curve_labels_and_axis_ticks_use_selectable_math_fonts() {
+    use crate::{DisplayList, MathFont, Scene};
+    let mut doc: crate::Document =
+        serde_json::from_str(include_str!("../../examples/curves.gtype")).unwrap();
+    for font in [MathFont::ComputerModern, MathFont::Times] {
+        doc.math_font = font;
+        let scene = Scene::open(doc.clone()).unwrap();
+        let page = DisplayList::build(&scene, None).unwrap();
+        let pdf = String::from_utf8(page.pdf().unwrap()).unwrap();
+        let mapped = decode_math_pdf(&pdf);
+        for text in [
+            "ellipse",
+            "lissajous",
+            "rose",
+            "cardioid",
+            "cos",
+            "sin",
+            "θ",
+            "−2",
+            "⋅",
+            "1.5",
+        ] {
+            assert!(
+                mapped.contains(text),
+                "{font:?} does not embed {text}: {mapped}"
+            );
+        }
+        assert!(
+            pdf.contains("/CIDFontType0C")
+                && pdf.contains("/FontFile3")
+                && pdf.contains("/ToUnicode")
+        );
+        assert!(
+            !pdf.contains("/Subtype /Type3")
+                && !pdf.contains("/ActualText")
+                && !pdf.contains("3 Tr")
+        );
+        assert!(!pdf.contains("/Subtype /Image") && !pdf.contains("GraphTypeText"));
+        assert!(pdf.contains("/MAAAAA+GraphTypeMath-1"));
+    }
+}
+
+#[test]
+fn pdf_math_symbols_mixed_text_and_path_fallback_preserve_scope() {
+    use crate::labels::{Content, Label};
+    use crate::{publication::Sheet, MathFont};
+    for font in [MathFont::ComputerModern, MathFont::Times] {
+        let formula = Paint::Label(Label::new(
+            Content::Formula(r"\alpha+\theta\leq\pi,\sqrt{x}+\frac12+\sum_{k=0}^n k+\int_0^1 x\,dx,\mathbb{R}\mathcal{L}\mathfrak{g}".into(), 24.),
+            "#252d41".into(), font).unwrap());
+        let fallback = Paint::Label(
+            Label::new(
+                // RSFS source license is not explicitly resolved in the pinned
+                // manifest. Keep the authentic outline rather than invent glyphs.
+                Content::Formula(r"\mathscr{F}".into(), 24.),
+                "#252d41".into(),
+                font,
+            )
+            .unwrap(),
+        );
+        let far = Paint::Label(
+            Label::new(Content::Formula("ZZZ".into(), 24.), "#252d41".into(), font).unwrap(),
+        );
+        let style = Style::default();
+        let sheet = Sheet::new([0., 0., 1600., 200.], None).unwrap();
+        let pdf = String::from_utf8(
+            pdf_in(
+                [
+                    (&formula, (40., 50.), &style),
+                    (&fallback, (40., 150.), &style),
+                    (&far, (4000., 6000.), &style),
+                ]
+                .into_iter(),
+                sheet,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let mapped = decode_math_pdf(&pdf);
+        for ch in ['α', 'θ', '≤', 'π', '√', '∑', '∫', 'ℝ', 'ℒ', '𝔤', '1', '2'] {
+            assert!(mapped.contains(ch), "{font:?}: missing {ch} in {mapped}");
+        }
+        assert!(!mapped.contains('Z') && !mapped.contains('F'));
+        assert!(!pdf.contains("<005A>"));
+        assert!(pdf.contains(" c\n") && pdf.contains("\nf\n")); // unmapped glyph remains authentic vector ink
+        assert!(!pdf.contains("/Subtype /Type3") && !pdf.contains("/ActualText"));
+    }
+}
+
+#[test]
+fn pdf_cm_negated_equality_is_a_visible_two_glyph_semantic_span() {
+    use crate::labels::{Content, Label};
+    let formula = Paint::Label(
+        Label::new(
+            Content::Formula(r"\alpha\neq\beta".into(), 24.),
+            "#252d41".into(),
+            crate::MathFont::ComputerModern,
+        )
+        .unwrap(),
+    );
+    let style = Style::default();
+    let pdf =
+        String::from_utf8(pdf([(&formula, (40., 60.), &style)].into_iter()).unwrap()).unwrap();
+    let span = pdf
+        .split_once("/Span << /ActualText <FEFF2260> >> BDC\n")
+        .unwrap()
+        .1
+        .split_once("EMC\n")
+        .unwrap()
+        .0;
+    assert_eq!(span.matches(" Tj ET").count(), 2);
+    assert!(pdf.contains("<0338>") && pdf.contains("<003D>"));
+    assert!(!pdf.contains("3 Tr") && !pdf.contains("/Subtype /Type3"));
 }

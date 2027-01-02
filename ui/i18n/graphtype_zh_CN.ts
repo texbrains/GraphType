@@ -771,8 +771,8 @@
         <translation>打印机</translation>
     </message>
     <message>
-        <source>Save as PDF (outlined text)</source>
-        <translation>另存为 PDF（文字轮廓）</translation>
+        <source>Save as PDF (native export)</source>
+        <translation>另存为 PDF（原生导出）</translation>
     </message>
     <message>
         <source>Destination</source>
@@ -887,8 +887,8 @@
         <translation>高度（mm）</translation>
     </message>
     <message>
-        <source>Fit preview</source>
-        <translation>适合预览</translation>
+        <source>Fit page</source>
+        <translation>适合整页</translation>
     </message>
     <message>
         <source>Zoom out</source>
@@ -941,6 +941,26 @@
     <message>
         <source>Could not print the drawing. Check the printer and try again.</source>
         <translation>无法打印图形。请检查打印机后重试。</translation>
+    </message>
+    <message>
+        <source>Changes the preview zoom only, not the printed size.</source>
+        <translation>仅调整预览缩放，不改变实际打印尺寸。</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Saving PDF…</source>
+        <translation>正在保存 PDF…</translation>
+    </message>
+    <message>
+        <source>Could not save the PDF. Check the destination and try again.</source>
+        <translation>无法保存 PDF。请检查目标位置并重试。</translation>
+    </message>
+    <message>
+        <source>Use native PDF export to retain supported searchable text. Printer drivers may convert text to outlines.</source>
+        <translation>使用原生 PDF 导出可保留受支持的可检索文字。打印机驱动可能将文字转换为轮廓。</translation>
     </message>
 </context>
 <context>

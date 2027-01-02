@@ -1,6 +1,7 @@
 //! Native PDF text painting. The visible glyphs carry their Unicode cluster
 //! mapping in a real embedded CIDFontType2, with the original shaped position,
-//! rotation, color and page scale. Ordinary math glyphs remain outlines.
+//! rotation, color and page scale. Mapped math glyphs share the native PDF
+//! resource dictionary with the cubic CFF subsets.
 use super::{font::StaticSubset, rgb, stream};
 use crate::{labels::Text, messages as msg, publication::Sheet};
 use kurbo::{Affine, Shape};
@@ -12,6 +13,7 @@ use typeset::fonts::{FaceId, Glyph};
 pub(super) struct Fonts {
     faces: BTreeMap<(FaceId, u16), usize>,
     subsets: Vec<StaticSubset>,
+    pub math: super::math::MathFonts,
 }
 
 impl Fonts {
@@ -196,6 +198,9 @@ impl Fonts {
             objects.push(stream("", &font.unicode_cmap()));
             write!(resources, "/T{i} {id} 0 R ").unwrap();
         }
+        let (math_resources, math_objects) = self.math.objects(start + objects.len())?;
+        resources.push_str(&math_resources);
+        objects.extend(math_objects);
         if !resources.is_empty() {
             resources = format!("/Font << {resources}>> ");
         }

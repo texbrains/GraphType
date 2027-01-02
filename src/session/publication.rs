@@ -1,8 +1,16 @@
 //! Publication requests reuse the confirmed editor and display list.
 use super::{decode, Session};
 use base64::{engine::general_purpose::STANDARD, Engine};
-use graphtype::{messages as msg, DisplayList};
+use graphtype::{messages as msg, DisplayList, PdfPage};
+use serde::Deserialize;
 use serde_json::{json, Value};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PageRequest {
+    size: [f64; 2],
+    margins: [f64; 4],
+}
 
 impl Session {
     pub(super) fn export_request(&self, request: &Value) -> Result<Value, String> {
@@ -11,6 +19,10 @@ impl Session {
             .map(|v| v.as_str().ok_or_else(msg::unknown_format))
             .transpose()?
             .unwrap_or("svg");
+        let page = request.get("page");
+        if page.is_some() && (name != "pdf" || request.get("region").is_none()) {
+            return Err(msg::export_region().into());
+        }
         if let Some(region) = request.get("region") {
             let list = DisplayList::build_workspace(self.editor.current(), self.last.as_ref())?;
             let bounds = match region.as_str() {
@@ -22,8 +34,11 @@ impl Session {
             let width = request
                 .get("width")
                 .map(|w| decode::<f64>(w.clone()))
-                .transpose()?
-                .or_else(|| {
+                .transpose()?;
+            // A page request without width explicitly means fit to its
+            // printable area; document scale is chosen by the print UI.
+            let width = if page.is_none() {
+                width.or_else(|| {
                     self.editor
                         .current()
                         .document()
@@ -31,13 +46,23 @@ impl Session {
                         .as_ref()
                         .and_then(|s| s.mm_per_world_unit)
                         .map(|mm| (bounds[2] - bounds[0]) / list.frame.scale * mm * (96. / 25.4))
-                });
+                })
+            } else {
+                width
+            };
+            let page = page
+                .map(|value| {
+                    let request = decode::<PageRequest>(value.clone())?;
+                    PdfPage::new(bounds, width, request.size, request.margins)
+                })
+                .transpose()?;
             // Output enlargement changes the approximation error in
             // physical page space. Refine plot strokes without moving
             // chart labels or modifying editable inputs. The normal
             // export path still validates the original output width.
-            let quality = width
-                .map(|width| width / (bounds[2] - bounds[0]))
+            let quality = page
+                .map(PdfPage::scale)
+                .or_else(|| width.map(|width| width / (bounds[2] - bounds[0])))
                 .filter(|factor| factor.is_finite() && *factor > 1.)
                 .unwrap_or(1.);
             let list = if quality > 1. {
@@ -46,7 +71,9 @@ impl Session {
                 list
             };
             if matches!(name, "pdf" | "emf") {
-                let bytes = if name == "pdf" {
+                let bytes = if let Some(page) = page {
+                    list.pdf_page(page)?
+                } else if name == "pdf" {
                     list.pdf_region(bounds, width)?
                 } else {
                     list.emf_region(bounds, width)?

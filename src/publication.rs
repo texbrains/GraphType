@@ -2,6 +2,7 @@
 mod sheet;
 mod svg;
 use crate::messages as msg;
+pub use sheet::PdfPage;
 pub(crate) use sheet::Sheet;
 pub(crate) use svg::{svg, svg_in};
 

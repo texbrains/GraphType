@@ -1,9 +1,11 @@
 //! PDF 1.4, single page. An isolated form applies an object's opacity once,
 //! including where its fill overlaps its stroke or its arrowheads.
+mod cff;
 mod font;
+mod math;
 mod text;
 use super::{draw, msg, page_path, BezPath, Color, Node, PathEl, Stroke};
-use crate::publication::Sheet;
+use crate::publication::{PdfPage, Sheet};
 use crate::{labels, paint::Paint};
 use kurbo::Affine;
 use std::fmt::Write;
@@ -70,25 +72,102 @@ pub(crate) fn write_in<'a>(
     nodes: impl Iterator<Item = Node<'a>>,
     sheet: Sheet,
 ) -> Result<Vec<u8>, String> {
+    write_page(nodes, sheet, None)
+}
+
+/// Place the cropped drawing on a finite physical page. The same native
+/// geometry and text writer serves both ordinary export and printed PDF.
+pub(crate) fn write_page<'a>(
+    nodes: impl Iterator<Item = Node<'a>>,
+    sheet: Sheet,
+    page: Option<PdfPage>,
+) -> Result<Vec<u8>, String> {
     // Translate the geometry in Rust, then convert CSS pixels to points and
     // flip y in PDF. Page-local coordinates retain precision far off paper.
     let (w, h) = (sheet.width, sheet.height);
-    let (width, height) = (w * 0.75, h * 0.75);
-    let mut content = format!("0.75 0 0 -0.75 0 {height} cm\n1 j\n1 g 0 0 {w} {h} re f\n");
+    let [page_w, page_h] = page.map_or([w, h], |p| p.size);
+    let (width, height) = (page_w * 0.75, page_h * 0.75);
+    let mut content =
+        format!("0.75 0 0 -0.75 0 {height} cm\n1 j\n1 g 0 0 {page_w} {page_h} re f\n");
+    if let Some(page) = page {
+        let [x, y] = page.origin;
+        // A page clip alone would let ink outside the chosen region seep
+        // into the margins; clip in the local drawing's physical space.
+        writeln!(content, "q 1 0 0 1 {x} {y} cm 0 0 {w} {h} re W n").unwrap();
+    }
     let write_node = |out: &mut String, node: Node<'_>, fonts: &mut text::Fonts| {
         // Native text is real visible text, never a duplicate outline or
-        // hidden OCR layer. Mathematical shapes keep the exact path writer.
+        // hidden OCR layer. Mapped math glyphs are native cubic CFF text;
+        // unmapped glyphs and rules keep the exact path writer.
         if let Paint::Label(label) = node.0 {
             let origin = Affine::translate(node.1) * Affine::rotate(label.rotation.to_radians());
             for (layout, x, y) in &label.parts {
                 let layout_origin = origin * Affine::translate((*x, *y));
-                for piece in &layout.pieces {
+                let mut skip_next = false;
+                for (i, piece) in layout.pieces.iter().enumerate() {
+                    if std::mem::take(&mut skip_next) {
+                        continue;
+                    }
                     let color =
                         labels::opaque_color(piece.color.as_deref().unwrap_or(&label.color))?;
+                    // A CM negated equality comprises two real visible
+                    // characters at one position. ActualText identifies this
+                    // composed sign, not a duplicate hidden text layer.
+                    if let (None, [left], Some(next)) = (
+                        &piece.text,
+                        piece.paths.as_slice(),
+                        layout.pieces.get(i + 1),
+                    ) {
+                        if let (None, [right]) = (&next.text, next.paths.as_slice()) {
+                            if math::MathFonts::composed_neq(left, right, layout.math_font) {
+                                let next_color = labels::opaque_color(
+                                    next.color.as_deref().unwrap_or(&label.color),
+                                )?;
+                                let mut text = String::new();
+                                let a = fonts.math.write(
+                                    &mut text,
+                                    left,
+                                    layout_origin,
+                                    sheet,
+                                    color,
+                                    layout.math_font,
+                                )?;
+                                let b = fonts.math.write(
+                                    &mut text,
+                                    right,
+                                    layout_origin,
+                                    sheet,
+                                    next_color,
+                                    layout.math_font,
+                                )?;
+                                if a && b {
+                                    // Both may lie outside the crop; don't emit
+                                    // searchable content when neither has ink.
+                                    if !text.is_empty() {
+                                        out.push_str("/Span << /ActualText <FEFF2260> >> BDC\n");
+                                        out.push_str(&text);
+                                        out.push_str("EMC\n");
+                                    }
+                                    skip_next = true;
+                                    continue;
+                                }
+                            }
+                        }
+                    }
                     if let Some(text) = &piece.text {
                         fonts.write(out, text, layout_origin, sheet, color)?;
                     } else {
                         for p in &piece.paths {
+                            if fonts.math.write(
+                                out,
+                                p,
+                                layout_origin,
+                                sheet,
+                                color,
+                                layout.math_font,
+                            )? {
+                                continue;
+                            }
                             let transform = layout_origin
                                 * Affine::translate(p.origin)
                                 * Affine::scale_non_uniform(p.scale.0, p.scale.1);
@@ -138,6 +217,9 @@ pub(crate) fn write_in<'a>(
             write!(states, "/A{i} << /CA {alpha:.6} /ca {alpha:.6} >> ").expect("write to string");
             writeln!(content, "q /A{i} gs /F{i} Do Q").expect("write to string");
         }
+    }
+    if page.is_some() {
+        content.push_str("Q\n");
     }
     let (font_resources, font_objects) = fonts.objects(5 + forms.len())?;
     let forms=forms.into_iter().map(|(group_resources,group)|stream(&format!("/Type /XObject /Subtype /Form /BBox [0 0 {w} {h}] /Resources << {group_resources}{font_resources}>> /Group << /S /Transparency /I true /CS /DeviceRGB >> "),&group));

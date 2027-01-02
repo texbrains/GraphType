@@ -6,6 +6,11 @@
 #include <QAbstractItemView>
 #include <QStyleOptionSpinBox>
 #include <QStyleOptionComboBox>
+#include <QStyleOptionSlider>
+#include <QScrollBar>
+#include <QSplitter>
+#include <QTest>
+#include <QWheelEvent>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QLabel>
@@ -23,9 +28,116 @@ T *field(StyleEditor *dialog, const QString &name) {
     check(control && control->isVisible(), "Missing style control");
     return control;
 }
+
+void checkWorkspaceControls() {
+    // Exercise the actual application style, not a duplicate mock scrollbar.
+    // Keeping the thumb border inside the subcontrol preserves a large target.
+    QWidget surface;
+    surface.setAttribute(Qt::WA_DontShowOnScreen, QApplication::platformName() != "offscreen");
+    surface.resize(360, 260);
+    QScrollBar vertical(Qt::Vertical, &surface), horizontal(Qt::Horizontal, &surface);
+    vertical.setGeometry(8, 48, vertical.sizeHint().width(), 180);
+    horizontal.setGeometry(40, 220, 210, horizontal.sizeHint().height());
+    for (auto *bar : {&vertical, &horizontal}) {
+        bar->setRange(0, 10000);
+        bar->setPageStep(100);
+        bar->setFocusPolicy(Qt::StrongFocus);
+    }
+    QPushButton primary("Apply", &surface), secondary("Cancel", &surface), ghost("Fit", &surface);
+    primary.setProperty("uiRole", "primary");
+    ghost.setProperty("uiRole", "ghost");
+    primary.setGeometry(10, 8, 90, 32);
+    secondary.setGeometry(110, 8, 90, 32);
+    ghost.setGeometry(210, 8, 90, 32);
+    QSplitter splitter(Qt::Horizontal, &surface);
+    splitter.setHandleWidth(7);
+    splitter.addWidget(new QLabel("A"));
+    splitter.addWidget(new QLabel("B"));
+    splitter.setGeometry(40, 56, 280, 130);
+    splitter.setSizes({130, 130});
+    surface.show();
+    QApplication::processEvents();
+
+    auto sliderRect = [](QScrollBar *bar) {
+        QStyleOptionSlider option;
+        option.initFrom(bar);
+        option.orientation = bar->orientation();
+        if (option.orientation == Qt::Horizontal) option.state |= QStyle::State_Horizontal;
+        option.minimum = bar->minimum();
+        option.maximum = bar->maximum();
+        option.pageStep = bar->pageStep();
+        option.sliderPosition = bar->sliderPosition();
+        option.sliderValue = bar->value();
+        option.upsideDown = bar->invertedAppearance();
+        option.subControls = QStyle::SC_All;
+        return bar->style()->subControlRect(QStyle::CC_ScrollBar, &option, QStyle::SC_ScrollBarSlider, bar);
+    };
+    auto drag = [&](QScrollBar *bar) {
+        const bool vert = bar->orientation() == Qt::Vertical;
+        const auto rect = sliderRect(bar);
+        check((vert ? rect.width() : rect.height()) >= 14 &&
+              (vert ? rect.height() : rect.width()) >= 28, "Scrollbar thumb has an undersized hit target");
+        const QPoint from = vert ? QPoint(rect.left() + 1, rect.center().y())
+                                 : QPoint(rect.center().x(), rect.top() + 1);
+        const QPoint to = from + (vert ? QPoint(0, 30) : QPoint(30, 0));
+        mouse(bar, QEvent::MouseButtonPress, from);
+        mouse(bar, QEvent::MouseMove, to);
+        mouse(bar, QEvent::MouseButtonRelease, to);
+        check(bar->value() > 0, "Scrollbar drag from the thumb edge was lost");
+    };
+    drag(&vertical);
+    drag(&horizontal);
+    auto previous = vertical.value();
+    QTest::keyClick(&vertical, Qt::Key_Down);
+    check(vertical.value() > previous, "Scrollbar lost native keyboard scrolling");
+    previous = vertical.value();
+    QWheelEvent wheel(vertical.rect().center(), vertical.mapToGlobal(vertical.rect().center()), {},
+                      QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(&vertical, &wheel);
+    check(vertical.value() > previous, "Scrollbar lost native wheel scrolling");
+    check(splitter.handle(1)->width() >= 7, "Splitter visual rule has an undersized hit target");
+
+    auto sample = [](QWidget *widget, QPointF p) {
+        const auto pixmap = widget->grab();
+        return pixmap.toImage().pixelColor((p * pixmap.devicePixelRatio()).toPoint());
+    };
+    // Sample above the text: the three semantic variants are distinguishable
+    // before focus, without interpreting a whole-window golden image.
+    const auto emphasis = sample(&primary, {primary.width() / 2., 5.});
+    const auto outline = sample(&secondary, {secondary.width() / 2., 0.});
+    const auto unobtrusive = sample(&ghost, {ghost.width() / 2., 0.});
+    check(emphasis.blue() > emphasis.red() + 80 && qGray(outline.rgb()) < 200 &&
+          (unobtrusive.alpha() < 32 || qGray(unobtrusive.rgb()) > 225), "Primary, secondary and ghost controls have indistinct states");
+    QSignalSpy clicked(&ghost, &QPushButton::clicked);
+    ghost.setFocus();
+    QTest::keyClick(&ghost, Qt::Key_Space);
+    check(clicked.count() == 1, "Ghost control no longer supports keyboard activation");
+    ghost.setEnabled(false);
+    QTest::keyClick(&ghost, Qt::Key_Space);
+    check(clicked.count() == 1, "Disabled ghost control can still activate");
+    surface.hide();
+}
+
+bool visibleGlyph(QWidget *control, QRect target) {
+    const auto image = control->grab();
+    const auto pixels = image.toImage();
+    const auto dpr = image.devicePixelRatio();
+    // Exclude the subcontrol border: an arrow region with only a blank
+    // background must fail, even when hit testing still opens the popup.
+    target.adjust(4, 2, -4, -2);
+    auto bounds = QRectF(target.topLeft() * dpr, QSizeF(target.size()) * dpr).toAlignedRect()
+                      .intersected(pixels.rect());
+    for (int y = bounds.top(); y <= bounds.bottom(); ++y)
+        for (int x = bounds.left(); x <= bounds.right(); ++x)
+            if (qGray(pixels.pixel(x, y)) < 190)
+                return true;
+    return false;
+}
+
 }
 
 void checkStyles() {
+    checkWorkspaceControls();
     Studio studio;
     studio.setAttribute(Qt::WA_DontShowOnScreen);
     studio.show();
@@ -101,6 +213,8 @@ void checkStyles() {
     };
     const auto up = width->style()->subControlRect(QStyle::CC_SpinBox, &spin, QStyle::SC_SpinBoxUp, width);
     const auto down = width->style()->subControlRect(QStyle::CC_SpinBox, &spin, QStyle::SC_SpinBoxDown, width);
+    check(up.width() >= 18 && down.width() >= 18 && visibleGlyph(width, up) && visibleGlyph(width, down),
+          "The native spin arrows are invisible or too small");
     clickPart(width, up);
     check(width->value() > originalWidth, "Native increment arrow does not respond");
     clickPart(width, down);
@@ -115,6 +229,7 @@ void checkStyles() {
     combo.initFrom(dash);
     combo.rect = dash->rect();
     const auto drop = dash->style()->subControlRect(QStyle::CC_ComboBox, &combo, QStyle::SC_ComboBoxArrow, dash);
+    check(drop.width() >= 18 && visibleGlyph(dash, drop), "The native combo arrow is invisible or too small");
     clickPart(dash, drop);
     QApplication::processEvents();
     check(dash->view()->isVisible(), "Native combo arrow does not open its choices");

@@ -39,6 +39,7 @@ QLabel *label(const QString &text, const QString &role = {}) {
 QPushButton *iconButton(Icons::Shape shape, const QString &id, const QString &title) {
     auto *button = new QPushButton;
     button->setObjectName(id);
+    button->setProperty("iconOnly", true);
     button->setIcon(Icons::get(shape));
     button->setIconSize({17, 17});
     button->setAccessibleName(title);
@@ -80,8 +81,10 @@ Inspector::Inspector(QWidget *parent)
     groupActions->setContentsMargins(0, 0, 0, 0);
     auto *expand = new QPushButton(tr("Expand all"));
     expand->setObjectName("expandObjectGroups");
+    expand->setProperty("uiRole", "ghost");
     auto *collapse = new QPushButton(tr("Collapse all"));
     collapse->setObjectName("collapseObjectGroups");
+    collapse->setProperty("uiRole", "ghost");
     groupActions->addWidget(expand);
     groupActions->addWidget(collapse);
     groupActions->addStretch();
@@ -158,8 +161,10 @@ Inspector::Inspector(QWidget *parent)
     foldActions->setContentsMargins(12, 0, 12, 0);
     auto *fold = new QPushButton(tr("Fold all"));
     fold->setObjectName("foldSource");
+    fold->setProperty("uiRole", "ghost");
     auto *unfold = new QPushButton(tr("Unfold all"));
     unfold->setObjectName("unfoldSource");
+    unfold->setProperty("uiRole", "ghost");
     foldActions->addWidget(fold);
     foldActions->addWidget(unfold);
     auto *wrap = new QCheckBox(tr("Wrap"));
@@ -181,6 +186,7 @@ Inspector::Inspector(QWidget *parent)
     actions->setContentsMargins(12, 0, 12, 0);
     restore->setObjectName("restore");
     apply->setObjectName("apply");
+    apply->setProperty("uiRole", "primary");
     actions->addWidget(restore);
     actions->addStretch();
     actions->addWidget(apply);
@@ -272,6 +278,7 @@ void Inspector::buildProperties() {
         const QColor color(hex);
         auto *button = new QPushButton;
         button->setObjectName("swatch");
+        button->setProperty("iconOnly", true);
         button->setFixedSize(27, 30);
         button->setIconSize({25, 25});
         button->setAccessibleName(tr("Set color to %1").arg(hex));
@@ -325,17 +332,14 @@ void Inspector::buildProperties() {
     auto *reading = new QHBoxLayout;
     reading->addWidget(measure, 1);
     addMeasurement = new QPushButton(Icons::get(Icons::Measure), tr("Add label"));
+    addMeasurement->setObjectName("addMeasurement");
     addMeasurement->setAccessibleName(tr("Add measurement label"));
     reading->addWidget(addMeasurement);
     grid->addLayout(reading, 2, 1);
     auto *actions = new QHBoxLayout;
     editStyleButton = new QPushButton(tr("Style…"));
     editStyleButton->setAccessibleName(tr("Edit object style"));
-    editStyleButton->setStyleSheet(R"(
-        QPushButton { background: #f4f6fa; color: #254fae; font-size: 13px; min-height: 21px; }
-        QPushButton:hover { background: #e7eeff; }
-        QPushButton:disabled { background: #f6f7f9; color: #8b92a0; }
-    )");
+    editStyleButton->setObjectName("editStyle");
     actions->addWidget(editStyleButton);
     locate = new QPushButton;
     locate->setObjectName("locate");
@@ -346,11 +350,7 @@ void Inspector::buildProperties() {
     arrangeButton = new QPushButton(tr("Align and distribute"));
     arrangeButton->setObjectName("arrangeObjects");
     arrangeButton->setAccessibleName(arrangeButton->text());
-    arrangeButton->setStyleSheet(R"(
-        QPushButton { background: #f4f6fa; color: #254fae; font-size: 13px; min-height: 21px; }
-        QPushButton:hover { background: #e7eeff; }
-        QPushButton:disabled { background: #f6f7f9; color: #8b92a0; }
-    )");
+
     arrangeButton->hide();
     details->addWidget(arrangeButton);
 }

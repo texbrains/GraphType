@@ -44,8 +44,7 @@ public:
         resize(530, 402);
         setStyleSheet(R"(
             QDialog { background: white; }
-            QLineEdit { padding: 10px; border: 1px solid #dce0e7; border-radius: 7px; font-size: 16px; }
-            QLineEdit:focus { border-color: #6590fb; }
+            QLineEdit { padding: 8px; font-size: 16px; }
             QListWidget { border: 0; background: white; outline: 0; }
             QListWidget::item { height: 36px; padding: 0 10px; border-radius: 6px; }
             QListWidget::item:hover { background: #f4f6fa; }

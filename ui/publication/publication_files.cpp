@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 namespace {
@@ -176,12 +177,34 @@ void Studio::printDrawing() {
             ? QPageLayout::Landscape : QPageLayout::Portrait);
         printer.setDocName(path.isEmpty() ? "GraphType" : QFileInfo(path).completeBaseName());
         const auto publication = session.document()["publication"].toObject();
+        struct NativePrintState {
+            bool inFlight = false;
+            bool dialogClosed = false;
+        };
+        auto state = std::make_shared<NativePrintState>();
+        PrintPreview::PdfRequest requestPdf = [step, state](const QJsonObject &command, PrintPreview::PdfReply done) {
+            if (!step.current())
+                return;
+            state->inFlight = true;
+            step.request(command, [step, state, done = std::move(done)](const QJsonObject &reply) {
+                state->inFlight = false;
+                if (state->dialogClosed) {
+                    // The modal preview can be cancelled while generating PDF.
+                    // Consume that reply before dispatching the next queued job.
+                    step.finish(false);
+                    return;
+                }
+                done(reply);
+            });
+        };
         PrintPreview preview(this, *canvas, printer, region, 0.,
                              publication["mmPerWorldUnit"].toDouble(),
-                             {path, recoveredFrom.value_or(QString())});
+                             {path, recoveredFrom.value_or(QString())}, std::move(requestPdf));
         connect(&session, &Session::interrupted, &preview, &QDialog::reject);
         const bool printed = preview.exec() == QDialog::Accepted && step.current();
-        step.finish(printed);
+        state->dialogClosed = true;
+        if (!state->inFlight)
+            step.finish(printed);
     });
 }
 

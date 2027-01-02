@@ -67,6 +67,7 @@ QWidget *Studio::createHeader() {
 
     auto *file = new QPushButton(tr("File"));
     file->setObjectName("file");
+    file->setProperty("uiRole", "ghost");
     auto *menu = new QMenu(file);
     menu->addActions({commands.newFile, commands.open, commands.appendDrawing, commands.examples, commands.recover});
     if (commands.fileAssociation->isVisible())
@@ -151,6 +152,7 @@ QWidget *Studio::createHeader() {
     bindButton(iconButton(right, side->objectName(), side->text(), side->icon()), side);
     separator(right);
     auto *exportButton = new QPushButton(commands.exportDrawing->icon(), commands.exportDrawing->text());
+    exportButton->setProperty("uiRole", "primary");
     bindButton(exportButton, commands.exportDrawing);
     connect(commands.exportDrawing, &QAction::changed, exportButton, [this, exportButton] { exportButton->setText(commands.exportDrawing->text()); });
     right->addWidget(exportButton);
@@ -222,6 +224,7 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     body->setSpacing(0);
     body->addWidget(createTools());
     auto *split = new QSplitter;
+    split->setHandleWidth(7);
     split->addWidget(canvas);
     split->addWidget(panel);
     split->setChildrenCollapsible(false);
@@ -258,6 +261,7 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     status->addWidget(summary);
     separator(status);
     auto *zoom = new QPushButton("100%");
+    zoom->setProperty("uiRole", "ghost");
     zoom->setAccessibleName(commands.resetView->text());
     bindButton(zoom, commands.resetView);
     connect(commands.resetView, &QAction::changed, zoom, [this, zoom] { zoom->setAccessibleName(commands.resetView->text()); });
@@ -271,6 +275,7 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     preview->setToolButtonStyle(Qt::ToolButtonTextOnly);
     status->addWidget(preview);
     auto *fit = new QPushButton(commands.fitView->icon(), commands.fitView->text());
+    fit->setProperty("uiRole", "ghost");
     bindButton(fit, commands.fitView);
     connect(commands.fitView, &QAction::changed, fit, [this, fit] { fit->setText(commands.fitView->text()); });
     status->addWidget(fit);

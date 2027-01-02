@@ -54,17 +54,11 @@ StyleEditor::StyleEditor(const QString &name, const QString &kind, const QJsonOb
     setStyleSheet(R"(
         QDialog#styleEditor { background: white; }
         QLabel { color: #535967; }
-        QLineEdit#color, QLineEdit#fill {
-            background: #f6f7fa; border: 1px solid #e1e4eb; border-radius: 6px;
-            min-height: 30px; padding-left: 8px;
-        }
-        QLineEdit#color:focus, QLineEdit#fill:focus { border-color: #85a5f8; }
         QSlider::groove:horizontal { height: 4px; background: #e1e4eb; border-radius: 2px; }
         QSlider::sub-page:horizontal { background: #3265ed; border-radius: 2px; }
         QSlider::handle:horizontal {
             background: #fff; border: 2px solid #3265ed; border-radius: 7px; width: 10px; margin: -5px 0;
         }
-        QLineEdit#color:disabled, QLineEdit#fill:disabled { color: #858b98; }
     )");
 
     auto *body = new QVBoxLayout(this);
@@ -262,6 +256,7 @@ StyleEditor::StyleEditor(const QString &name, const QString &kind, const QJsonOb
     cancel->setObjectName("cancelStyle");
     buttons->addButton(apply, QDialogButtonBox::AcceptRole);
     apply->setObjectName("apply");
+    apply->setProperty("uiRole", "primary");
     apply->setDefault(true);
     apply->setEnabled(false);
     body->addWidget(buttons);

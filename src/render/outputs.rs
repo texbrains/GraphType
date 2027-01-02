@@ -109,6 +109,13 @@ impl DisplayList {
         crate::vector::pdf_in(Self::region_parts(&nodes), sheet)
     }
 
+    /// Publish the same finite crop on a physical paper with margins.
+    pub fn pdf_page(&self, page: publication::PdfPage) -> Result<Vec<u8>, String> {
+        self.check_publication()?;
+        let nodes = self.region_nodes(page.sheet.bounds);
+        crate::vector::pdf_page(Self::region_parts(&nodes), page.sheet, Some(page))
+    }
+
     pub fn emf_region(&self, bounds: Bounds, width: Option<f64>) -> Result<Vec<u8>, String> {
         self.check_publication()?;
         let sheet = publication::Sheet::new(bounds, width)?;

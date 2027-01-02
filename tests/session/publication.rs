@@ -128,3 +128,63 @@ fn document_publication_scale_survives_history_and_reopen_and_controls_region_ex
     );
     app.finish();
 }
+
+#[test]
+fn native_pdf_page_centers_clips_and_preserves_scale_and_session() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut app = Client::start("--session", None);
+    let opened = app.request(json!({
+        "op":"apply",
+        "source":"A=(0,0)\nB=(4,2)\ns=segment(A,B)\nC=(2,1)\ncaption=text(C,\"Native PDF 中文\")"
+    }));
+    assert_eq!(opened["ok"], true);
+    let snapshot = app.request(json!({"op":"inspect"}));
+    let region = [0, 0, 900, 450];
+    let page = json!({"size":[800,600],"margins":[20,40,60,80]});
+    let export = |app: &mut Client, width: Option<f64>, paper: Value| {
+        let mut cmd = json!({"op":"export","format":"pdf","region":region,"page":paper});
+        if let Some(width) = width {
+            cmd["width"] = json!(width);
+        }
+        let reply = app.request(cmd);
+        assert_eq!(reply["ok"], true, "{reply}");
+        String::from_utf8(STANDARD.decode(reply["base64"].as_str().unwrap()).unwrap()).unwrap()
+    };
+    let fit = export(&mut app, None, page.clone());
+    // Printable area 720 x 480 CSS pixels. The 2:1 crop fits at 720 x 360
+    // and centers vertically at y=100 (top margin 40 plus 60).
+    assert!(fit.contains("/MediaBox [0 0 600 450]"));
+    assert!(fit.contains("1 0 0 1 20 100 cm 0 0 720 360 re W n"));
+    assert!(fit.contains("/ToUnicode") && fit.contains("BT"));
+    let fixed = export(&mut app, Some(400.), page.clone());
+    assert!(fixed.contains("/MediaBox [0 0 600 450]"));
+    assert!(fixed.contains("1 0 0 1 180 180 cm 0 0 400 200 re W n"));
+
+    let normal = app.request(json!({"op":"export","format":"pdf","region":region,"width":400}));
+    let normal =
+        String::from_utf8(STANDARD.decode(normal["base64"].as_str().unwrap()).unwrap()).unwrap();
+    assert!(normal.contains("/MediaBox [0 0 300 150]"));
+    assert!(!normal.contains(" re W n"));
+    for bad in [
+        json!({"op":"export","format":"pdf","page":page}),
+        json!({"op":"export","format":"emf","page":page,"region":region}),
+        json!({"op":"export","format":"pdf","page":page,"region":region,"width":721}),
+        json!({"op":"export","format":"pdf","page":page,"region":region,"width":0}),
+        json!({"op":"export","format":"pdf","page":{"size":[800,600],"margins":[-1,0,0,0]},"region":region}),
+        json!({"op":"export","format":"pdf","page":{"size":[800,600],"margins":[0,300,0,300]},"region":region}),
+        json!({"op":"export","format":"pdf","page":{"size":[0,600],"margins":[0,0,0,0]},"region":region}),
+        json!({"op":"export","format":"pdf","page":{"size":[800,600],"margins":[0,0,0]},"region":region}),
+        json!({"op":"export","format":"pdf","page":page,"region":[1,0,1,1]}),
+    ] {
+        assert_eq!(app.request(&bad)["ok"], false, "{bad}");
+    }
+    let after = app.request(json!({"op":"inspect"}));
+    assert_eq!(after["document"], snapshot["document"]);
+    assert_eq!(after["revision"], snapshot["revision"]);
+    let scaled = app.request(json!({"op":"publicationScale","publication":{"mmPerWorldUnit":0.5}}));
+    assert_eq!(scaled["ok"], true);
+    // Fit explicitly supersedes any saved model scale; the UI sends width
+    // itself when the user selects document or fixed physical scale.
+    assert_eq!(export(&mut app, None, page), fit);
+    app.finish();
+}

@@ -6,7 +6,7 @@ mod pdf;
 mod tests;
 
 pub(crate) use emf::{write as emf, write_in as emf_in};
-pub(crate) use pdf::{write as pdf, write_in as pdf_in};
+pub(crate) use pdf::{write as pdf, write_in as pdf_in, write_page as pdf_page};
 
 use crate::{labels, messages as msg, paint::Paint, Point, Style};
 use kurbo::{Affine, BezPath, Circle, PathEl, QuadBez, Shape};

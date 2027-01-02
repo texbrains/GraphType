@@ -43,7 +43,7 @@ Select a circle and press <kbd>F4</kbd> to find its declaration. Click a declara
 <td width="50%" valign="top">
 <a href="docs/assets/circles.svg"><img src="docs/assets/formats.svg" width="100%" alt="Save and export"></a><br>
 <b>Save and export</b><br>
-Save the editable drawing as a native `.gtype` (UTF-8 JSON). Print from a single in-app device and page preview, or export PDF (searchable native text with embedded TrueType subsets; math outlines), EMF or TikZ. A drawing can use Computer Modern or Times math typography. For <a href="docs/development.md#publication-from-a-desktop-session">SVG</a>, choose text outlines, editable text or embedded font subsets.
+Save the editable drawing as a native `.gtype` (UTF-8 JSON). Print from a single in-app device and page preview, save a native page PDF, or export PDF (searchable ordinary text and supported mathematical glyphs with embedded TrueType and CID CFF subsets), EMF or TikZ. A drawing can use Computer Modern or Times math typography. For <a href="docs/development.md#publication-from-a-desktop-session">SVG</a>, choose text outlines, editable text or embedded font subsets.
 </td>
 <td width="50%" valign="top">
 <a href="docs/development.md#mcp"><img src="docs/assets/preview.svg" width="100%" alt="MCP server"></a><br>

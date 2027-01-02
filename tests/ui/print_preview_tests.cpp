@@ -24,13 +24,122 @@
 #include <cmath>
 #include <filesystem>
 
+namespace {
+// Delay the real Rust PDF reply, exercising Studio's nested modal loop and
+// request serialization without replacing its publication engine or canvas.
+class PrintDelayEngine final : public Engine {
+public:
+    struct Response {
+        quint64 generation, ticket;
+        QJsonObject object;
+    };
+
+    PrintDelayEngine() : backend(makeEngine()) {
+        connect(backend.get(), &Engine::reply, this, [this](quint64 generation, quint64 ticket, const QJsonObject &object) {
+            if (ticket == printTicket)
+                held = Response{generation, ticket, object};
+            else
+                emit reply(generation, ticket, object);
+        });
+        connect(backend.get(), &Engine::lost, this, &Engine::lost);
+    }
+
+    void send(quint64 generation, quint64 ticket, const QJsonObject &command) override {
+        if (command["op"] == "export" && command.contains("page"))
+            printTicket = ticket;
+        backend->send(generation, ticket, command);
+    }
+
+    void release() {
+        check(held.has_value(), "Missing delayed native print response");
+        const auto response = std::exchange(held, std::nullopt).value();
+        emit reply(response.generation, response.ticket, response.object);
+    }
+
+    std::optional<Response> held;
+private:
+    std::unique_ptr<Engine> backend;
+    quint64 printTicket = 0;
+};
+
+void checkCancelNativePrintInFlight(const QString &source, QTemporaryDir &folder) {
+    auto backend = std::make_unique<PrintDelayEngine>();
+    auto *engine = backend.get();
+    Studio studio(std::move(backend));
+    studio.setAttribute(Qt::WA_DontShowOnScreen, QApplication::platformName() != "offscreen");
+    studio.show();
+    waitIdle(studio);
+    auto *editor = studio.findChild<QPlainTextEdit *>();
+    editor->setPlainText(source);
+    editor->setFocus();
+    ctrlEnter(editor);
+    waitIdle(studio);
+
+    const auto pdf = folder.filePath("delayed-cancel.pdf");
+    bool opened = false, chose = false, cancelled = false;
+    QTimer driver;
+    driver.setInterval(20);
+    QObject::connect(&driver, &QTimer::timeout, &studio, [&] {
+        auto *modal = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+        if (!modal)
+            return;
+        if (auto *save = qobject_cast<QFileDialog *>(modal)) {
+            if (chose)
+                return;
+            check(save->objectName() == "printedPdfFile", "Unexpected delayed PDF chooser");
+            const QFileInfo chosen(pdf);
+            save->setDirectory(chosen.absolutePath());
+            auto *filename = save->findChild<QLineEdit *>("fileNameEdit");
+            auto *buttons = save->findChild<QDialogButtonBox *>();
+            auto *submit = buttons ? buttons->button(QDialogButtonBox::Save) : nullptr;
+            check(filename && submit, "Missing delayed print path");
+            filename->setText(chosen.fileName());
+            chose = true;
+            QTimer::singleShot(0, submit, &QPushButton::click);
+        } else {
+            check(modal->objectName() == "printPreviewDialog", "Unexpected delayed print preview");
+            auto *action = modal->findChild<QPushButton *>("previewPrint");
+            check(action, "Missing delayed print action");
+            if (!opened) {
+                opened = true;
+                auto *dest = modal->findChild<QComboBox *>("printDestination");
+                dest->setCurrentIndex(dest->count() - 1);
+                QTimer::singleShot(0, action, &QPushButton::click);
+            } else if (engine->held) {
+                check(!action->isEnabled() && engine->held->object["ok"].toBool(),
+                      "Generation was not locked or the real native PDF request failed");
+                cancelled = true;
+                modal->reject();
+            }
+        }
+    });
+    QTimer timeout;
+    timeout.setSingleShot(true);
+    QObject::connect(&timeout, &QTimer::timeout, &studio, [] { qFatal("Delayed native print cancellation timed out"); });
+    timeout.start(15000);
+    driver.start();
+    studio.findChild<QAction *>("print")->trigger();
+    driver.stop();
+    timeout.stop();
+    check(opened && chose && cancelled && engine->held && !studio.idle() && !QFile::exists(pdf),
+          "Cancelling a native PDF in flight did not preserve the pending session request");
+    std::optional<bool> saved;
+    studio.saveFile(folder.filePath("after-delayed-print.gtype"), [&](bool ok) { saved = ok; });
+    check(!saved.has_value(), "A queued operation bypassed the pending native PDF reply");
+    engine->release();
+    waitIdle(studio);
+    check(saved == true && editor->toPlainText() == source && !QFile::exists(pdf),
+          "Cancelled native PDF reply wrote a file or broke the next queued operation");
+}
+}
+
 void checkPrintPreview() {
     Studio studio;
     studio.setAttribute(Qt::WA_DontShowOnScreen, QApplication::platformName() != "offscreen");
     studio.show();
     waitIdle(studio);
     auto *editor = studio.findChild<QPlainTextEdit *>();
-    editor->setPlainText("A=(0,0)\nB=(4,2)\ns=segment(A,B)");
+    editor->setPlainText("A=(0,0)\nB=(4,2)\ns=segment(A,B)\ncaption=text(A,\"Native print fixture 中文\")");
     editor->setFocus();
     ctrlEnter(editor);
     waitIdle(studio);
@@ -46,7 +155,22 @@ void checkPrintPreview() {
     printer.setPageSize(QPageSize(QPageSize::A4));
     printer.setPageOrientation(QPageLayout::Portrait);
     constexpr double width = 85. / (25.4 / 96.);
-    PrintPreview dialog(&studio, *canvas, printer, region, width);
+    // Standalone dialog tests still use the same real native engine as
+    // Studio. The end-to-end action below tests Studio's modal queue.
+    Session reference;
+    check(request(reference, {{"op", "apply"}, {"source", source}})["ok"].toBool(),
+          "Could not prepare reference print document");
+    QJsonObject pdfCommand;
+    PrintPreview::PdfRequest nativeRequest = [&](const QJsonObject &command, PrintPreview::PdfReply done) {
+        pdfCommand = command;
+        reference.enqueue([command, done = std::move(done)](Session::Step step) {
+            step.request(command, [step, done](const QJsonObject &reply) {
+                done(reply);
+                step.finish(reply["ok"].toBool());
+            });
+        });
+    };
+    PrintPreview dialog(&studio, *canvas, printer, region, width, 0., {}, nativeRequest);
     dialog.setAttribute(Qt::WA_DontShowOnScreen, QApplication::platformName() != "offscreen");
     dialog.show();
     QApplication::processEvents();
@@ -59,6 +183,27 @@ void checkPrintPreview() {
     const bool chinese = QLocale().language() == QLocale::Chinese;
     check(dialog.windowTitle() == (chinese ? "打印预览" : "Print preview"),
           "Print preview did not use the active language");
+    auto *fitPage = dialog.findChild<QPushButton *>("printFitPage");
+    auto *zoomIn = dialog.findChild<QPushButton *>("printZoomIn");
+    auto *zoomOut = dialog.findChild<QPushButton *>("printZoomOut");
+    const auto zoomDisplay = dialog.findChild<QLabel *>("printZoomPercent");
+    const auto cancelButton = dialog.findChild<QPushButton *>("printCancel");
+    check(fitPage && zoomIn && zoomOut && zoomDisplay && cancelButton
+          && fitPage->text() == (chinese ? "适合整页" : "Fit page")
+          && cancelButton->text() == (chinese ? "取消" : "Cancel"),
+          "Preview zoom or cancel labels are not localized");
+    const auto pageZoom = preview->zoomFactor();
+    check(!fitPage->isEnabled() && !zoomDisplay->text().isEmpty(),
+          "A fitted print preview must disable the fit action and show its zoom");
+    zoomIn->click();
+    check(preview->zoomFactor() > pageZoom && fitPage->isEnabled() && dialog.drawingWidth() == width,
+          "Zoom in must change only the preview and allow fitting again");
+    zoomOut->click();
+    check(dialog.drawingWidth() == width && fitPage->isEnabled(), "Zoom out changed the physical width");
+    fitPage->click();
+    check(!fitPage->isEnabled() && preview->zoomMode() == QPrintPreviewWidget::FitInView
+          && std::abs(preview->zoomFactor() - pageZoom) < 0.01 && dialog.drawingWidth() == width,
+          "Fit page did not restore the page preview independently of physical size");
 
     auto *physical = dialog.findChild<QDoubleSpinBox *>("printWidth");
     physical->setValue(1000.);
@@ -108,16 +253,49 @@ void checkPrintPreview() {
     // print dialog. A preselected file simulates the confirmed save path.
     dialog.show();
     print->click();
-    check(dialog.result() == QDialog::Accepted, "Direct PDF print failed");
+    waitFor([&] { return dialog.result() == QDialog::Accepted; }, "Direct native PDF print failed");
+    check(pdfCommand["op"] == "export" && pdfCommand["format"] == "pdf"
+          && pdfCommand["page"].isObject() && std::abs(pdfCommand["width"].toDouble() - width) < 0.01,
+          "Printed PDF request did not preserve the native publication width and page");
     QFile file(printer.outputFileName());
     check(file.open(QIODevice::ReadOnly), "Missing print PDF");
     const auto pdf = file.readAll();
-    check(pdf.startsWith("%PDF-"), "Invalid printer PDF");
+    check(pdf.startsWith("%PDF-") && pdf.contains("/ToUnicode") && pdf.contains("BT")
+          && pdf.contains(" re W n"),
+          "Native printed PDF did not retain searchable text and drawing-region clipping");
     const auto match = QRegularExpression(R"(/MediaBox\s*\[\s*0\s+0\s+([0-9.]+)\s+([0-9.]+)\s*\])")
         .match(QString::fromLatin1(pdf));
     check(match.hasMatch() && std::abs(match.captured(1).toDouble() - 842.) < 2.
               && std::abs(match.captured(2).toDouble() - 595.) < 2.,
           "Printer PDF page size differs from preview landscape A4");
+
+    // Cancellation while native generation is in flight must discard the
+    // response. Rejected responses must reopen the same preview for retry.
+    {
+        QPrinter pendingPrinter(QPrinter::HighResolution);
+        pendingPrinter.setOutputFormat(QPrinter::PdfFormat);
+        pendingPrinter.setPageSize(QPageSize(QPageSize::A4));
+        const auto pendingPath = folder.filePath("cancelled-native.pdf");
+        pendingPrinter.setOutputFileName(pendingPath);
+        PrintPreview::PdfReply held;
+        PrintPreview pending(&studio, *canvas, pendingPrinter, region, 0., 0., {},
+            [&](const QJsonObject &, PrintPreview::PdfReply done) { held = std::move(done); });
+        pending.show();
+        QApplication::processEvents();
+        auto *save = pending.findChild<QPushButton *>("previewPrint");
+        save->click();
+        check(bool(held) && !save->isEnabled(), "Native PDF request did not lock duplicate saves");
+        held({{"ok", false}, {"error", "fixture failure"}});
+        check(pending.isVisible() && save->isEnabled() && pendingPrinter.outputFileName().isEmpty()
+              && pending.findChild<QLabel *>("printStatus")->text() == "fixture failure"
+              && !QFile::exists(pendingPath), "Native PDF error did not leave preview retryable");
+        pendingPrinter.setOutputFileName(pendingPath);
+        save->click();
+        check(bool(held) && !save->isEnabled(), "PDF retry could not be requested");
+        pending.reject();
+        held({{"ok", true}, {"base64", QString::fromLatin1(pdf.toBase64())}});
+        check(!QFile::exists(pendingPath), "Cancelled native PDF reply wrote a file");
+    }
 
     // Fixed publication scale is an actual selectable print mode, not a
     // one-time width copied from a previous dialog.
@@ -223,7 +401,9 @@ void checkPrintPreview() {
     check(sawPreview, "Studio print action did not open the preview");
     check(sawSave, "Studio print action did not request the exact PDF destination");
     check(direct.open(QIODevice::ReadOnly), "Studio print action did not write the confirmed PDF filename");
-    check(direct.read(5) == "%PDF-", "Studio print output was not a PDF");
+    const auto directBytes = direct.readAll();
+    check(directBytes.startsWith("%PDF-") && directBytes.contains("/ToUnicode") && directBytes.contains(" re W n"),
+          "Studio printed PDF did not use the native searchable publication engine");
     check(editor->toPlainText() == source && studio.isWindowModified() == modified,
           "Studio print action changed the drawing");
 
@@ -276,6 +456,8 @@ void checkPrintPreview() {
     cancelSave.stop();
     timeout.stop();
     check(sawCancelledSave && returnedToPreview, "Cancelled filename did not return to print preview");
+
+    checkCancelNativePrintInFlight(source, folder);
 
     // A real Studio print action must not overwrite its native file, even
     // when the system's ordinary overwrite confirmation was accepted.

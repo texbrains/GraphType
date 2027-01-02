@@ -28,7 +28,7 @@ pub use measurement::{Measurement, Quantity, Unit};
 pub use model::{
     ArrangeMode, Clipboard, Document, Edit, Editor, Item, MathFont, PublicationScale, Scene,
 };
-pub use publication::Format;
+pub use publication::{Format, PdfPage};
 pub use render::{render, DisplayList, Graphic, Handle, HiddenPoint, Picture};
 pub use style::{ArrowStyle, Dash, Style, StyleEdit};
 pub use syntax::{Declaration, GeometryAccessor, Kind};

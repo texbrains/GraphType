@@ -400,6 +400,7 @@ public:
         auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel | QDialogButtonBox::Ok);
         auto *insert = buttons->button(QDialogButtonBox::Ok);
         insert->setObjectName("mathInsert");
+        insert->setProperty("uiRole", "primary");
         insert->setText(Studio::tr("Insert"));
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
         connect(buttons, &QDialogButtonBox::accepted, this, [this] {

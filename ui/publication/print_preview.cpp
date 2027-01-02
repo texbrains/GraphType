@@ -6,7 +6,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
-#include <QFile>
+#include <QJsonArray>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -17,12 +17,12 @@
 #include <QPageLayout>
 #include <QPrintPreviewWidget>
 #include <QPrinterInfo>
+#include <QPointer>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QSpinBox>
-#include <QTemporaryFile>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -45,10 +45,10 @@ QDoubleSpinBox *number(const QString &id, double min, double max, int decimals =
 
 PrintPreview::PrintPreview(QWidget *parent, const Canvas &canvas, QPrinter &printer,
                            QRectF requestedRegion, double requestedWidth, double documentMm,
-                           QStringList protectedPaths)
+                           QStringList protectedPaths, PdfRequest requestPdf)
     : QDialog(parent), canvas(canvas), printer(printer), automaticRegion(requestedRegion),
       viewportRegion(canvas.visibleBounds()), region(requestedRegion), mmPerWorldUnit(documentMm),
-      protectedNativePaths(std::move(protectedPaths)) {
+      protectedNativePaths(std::move(protectedPaths)), requestPdf(std::move(requestPdf)) {
     setObjectName("printPreviewDialog");
     setWindowTitle(tr("Print preview"));
     resize(1120, 800);
@@ -70,6 +70,7 @@ PrintPreview::PrintPreview(QWidget *parent, const Canvas &canvas, QPrinter &prin
     auto *controls = new QVBoxLayout(panel);
     controls->setContentsMargins(8, 0, 8, 0);
     scroll->setWidget(panel);
+    controlPanel = panel;
     body->addWidget(scroll);
     auto group = [&](const QString &title) {
         auto *box = new QGroupBox(title);
@@ -86,7 +87,8 @@ PrintPreview::PrintPreview(QWidget *parent, const Canvas &canvas, QPrinter &prin
     destination->setMinimumContentsLength(16);
     for (const auto &name : QPrinterInfo::availablePrinterNames())
         destination->addItem(name, name);
-    destination->addItem(tr("Save as PDF (outlined text)"), QString());
+    destination->addItem(tr("Save as PDF (native export)"), QString());
+    destination->setToolTip(tr("Use native PDF export to retain supported searchable text. Printer drivers may convert text to outlines."));
     const int nativeIndex = destination->findData(printer.printerName());
     destination->setCurrentIndex(printer.outputFormat() == QPrinter::PdfFormat || nativeIndex < 0
         ? destination->count() - 1 : nativeIndex);
@@ -156,28 +158,63 @@ PrintPreview::PrintPreview(QWidget *parent, const Canvas &canvas, QPrinter &prin
     controls->addStretch();
     layout->addLayout(body, 1);
 
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Cancel);
-    auto *fit = buttons->addButton(tr("Fit preview"), QDialogButtonBox::ActionRole);
-    auto *minus = buttons->addButton(tr("Zoom out"), QDialogButtonBox::ActionRole);
-    auto *plus = buttons->addButton(tr("Zoom in"), QDialogButtonBox::ActionRole);
+    // Keep view zoom together on the left and actual print/cancel actions on
+    // the right. A zoom change must never alter the chosen physical size.
+    auto *footer = new QHBoxLayout;
+    fitButton = new QPushButton(tr("Fit page"));
+    fitButton->setObjectName("printFitPage");
+    fitButton->setToolTip(tr("Changes the preview zoom only, not the printed size."));
+    zoomOutButton = new QPushButton(tr("Zoom out"));
+    zoomOutButton->setObjectName("printZoomOut");
+    zoomInButton = new QPushButton(tr("Zoom in"));
+    zoomInButton->setObjectName("printZoomIn");
+    zoomPercent = new QLabel;
+    zoomPercent->setObjectName("printZoomPercent");
+    zoomPercent->setAlignment(Qt::AlignCenter);
+    zoomPercent->setMinimumWidth(52);
+    for (auto *button : {fitButton, zoomOutButton, zoomInButton}) {
+        button->setAutoDefault(false);
+        button->setProperty("uiRole", "ghost");
+    }
+    footer->addWidget(fitButton);
+    footer->addWidget(zoomOutButton);
+    footer->addWidget(zoomPercent);
+    footer->addWidget(zoomInButton);
+    footer->addStretch();
+    auto *buttons = new QDialogButtonBox;
+    auto *cancel = buttons->addButton(tr("Cancel"), QDialogButtonBox::RejectRole);
+    cancel->setObjectName("printCancel");
+    cancel->setAutoDefault(false);
     printButton = buttons->addButton(tr("Print"), QDialogButtonBox::AcceptRole);
     printButton->setObjectName("previewPrint");
+    printButton->setProperty("uiRole", "primary");
     // Enter in an editing field must not unexpectedly send a job.
     printButton->setAutoDefault(false);
     printButton->setDefault(false);
-    for (auto *button : buttons->buttons())
-        if (auto *push = qobject_cast<QPushButton *>(button))
-            push->setAutoDefault(false);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    connect(fit, &QPushButton::clicked, preview, &QPrintPreviewWidget::fitInView);
-    connect(minus, &QPushButton::clicked, this, [this] { preview->zoomOut(); });
-    connect(plus, &QPushButton::clicked, this, [this] { preview->zoomIn(); });
+    connect(fitButton, &QPushButton::clicked, this, [this] { preview->fitInView(); refreshZoom(); });
+    connect(zoomOutButton, &QPushButton::clicked, this, [this] { preview->zoomOut(); refreshZoom(); });
+    connect(zoomInButton, &QPushButton::clicked, this, [this] { preview->zoomIn(); refreshZoom(); });
+    connect(preview, &QPrintPreviewWidget::previewChanged, this, &PrintPreview::refreshZoom);
     connect(printButton, &QPushButton::clicked, this, &PrintPreview::print);
-    layout->addWidget(buttons);
+    footer->addWidget(buttons);
+    layout->addLayout(footer);
 
     connect(preview, &QPrintPreviewWidget::paintRequested, this, [this](QPrinter *target) {
-        previewValid = layoutValid && destinationValid() && fits(*target, region, drawingWidth())
-            && this->canvas.printPage(*target, region, drawingWidth());
+        previewValid = layoutValid && destinationValid() && fits(*target, region, drawingWidth());
+        if (!previewValid)
+            return;
+        // At a physically exact fit the device-pixel preview rectangle may
+        // round down slightly. Only clamp preview width for native PDF, whose
+        // actual publication uses the unrounded physical millimeters.
+        double previewWidth = drawingWidth();
+        if (pdfDestination() && previewWidth > 0.) {
+            const auto device = target->pageRect(QPrinter::DevicePixel);
+            const double maxWidth = std::min(device.width(), device.height() * region.width() / region.height())
+                                  * 96. / target->resolution();
+            previewWidth = std::min(previewWidth, maxWidth);
+        }
+        previewValid = this->canvas.printPage(*target, region, previewWidth);
     });
     if (pdfDestination() && printer.outputFormat() != QPrinter::PdfFormat) {
         printer.setOutputFileName({});
@@ -308,6 +345,19 @@ double PrintPreview::drawingWidth() const {
 }
 
 bool PrintPreview::fits(const QPrinter &printer, QRectF region, double width) {
+    if (printer.outputFormat() == QPrinter::PdfFormat) {
+        const auto page = printer.pageLayout().paintRect(QPageLayout::Millimeter);
+        if (!region.isValid() || !page.isValid() || !std::isfinite(width) || width < 0.)
+            return false;
+        const double maximum = std::min(page.width(), page.height() * region.width() / region.height())
+                             / millimetersPerCssPixel;
+        const double selected = width > 0. ? width : maximum;
+        // Match the native PDF validation, including minimum region size.
+        const double height = selected / region.width() * region.height();
+        return std::isfinite(selected) && selected >= .25 && selected <= 1e6
+               && std::isfinite(height) && height >= .25 && height <= 1e6
+               && selected <= maximum + 1e-8;
+    }
     const auto page = printer.pageRect(QPrinter::DevicePixel);
     if (!region.isValid() || !page.isValid() || !std::isfinite(width) || width < 0.)
         return false;
@@ -369,7 +419,8 @@ void PrintPreview::refresh() {
     const auto mode = scale->currentData().toString();
     width->setEnabled(mode == "width");
     height->setEnabled(mode == "height");
-    const auto page = printer.pageRect(QPrinter::Millimeter);
+    const auto page = pdfDestination() ? printer.pageLayout().paintRect(QPageLayout::Millimeter)
+                                       : printer.pageRect(QPrinter::Millimeter);
     const double fitWidth = std::min(page.width(), page.height() * region.width() / region.height());
     const double mmWidth = drawingWidth() > 0 ? drawingWidth() * millimetersPerCssPixel : fitWidth;
     const double mmHeight = mmWidth * region.height() / region.width();
@@ -385,7 +436,8 @@ void PrintPreview::refresh() {
     preview->setVisible(fitsPage);
     if (fitsPage)
         preview->updatePreview();
-    printButton->setEnabled(canPrint());
+    printButton->setEnabled(canPrint() && !saving);
+    refreshZoom();
     if (!destinationValid())
         status->setText(tr("The selected printer is unavailable. Choose another destination."));
     else if (!layoutValid)
@@ -399,8 +451,16 @@ void PrintPreview::refresh() {
              .arg(QLocale().toString(mmWidth, 'f', 2), QLocale().toString(mmHeight, 'f', 2)));
 }
 
+void PrintPreview::refreshZoom() {
+    const bool visible = previewValid && !preview->isHidden() && preview->pageCount() > 0;
+    fitButton->setEnabled(visible && !saving && preview->zoomMode() != QPrintPreviewWidget::FitInView);
+    zoomOutButton->setEnabled(visible && !saving);
+    zoomInButton->setEnabled(visible && !saving);
+    zoomPercent->setText(visible ? QLocale().toString(qRound(preview->zoomFactor() * 100.)) + "%" : QString());
+}
+
 void PrintPreview::print() {
-    if (!canPrint())
+    if (saving || !canPrint())
         return;
     if (!pdfDestination()) {
         // Validate the exact device again; never silently print to the default
@@ -431,62 +491,94 @@ void PrintPreview::print() {
                 return;
             path = dialog.selectedFiles().first();
         }
-        auto validate = [this, path](const QString &target) {
-            const auto result = PublicationDestination::checkTarget(path, ".pdf", protectedNativePaths, target);
-            if (result == PublicationDestination::Result::Allowed)
-                return true;
-            // Leave the preview open and let the user choose a new filename.
-            printer.setOutputFileName({});
-            printer.setOutputFormat(QPrinter::PdfFormat);
-            Diagnostics::event("print.path_rejected", "warning");
-            status->setText(PublicationDestination::message(result, ".pdf"));
-            return false;
-        };
-        const auto target = DocumentIo::canonicalTarget(path);
-        if (!validate(target))
-            return;
-
-        // Render to a temporary PDF first. Cancelling or a failed print cannot
-        // truncate the selected destination. Preserve the preview page layout.
-        QTemporaryFile temporary(QFileInfo(target).absolutePath() + "/.graphtype-print-XXXXXX.pdf");
-        if (temporary.open()) {
-            const auto tempPath = temporary.fileName();
-            temporary.close();
-            printer.setOutputFileName(tempPath);
-            printer.setCopyCount(1);
-            const bool rendered = canvas.printPage(printer, region, drawingWidth());
-            // The rendering interval must not create a hole in path protection.
-            if (!validate(target))
-                return;
-            QFile generated(tempPath);
-            QSaveFile output(target);
-            output.setDirectWriteFallback(false);
-            if (rendered && generated.open(QIODevice::ReadOnly) && output.open(QIODevice::WriteOnly)) {
-                bool ok = true;
-                while (!generated.atEnd()) {
-                    const auto chunk = generated.read(65536);
-                    if (chunk.isEmpty() || output.write(chunk) != chunk.size()) {
-                        ok = false;
-                        break;
-                    }
-                }
-                if (ok && !validate(target)) {
-                    output.cancelWriting();
-                    return;
-                }
-                if (ok && output.commit()) {
-                    printer.setOutputFileName(path);
-                    Diagnostics::event("print.succeeded");
-                    accept();
-                    return;
-                }
-            }
-        }
-        // A user-selected path must be confirmed again if retrying, including
-        // a failure to allocate the temporary file.
-        printer.setOutputFileName({});
-        printer.setOutputFormat(QPrinter::PdfFormat);
+        savePdf(path);
+        return;
     }
     Diagnostics::event("print.failed", "error");
     status->setText(tr("Could not print the drawing. Check the printer and try again."));
+}
+
+
+// The preview controls report millimeters; the Rust publication boundary
+// accepts the same CSS pixels as ordinary export, independent of DPI.
+QJsonObject PrintPreview::pdfCommand() const {
+    const auto page = printer.pageLayout();
+    const auto paperRect = page.fullRect(QPageLayout::Millimeter);
+    const auto m = page.margins(QPageLayout::Millimeter);
+    auto css = [](double mm) { return mm / millimetersPerCssPixel; };
+    QJsonObject command{
+        {"op", "export"}, {"format", "pdf"},
+        {"region", QJsonArray{region.left(), region.top(), region.right(), region.bottom()}},
+        {"page", QJsonObject{
+            {"size", QJsonArray{css(paperRect.width()), css(paperRect.height())}},
+            {"margins", QJsonArray{css(m.left()), css(m.top()), css(m.right()), css(m.bottom())}},
+        }},
+    };
+    if (drawingWidth() > 0.)
+        command.insert("width", drawingWidth());
+    return command;
+}
+
+void PrintPreview::savingPdf(bool value) {
+    saving = value;
+    controlPanel->setEnabled(!value);
+    printButton->setEnabled(!value && canPrint());
+    refreshZoom();
+    if (value)
+        status->setText(tr("Saving PDF…"));
+}
+
+void PrintPreview::pdfFailed(const QString &message) {
+    printer.setOutputFileName({});
+    printer.setOutputFormat(QPrinter::PdfFormat);
+    savingPdf(false);
+    Diagnostics::event("print.failed", "error");
+    status->setText(message.isEmpty() ? tr("Could not save the PDF. Check the destination and try again.") : message);
+}
+
+void PrintPreview::savePdf(const QString &path) {
+    const auto target = DocumentIo::canonicalTarget(path);
+    auto validate = [this, path, target] {
+        const auto result = PublicationDestination::checkTarget(path, ".pdf", protectedNativePaths, target);
+        if (result == PublicationDestination::Result::Allowed)
+            return true;
+        // Leave preview open and choose another path; a canonical target
+        // cannot be redirected during the asynchronous engine request.
+        Diagnostics::event("print.path_rejected", "warning");
+        pdfFailed(PublicationDestination::message(result, ".pdf"));
+        return false;
+    };
+    if (!validate())
+        return;
+    if (!requestPdf)
+        return pdfFailed({});
+    savingPdf(true);
+    const QPointer<PrintPreview> guard(this);
+    requestPdf(pdfCommand(), [guard, validate, path, target](const QJsonObject &result) {
+        // User cancellation during generation discards this response.
+        if (!guard || !guard->isVisible())
+            return;
+        if (!result["ok"].toBool())
+            return guard->pdfFailed(result["error"].toString());
+        const auto data = QByteArray::fromBase64(result["base64"].toString().toLatin1(),
+                                                 QByteArray::AbortOnBase64DecodingErrors);
+        if (!data.startsWith("%PDF-"))
+            return guard->pdfFailed({});
+        if (!validate())
+            return;
+        QSaveFile output(target);
+        output.setDirectWriteFallback(false);
+        if (!output.open(QIODevice::WriteOnly) || output.write(data) != data.size())
+            return guard->pdfFailed({});
+        if (!validate()) {
+            output.cancelWriting();
+            return;
+        }
+        if (!output.commit())
+            return guard->pdfFailed({});
+        guard->printer.setOutputFileName(path);
+        guard->savingPdf(false);
+        Diagnostics::event("print.succeeded");
+        guard->accept();
+    });
 }

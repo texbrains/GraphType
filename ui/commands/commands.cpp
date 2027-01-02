@@ -83,6 +83,7 @@ public:
         footer->addWidget(message, 1);
         auto *close = new QPushButton(closeText);
         close->setObjectName("shortcutClose");
+        close->setProperty("uiRole", "primary");
         close->setDefault(true);
         connect(close, &QPushButton::clicked, this, &QDialog::accept);
         footer->addWidget(close, 0, Qt::AlignBottom);

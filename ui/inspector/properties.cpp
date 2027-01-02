@@ -772,6 +772,7 @@ void Inspector::editCurve() {
     layout->addWidget(error);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setObjectName("curveApply");
+    buttons->button(QDialogButtonBox::Ok)->setProperty("uiRole", "primary");
     layout->addWidget(buttons);
     auto values = [fields] {
         QJsonArray result;
@@ -861,6 +862,7 @@ void Inspector::editExpression() {
     layout->addWidget(error);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setObjectName("expressionApply");
+    buttons->button(QDialogButtonBox::Ok)->setProperty("uiRole", "primary");
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, this, [this, dialog, target, point, function, fields, error, preview] {
