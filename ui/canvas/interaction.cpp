@@ -272,46 +272,47 @@ void Canvas::setTool(Tool next) {
 
 QString Canvas::instruction() const {
     const bool start = picks.isEmpty();
+    auto cancelHint = [this](const QString &prompt) { return prompt + " " + tr("Press Esc to cancel."); };
     switch (tool) {
     case Tool::Select: return selection.size() > 1 ? tr("Drag the selection to move its construction inputs.") : tr("Select an object. Drag a free point or a label to move it.");
     case Tool::Point: return tr("Click to place a point. Press Esc to return to Select.");
     case Tool::Segment:
     case Tool::Line:
     case Tool::Midpoint:
-        return start ? tr("Select the first point.") : tr("Select the second point. Press Esc to cancel.");
+        return start ? cancelHint(tr("Select the first point.")) : tr("Select the second point. Press Esc to cancel.");
     case Tool::Circle:
-        return start ? tr("Select the center.") : tr("Select a point on the circle. Press Esc to cancel.");
+        return start ? cancelHint(tr("Select the center.")) : tr("Select a point on the circle. Press Esc to cancel.");
     case Tool::Arrow:
-        return start ? tr("Select the tail of the arrow.") : tr("Select the tip of the arrow. Press Esc to cancel.");
+        return start ? cancelHint(tr("Select the tail of the arrow.")) : tr("Select the tip of the arrow. Press Esc to cancel.");
     case Tool::Intersect:
-        return start ? tr("Select a line, segment, arrow or circle.")
-                     : tr("Select another line, segment, arrow or circle. Shift-click for the second intersection.");
+        return start ? cancelHint(tr("Select a line, segment, arrow or circle."))
+                     : cancelHint(tr("Select another line, segment, arrow or circle. Shift-click for the second intersection."));
     case Tool::Foot:
     case Tool::Parallel:
     case Tool::Perpendicular:
-        return start ? tr("Select a point.") : tr("Select a line, segment or arrow. Press Esc to cancel.");
+        return start ? cancelHint(tr("Select a point.")) : tr("Select a line, segment or arrow. Press Esc to cancel.");
     case Tool::Tangent:
-        return start ? tr("Select a point on or outside a circle.")
-                     : tr("Select the circle. Shift-click for the second tangent.");
+        return start ? cancelHint(tr("Select a point on or outside a circle."))
+                     : cancelHint(tr("Select the circle. Shift-click for the second tangent."));
     case Tool::LineBisector:
-        return start ? tr("Select a line, segment or arrow.")
-                     : tr("Select another line, segment or arrow. Shift-click for the other bisector.");
+        return start ? cancelHint(tr("Select a line, segment or arrow."))
+                     : cancelHint(tr("Select another line, segment or arrow. Shift-click for the other bisector."));
     case Tool::Bisector:
     case Tool::Angle:
     case Tool::RightAngle:
         if (start)
-            return tr("Select a point on the first arm of the angle.");
-        return picks.size() == 1 ? tr("Select the vertex of the angle.")
+            return cancelHint(tr("Select a point on the first arm of the angle."));
+        return picks.size() == 1 ? cancelHint(tr("Select the vertex of the angle."))
                                  : tr("Select a point on the other arm. Press Esc to cancel.");
     case Tool::Ticks:
     case Tool::ParallelMark:
-        return tr("Select a segment or arrow. Shift-click for two marks, %1-click for three.")
+        return cancelHint(tr("Select a segment or arrow. Shift-click for two marks, %1-click for three.")
             .arg(QKeySequence(Qt::CTRL | Qt::Key_3).toString(QKeySequence::NativeText).chopped(1)
-                .remove('+'));
+                .remove('+')));
     case Tool::Formula:
-        return tr("Select a point, segment or arrow to attach a formula.");
+        return cancelHint(tr("Select a point, segment or arrow to attach a formula."));
     case Tool::Text:
-        return tr("Select a point, segment or arrow to attach text.");
+        return cancelHint(tr("Select a point, segment or arrow to attach text."));
     }
     Q_UNREACHABLE();
 }

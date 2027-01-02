@@ -378,3 +378,32 @@ fn session_switches_language_without_editing_or_resetting_history() {
     assert_eq!(restored["document"], before["document"]);
     app.finish();
 }
+
+#[test]
+fn language_revalidates_only_the_rejected_draft_without_committing() {
+    let mut app = Client::start("--session", Some("en"));
+    let opened = app.request(json!({"op":"new","source":"A=(0,0)"}));
+    let accepted = app.request(json!({"op":"apply","source":"A=(1,0)"}));
+    let old_svg = app.export();
+    let rejected = "A=(1,0)\nB=midpoint(A,Missing)";
+    let initial_error = app.request(json!({"op":"apply","source":rejected}));
+    assert_eq!(initial_error["ok"], false);
+    let zh = app.request(json!({"op":"language","language":"zh_CN","draft":rejected}));
+    assert_eq!(zh["ok"], true);
+    assert_eq!(zh["revision"], accepted["revision"]);
+    assert_eq!(zh["canUndo"], true);
+    assert_eq!(zh["canRedo"], false);
+    assert_eq!(zh["draftDiagnostic"]["line"], 2);
+    assert_ne!(zh["draftDiagnostic"]["message"], initial_error["error"]);
+    assert!(zh.get("serial").is_none());
+    let en = app.request(json!({"op":"language","language":"en","draft":rejected}));
+    assert_eq!(en["draftDiagnostic"]["message"], initial_error["error"]);
+    let valid = app.request(json!({"op":"language","language":"en","draft":"A=(2,0)"}));
+    assert_eq!(valid["draftDiagnostic"], Value::Null);
+    assert_eq!(app.export(), old_svg);
+    let undo = app.request(json!({"op":"undo"}));
+    assert_eq!(undo["revision"], accepted["revision"].as_u64().unwrap() + 1);
+    let snapshot = app.request(json!({"op":"inspect"}));
+    assert_eq!(snapshot["document"], opened["document"]);
+    app.finish();
+}

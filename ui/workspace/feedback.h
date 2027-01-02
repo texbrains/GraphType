@@ -50,7 +50,9 @@ public:
     void post(Entry entry, bool persistent = false, const QString &file = {});
     void setDrawing(const QJsonArray &details, const QJsonArray &warnings,
                     const QString &publicationError, qint64 revision, bool replaced);
-    void setSourceError(std::optional<Entry> entry);
+    void setSourceError(std::optional<Entry> entry, bool record = true);
+    std::optional<Entry> sourceError() const { return sourceFailure; }
+    void revealDrawingIssues();
     void setEngineError(std::optional<Entry> entry);
     void resolve(const QString &code);
     void showCenter();

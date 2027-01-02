@@ -3,6 +3,7 @@
 #include <QCheckBox>
 
 #include <QAction>
+#include <QDialog>
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
@@ -57,7 +58,15 @@ void checkLanguageSwitch() {
     switchTo("zh_CN");
     check(studio.findChild<QAction *>("new")->text() == "新建" && tabs->tabText(1) == "源码",
           "Persistent Qt commands and tabs did not switch");
-    check(notice->text().contains("两点重合"), "Existing warning did not switch");
+    check(notice->text() == studio.findChild<Canvas *>()->instruction(), "Status lost its operation guidance");
+    studio.findChild<QPushButton *>("diagnosticsButton")->click();
+    auto *center = studio.findChild<QDialog *>("diagnosticsCenter");
+    auto *rows = center ? center->findChild<QTreeWidget *>("diagnosticList") : nullptr;
+    check(center && rows && rows->topLevelItemCount() > 0 &&
+          rows->topLevelItem(0)->text(3).contains("两点重合"),
+          "Existing warning did not switch in the diagnostic center");
+    center->hide();
+    editor->setFocus();
     check(wrap->text() == "自动换行" && !wrap->isChecked() && !editor->visualWrap(),
           "Chinese wrap preference label or checked state was lost");
 
@@ -76,6 +85,17 @@ void checkLanguageSwitch() {
     ctrlEnter(editor);
     waitIdle(studio);
     check(notice->text().startsWith("Line "), "Future engine errors did not switch");
+    const auto englishError = studio.findChild<QLabel *>("sourceError")->text();
+    const auto draftCursor = editor->textCursor().position();
+    switchTo("zh_CN");
+    check(studio.findChild<QLabel *>("sourceError")->text() != englishError &&
+          studio.findChild<QLabel *>("sourceError")->text().contains("行") &&
+          editor->sourceText() == draft && editor->textCursor().position() == draftCursor &&
+          editor->document()->isUndoAvailable() && studio.isWindowModified(),
+          "Rejected draft localization changed source, caret or undo state");
+    switchTo("en");
+    check(studio.findChild<QLabel *>("sourceError")->text() == englishError,
+          "Switching back did not recover the original diagnostic language");
     studio.findChild<QAction *>("restore")->trigger();
     waitIdle(studio);
     check(editor->toPlainText() == source && undo->isEnabled(), "Undo history lost after language switch");

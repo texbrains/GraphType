@@ -243,6 +243,12 @@ int main(int argc, char **argv) {
     const auto exitFixture = qEnvironmentVariable("GRAPHTYPE_TEST_EXIT_FIXTURE");
     if (!exitFixture.isEmpty())
         return autosaveExitChild(exitFixture, qEnvironmentVariable("GRAPHTYPE_TEST_EXIT_MODE"));
+    if (qEnvironmentVariableIsSet("GRAPHTYPE_TEST_CLOSEOUT_ONLY")) {
+        checkReviewCloseout();
+        checkLanguageSwitch();
+        qInfo("GraphType review closeout smoke passed");
+        return 0;
+    }
     if (qEnvironmentVariableIsSet("GRAPHTYPE_TEST_THEME_ONLY")) {
         checkTheme();
         qInfo("GraphType theme smoke passed");
@@ -463,6 +469,7 @@ int main(int argc, char **argv) {
     checkStyles();
     checkFeedback();
     checkTheme();
+    checkReviewCloseout();
     checkRecovery();
     checkAutosaveDialog();
     qInfo("GraphType UI smoke passed");

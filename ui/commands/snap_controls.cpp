@@ -1,5 +1,6 @@
 #include "studio.h"
 #include "canvas/canvas.h"
+#include "icons/icons.h"
 
 #include <QAction>
 #include <QInputDialog>
@@ -21,8 +22,14 @@ QWidget *Studio::createSnapControl() {
     button->setMenu(menu);
     button->setCheckable(true);
     button->setText(menuAction->text());
+    button->setIcon(Icons::get(Icons::Grid));
+    button->setIconSize({17, 17});
+    button->setToolTip(menuAction->text());
+    button->setAccessibleName(menuAction->text());
     connect(menuAction,&QAction::changed,button,[button,menuAction] {
         button->setText(menuAction->text());
+        button->setToolTip(menuAction->text());
+        button->setAccessibleName(menuAction->text());
         button->setChecked(menuAction->isChecked());
     });
 

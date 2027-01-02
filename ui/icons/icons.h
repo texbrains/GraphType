@@ -8,7 +8,7 @@ enum Shape {
     Select, Point, Segment, Midpoint, Circle, Arrow, Formula, Text,
     Line, Intersect, Foot, Parallel, Perpendicular, Bisector, Tangent, Angle, RightAngle, Ticks, ParallelMark,
     Axis, Legend, Measure, Undo, Redo, Language, Panel, Export,
-    Fit, Rename, Code, Objects, CustomColor, Visible, Hidden, Lock, Unlock, Appearance
+    Fit, Rename, Code, Objects, CustomColor, Visible, Hidden, Lock, Unlock, Appearance, Grid, Paper
 };
 
 QIcon get(Shape shape);

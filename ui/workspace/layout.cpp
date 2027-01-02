@@ -15,6 +15,8 @@
 #include <QSettings>
 #include <QToolTip>
 #include <QSplitter>
+#include <QScrollArea>
+#include <QResizeEvent>
 #include <QSvgRenderer>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -162,7 +164,11 @@ QWidget *Studio::createHeader() {
         const auto code = action->data().toString();
         group->setEnabled(false);
         session.enqueue([this, code, language, file, translateTheme](Session::Step step) {
-            step.request({{"op", "language"}, {"language", code}}, [this, step, code, language, file, translateTheme](const QJsonObject &reply) {
+            QJsonObject request{{"op", "language"}, {"language", code}};
+            const auto prior = feedback->sourceError();
+            if (prior && prior->code == "source.apply" && pending())
+                request.insert("draft", source->sourceText());
+            step.request(request, [this, step, code, language, file, translateTheme, prior](const QJsonObject &reply) {
                 if (!reply["ok"].toBool() || !Translations::switchTo(code)) {
                     step.finish(false);
                     return;
@@ -170,6 +176,23 @@ QWidget *Studio::createHeader() {
                 diagnostics = reply["warnings"].toArray();
                 publicationError = reply["publicationError"].toString();
                 applyDiagnostics(reply);
+                if (prior) {
+                    auto updated = *prior;
+                    if (prior->code == "source.apply" && reply.contains("draftDiagnostic")) {
+                        const auto report = reply["draftDiagnostic"].toObject();
+                        updated.message = report["message"].toString();
+                        updated.line = report["line"].toInt();
+                    } else if (prior->code == "source.unsafe_input") {
+                        updated.message = SourceEditor::unsafeInputMessage();
+                    }
+                    if (updated.message.isEmpty()) {
+                        panel->setSourceError({}, 0);
+                        feedback->setSourceError(std::nullopt, false);
+                    } else {
+                        panel->setSourceError(updated.message, updated.line);
+                        feedback->setSourceError(updated, false);
+                    }
+                }
                 if (feedback) feedback->retranslate();
                 file->setText(tr("File"));
                 translateTheme();
@@ -185,6 +208,7 @@ QWidget *Studio::createHeader() {
                 }
                 panel->retranslate();
                 retranslateCommands();
+                updateCompactLayout();
                 updateControls();
                 step.finish(true);
             });
@@ -217,19 +241,33 @@ QWidget *Studio::createHeader() {
 QWidget *Studio::createTools() {
     auto *rail = new QWidget;
     rail->setObjectName("tools");
+    toolRail = new QScrollArea;
+    toolRail->setObjectName("toolRail");
+    toolRail->setWidget(rail);
+    toolRail->setWidgetResizable(true);
+    toolRail->setFrameShape(QFrame::NoFrame);
+    toolRail->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    toolRail->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    toolRail->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
     auto *tools = new QVBoxLayout(rail);
     tools->setContentsMargins(7, 14, 8, 10);
     tools->setSpacing(4);
     auto addTool = [&](QAction *command) {
         auto *button = new QToolButton;
         button->setDefaultAction(command);
+        button->setAccessibleName(command->text());
+        connect(command, &QAction::changed, button, [button, command] {
+            button->setAccessibleName(command->text());
+            button->setToolTip(command->toolTip().isEmpty() ? command->text() : command->toolTip());
+        });
         button->setObjectName(command->objectName());
         button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         button->setIconSize({21, 21});
         button->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
-        button->setMinimumHeight(44);
+        button->setMinimumHeight(49);
         button->setMaximumHeight(53);
         tools->addWidget(button, 1);
+        railButtons.append(button);
         return button;
     };
     for (auto *command : commands.tools)
@@ -243,6 +281,7 @@ QWidget *Studio::createTools() {
         group->setIcon(icon);
         group->setCheckable(true);
         group->setObjectName(construct ? "constructions" : "marks");
+        group->setToolTip(group->text());
         auto *button = addTool(group);
         button->setPopupMode(QToolButton::InstantPopup);
         for (auto *action : menu->actions()) {
@@ -250,13 +289,51 @@ QWidget *Studio::createTools() {
                 group->setChecked(checked);
                 group->setIcon(checked ? action->icon() : icon);
                 group->setStatusTip(checked ? action->text() : QString());
+                group->setToolTip(checked ? action->toolTip() : group->text());
             });
         }
     }
     addTool(commands.math);
-    tools->addStretch(0);
-    return rail;
+    tools->addStretch(1);
+    toolRail->setFixedWidth(qMax(72, rail->sizeHint().width() + 2));
+    return toolRail;
 }
+
+void Studio::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    updateCompactLayout();
+}
+
+void Studio::updateCompactLayout() {
+    if (!toolRail || !snapControl || !paperControl || !fitControl) return;
+    const bool shortWindow = height() < 700;
+    if (shortWindow != compactRail) {
+        compactRail = shortWindow;
+        auto *layout = toolRail->widget()->layout();
+        layout->setContentsMargins(compactRail ? 4 : 7, compactRail ? 8 : 14,
+                                   compactRail ? 4 : 8, compactRail ? 8 : 10);
+        for (auto *button : railButtons) {
+            button->setToolButtonStyle(compactRail ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon);
+            button->setMinimumHeight(compactRail ? 32 : 49);
+            button->setMaximumHeight(compactRail ? 36 : 53);
+            button->setIconSize(compactRail ? QSize(20, 20) : QSize(21, 21));
+            button->setAccessibleName(button->defaultAction() ? button->defaultAction()->text() : button->text());
+        }
+    }
+    const int railWidth = compactRail ? 64 : qMax(72, toolRail->widget()->sizeHint().width() + 2);
+    if (toolRail->width() != railWidth) toolRail->setFixedWidth(railWidth);
+    const bool narrow = width() < 1050;
+    if (narrow != compactFooter) {
+        compactFooter = narrow;
+        snapControl->setToolButtonStyle(narrow ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextOnly);
+        paperControl->setToolButtonStyle(narrow ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextOnly);
+        fitControl->setText(narrow ? QString() : commands.fitView->text());
+        fitControl->setAccessibleName(commands.fitView->text());
+        notice->setWordWrap(narrow);
+        notice->setMaximumHeight(narrow ? notice->fontMetrics().lineSpacing() * 2 + 2 : QWIDGETSIZE_MAX);
+    }
+}
+
 
 Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     setObjectName("studio");
@@ -324,7 +401,9 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
     feedback->setObjectNameResolver([this](qint64 id) { return panel->nameOf(id); });
     feedback->setRetry([this](const QString &code) {
         if (code == "engine.disconnected") { session.restart(); return; }
-        auto *command = code == "native.save" ? commands.save :
+        if (code == "native.snapshot") { saveSnapshot(); return; }
+        auto *command = code == "native.save_as" ? commands.saveAs :
+                        code == "native.save" ? commands.save :
                         code == "native.append" ? commands.appendDrawing :
                         code == "publication.print" ? commands.print : commands.exportDrawing;
         if (command->isEnabled()) command->trigger();
@@ -358,15 +437,20 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
         zoom->setText(QString::number(factor * 100, 'f', factor < 0.1 ? 1 : 0) + "%");
     });
     status->addWidget(zoom);
-    status->addWidget(createSnapControl());
+    snapControl = qobject_cast<QToolButton *>(createSnapControl());
+    status->addWidget(snapControl);
     auto *preview = new QToolButton;
+    preview->setObjectName("paperControl");
+    paperControl = preview;
     preview->setDefaultAction(commands.paperPreview);
     preview->setToolButtonStyle(Qt::ToolButtonTextOnly);
     status->addWidget(preview);
     auto *fit = new QPushButton(commands.fitView->icon(), commands.fitView->text());
+    fitControl = fit;
+    fit->setObjectName("fitControl");
     fit->setProperty("uiRole", "ghost");
     bindButton(fit, commands.fitView);
-    connect(commands.fitView, &QAction::changed, fit, [this, fit] { fit->setText(commands.fitView->text()); });
+    connect(commands.fitView, &QAction::changed, fit, [this, fit] { fit->setText(compactFooter ? QString() : commands.fitView->text()); });
     status->addWidget(fit);
     layout->addWidget(footer);
 

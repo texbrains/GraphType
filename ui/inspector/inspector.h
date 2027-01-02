@@ -19,6 +19,8 @@ class QLineEdit;
 class QPushButton;
 class QTabWidget;
 class QSlider;
+class QScrollArea;
+class QResizeEvent;
 class QVBoxLayout;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -63,6 +65,7 @@ public:
     void changeColor(QColor color);
     void editStyle();
     void setDraft(bool draft);
+    void updatePropertyBudget();
     bool hasDraft() const { return draft; }
     void setBusy(bool busy);
     void openInput(QDialog *dialog);
@@ -93,6 +96,9 @@ signals:
     void expressionEditRequested(const QJsonObject &command, std::function<void(bool)> done);
     void curvePreviewRequested(const QJsonObject &command, QLabel *target);
 
+protected:
+    void resizeEvent(QResizeEvent *event) override;
+
 private:
     struct Object {
         QTreeWidgetItem *item;
@@ -120,6 +126,7 @@ private:
     void buildProperties();
     void buildNumericalControls(QVBoxLayout *side);
     void updateNumericalControls();
+    void updateSliderHint(bool invalid = false);
     void updateNumericalEnabled();
     void retranslateNumerical();
     void editCurve();
@@ -153,6 +160,7 @@ private:
     int sourceErrorLine = 0;
     QHash<qint64, QList<qint64>> directDependents;
     QTabWidget *tabs;
+    QScrollArea *propertyScroll = nullptr;
     QWidget *properties;
     QWidget *propertyDetails;
     QLineEdit *objectSearch;

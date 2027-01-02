@@ -39,7 +39,7 @@ void Studio::confirmClose(Step step, Completion done) {
     if (!step.current())
         return;
     if (dialog.clickedButton() == store)
-        storeDrawing(savePath(false), step, std::move(done), true);
+        storeDrawing(savePath(false), path.isEmpty() ? SaveIntent::SaveAs : SaveIntent::Save, step, std::move(done), true);
     else
         done(dialog.clickedButton() == discard);
 }
@@ -219,7 +219,8 @@ QString Studio::savePath(bool copy) {
         return path;
     const auto name = recoveredFrom ? QStringLiteral("recovered.gtype")
                                     : tr("Untitled") + QStringLiteral(".gtype");
-    QFileDialog dialog(this, tr("Save drawing"), {}, drawingFilter);
+    QFileDialog dialog(this, copy ? tr("Save drawing as") : tr("Save drawing"), {}, drawingFilter);
+    dialog.setObjectName("nativeSaveDialog");
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setOption(QFileDialog::DontConfirmOverwrite);
     dialog.setDefaultSuffix("gtype");
@@ -228,15 +229,28 @@ QString Studio::savePath(bool copy) {
     return dialog.exec() == QDialog::Accepted ? dialog.selectedFiles().first() : QString();
 }
 
-bool Studio::validDestination(const QString &filename) {
+QString Studio::saveCode(SaveIntent intent) {
+    switch (intent) {
+    case SaveIntent::Save: return "native.save";
+    case SaveIntent::SaveAs: return "native.save_as";
+    case SaveIntent::ConfirmedCopy: return "native.snapshot";
+    }
+    Q_UNREACHABLE();
+}
+
+bool Studio::validDestination(const QString &filename, SaveIntent intent) {
     if (filename.isEmpty())
         return false;
     if (!nativeFile(filename)) {
-        showNotice(tr("Choose a file name ending in .gtype."), true, "native.save");
+        showNotice(tr("Choose a file name ending in .gtype."), true, saveCode(intent));
         return false;
     }
     if (recoveredFrom && !recoveredFrom->isEmpty() && DocumentIo::sameTarget(filename, *recoveredFrom)) {
-        showNotice(tr("Choose a different file to keep the original drawing intact."), true, "native.save");
+        showNotice(tr("Choose a different file to keep the original drawing intact."), true, saveCode(intent));
+        return false;
+    }
+    if (intent != SaveIntent::Save && !path.isEmpty() && DocumentIo::sameTarget(filename, path)) {
+        showNotice(tr("Choose a different file to avoid overwriting the drawing."), true, saveCode(intent));
         return false;
     }
     return true;
@@ -244,36 +258,38 @@ bool Studio::validDestination(const QString &filename) {
 
 void Studio::save(bool copy) {
     session.enqueue([this, copy](Step step) {
-        storeDrawing(savePath(copy), step, [step](bool ok) { step.finish(ok); }, true);
+        const auto intent = copy || path.isEmpty() ? SaveIntent::SaveAs : SaveIntent::Save;
+        storeDrawing(savePath(copy), intent, step, [step](bool ok) { step.finish(ok); }, true);
     });
 }
 
 void Studio::saveFile(const QString &filename, Completion done) {
     session.enqueue([this, filename](Step step) {
-        storeDrawing(filename, step, [step](bool ok) { step.finish(ok); });
+        const auto intent = !path.isEmpty() && DocumentIo::sameTarget(filename, path) ? SaveIntent::Save : SaveIntent::SaveAs;
+        storeDrawing(filename, intent, step, [step](bool ok) { step.finish(ok); });
     }, std::move(done));
 }
 
-std::shared_ptr<DocumentIo::NativeWrite> Studio::prepareNativeWrite(const QString &filename, bool interactive) {
-    if (!validDestination(filename))
+std::shared_ptr<DocumentIo::NativeWrite> Studio::prepareNativeWrite(const QString &filename, SaveIntent intent, bool interactive) {
+    if (!validDestination(filename, intent))
         return {};
     auto transaction = std::make_shared<DocumentIo::NativeWrite>(filename);
     if (const auto result = transaction->prepare(); !result) {
         session.logOperation(result.failure == DocumentIo::Failure::Locked ? "native.save_locked"
                                                                          : "native.save_failed", "warning");
-        showNotice(result.error, true, "native.save");
+        showNotice(result.error, true, saveCode(intent));
         return {};
     }
     if (!path.isEmpty() && DocumentIo::sameTarget(filename, path)) {
         if (!diskStamp || !DocumentIo::sameStamp(transaction->before(), *diskStamp)) {
             session.logOperation("native.save_conflict", "warning");
-            showNotice(tr("The drawing file changed on disk. Save as a different file or reopen the latest drawing."), true, "native.save");
+            showNotice(tr("The drawing file changed on disk. Save as a different file or reopen the latest drawing."), true, saveCode(intent));
             return {};
         }
     } else if (transaction->before().exists) {
         if (!interactive) {
             session.logOperation("native.save_conflict", "warning");
-            showNotice(tr("A file already exists at this destination. Choose a different file."), true, "native.save");
+            showNotice(tr("A file already exists at this destination. Choose a different file."), true, saveCode(intent));
             return {};
         }
         QMessageBox confirm(QMessageBox::Warning, "GraphType",
@@ -290,14 +306,14 @@ std::shared_ptr<DocumentIo::NativeWrite> Studio::prepareNativeWrite(const QStrin
     return transaction;
 }
 
-bool Studio::commitNativeWrite(DocumentIo::NativeWrite &transaction, const QByteArray &bytes,
+bool Studio::commitNativeWrite(DocumentIo::NativeWrite &transaction, SaveIntent intent, const QByteArray &bytes,
                                DocumentIo::Stamp *written) {
     const auto result = transaction.commit(bytes, written);
     if (!result) {
         session.logOperation(result.failure == DocumentIo::Failure::Changed ? "native.save_conflict"
                                                                           : "native.save_failed", "warning");
         showNotice(result.failure == DocumentIo::Failure::Write
-            ? tr("Could not save the file. %1").arg(result.error) : result.error, true, "native.save");
+            ? tr("Could not save the file. %1").arg(result.error) : result.error, true, saveCode(intent));
         return false;
     }
     session.logOperation("native.save_succeeded");
@@ -305,7 +321,10 @@ bool Studio::commitNativeWrite(DocumentIo::NativeWrite &transaction, const QByte
 }
 
 void Studio::saveSnapshot() {
+    if (!idle() || document.isEmpty()) return;
+    const auto intent = SaveIntent::ConfirmedCopy;
     QFileDialog dialog(this, tr("Save confirmed copy…"));
+    dialog.setObjectName("snapshotSaveDialog");
     dialog.setOption(QFileDialog::DontUseNativeDialog);
     dialog.setOption(QFileDialog::DontConfirmOverwrite);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
@@ -315,40 +334,35 @@ void Studio::saveSnapshot() {
     if (dialog.exec() != QDialog::Accepted)
         return;
     const auto filename = dialog.selectedFiles().first();
-    if (!validDestination(filename))
-        return;
-    if (!path.isEmpty() && DocumentIo::sameTarget(filename, path)) {
-        showNotice(tr("Choose a different file to avoid overwriting the drawing."), true);
-        return;
-    }
-    const auto transaction = prepareNativeWrite(filename, true);
-    if (transaction && commitNativeWrite(*transaction, QJsonDocument(document).toJson(QJsonDocument::Compact)))
-        showSuccess(tr("Saved the last confirmed drawing. Unapplied source changes are not included."), "native.save", filename);
+    const auto transaction = prepareNativeWrite(filename, intent, true);
+    if (transaction && commitNativeWrite(*transaction, intent, QJsonDocument(document).toJson(QJsonDocument::Compact)))
+        showSuccess(tr("Saved the last confirmed drawing. Unapplied source changes are not included."), saveCode(intent), filename);
 }
 
-void Studio::storeDrawing(const QString &filename, Step step, Completion done, bool interactive) {
+void Studio::storeDrawing(const QString &filename, SaveIntent intent, Step step, Completion done, bool interactive) {
     if (!step.current())
         return;
-    const auto transaction = prepareNativeWrite(filename, interactive);
+    const auto transaction = prepareNativeWrite(filename, intent, interactive);
     if (!transaction || !step.current()) {
         done(false);
         return;
     }
-    auto store = [this, filename, transaction, step, done](bool ok) {
+    auto store = [this, filename, intent, transaction, step, done](bool ok) {
         DocumentIo::Stamp written;
-        if (!ok || !step.current() || !commitNativeWrite(*transaction,
+        if (!ok || !step.current() || !commitNativeWrite(*transaction, intent,
                 QJsonDocument(document).toJson(QJsonDocument::Compact), &written)) {
             transaction->release();
             done(false);
             return;
         }
+        if (intent == SaveIntent::SaveAs && feedback) feedback->resolve(saveCode(SaveIntent::Save));
         path = QFileInfo(filename).absoluteFilePath();
         diskStamp = written;
         recoveredFrom.reset();
         saved = document;
         transaction->release();
         updateControls();
-        showSuccess(tr("Saved %1").arg(QFileInfo(filename).fileName()), "native.save", filename);
+        showSuccess(tr("Saved %1").arg(QFileInfo(filename).fileName()), saveCode(intent), filename);
         done(true);
     };
     if (pending())

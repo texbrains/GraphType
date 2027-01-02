@@ -121,6 +121,7 @@ void checkConstructionTools();
 void checkStyles();
 void checkFeedback();
 void checkTheme();
+void checkReviewCloseout();
 void checkRecovery();
 void checkAutosaveDialog();
 int autosaveExitChild(const QString &directory, const QString &mode);

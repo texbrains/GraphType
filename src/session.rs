@@ -107,6 +107,22 @@ impl Session {
                 }
             };
             let mut reply = json!({"warnings":list.warnings,"geometryDiagnostics":geometry_diagnostics(self.editor.current(), &list),"diagnosticDetails":rows::diagnostic_details(self.editor.current(), &list),"undefinedObjects":rows::undefined_objects(self.editor.current()),"publicationError":list.publication_error});
+            // Only a known rejected editor draft is requested. Validate through
+            // the same transaction and workspace renderer, but never commit or
+            // emit a frame, change serial/revision, or touch undo/redo.
+            if let Some(source) = request.get("draft").and_then(Value::as_str) {
+                let validation = self.editor.edit(
+                    vec![Edit::Apply {
+                        source: source.to_owned(),
+                    }],
+                    true,
+                    |draft, _| DisplayList::build_workspace(draft, self.last.as_ref()).map(|_| ()),
+                );
+                reply["draftDiagnostic"] = match validation {
+                    Ok(()) => Value::Null,
+                    Err(message) => json!({"line":msg::error_line(&message),"message":message}),
+                };
+            }
             self.status(&mut reply);
             return Ok(reply);
         }

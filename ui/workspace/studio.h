@@ -20,6 +20,9 @@ class QAbstractButton;
 class QDragEnterEvent;
 class QDragMoveEvent;
 class QDropEvent;
+class QScrollArea;
+class QToolButton;
+class QResizeEvent;
 
 class Studio final : public QWidget {
     Q_OBJECT
@@ -43,6 +46,8 @@ signals:
 
 private:
     void closeEvent(QCloseEvent *event) override;
+    void resizeEvent(QResizeEvent *event) override;
+    void updateCompactLayout();
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dragMoveEvent(QDragMoveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
@@ -56,7 +61,9 @@ private:
     void recover(RecoveryCopy copy, const QJsonObject &contents);
     static QString readObject(const QString &filename, QJsonObject &result,
                               qint64 limit = DocumentIo::maxNativeBytes, DocumentIo::Stamp *stamp = nullptr);
-    bool validDestination(const QString &filename);
+    enum class SaveIntent { Save, SaveAs, ConfirmedCopy };
+    static QString saveCode(SaveIntent intent);
+    bool validDestination(const QString &filename, SaveIntent intent);
     bool pending() const;
     void apply();
     void updateControls();
@@ -102,10 +109,11 @@ private:
     void registerFileAssociation();
     void save(bool copy);
     QString savePath(bool copy);
-    void storeDrawing(const QString &filename, Step step, Completion done, bool interactive = false);
-    std::shared_ptr<DocumentIo::NativeWrite> prepareNativeWrite(const QString &filename, bool interactive);
-    bool commitNativeWrite(DocumentIo::NativeWrite &transaction, const QByteArray &bytes,
+    void storeDrawing(const QString &filename, SaveIntent intent, Step step, Completion done, bool interactive = false);
+    std::shared_ptr<DocumentIo::NativeWrite> prepareNativeWrite(const QString &filename, SaveIntent intent, bool interactive);
+    bool commitNativeWrite(DocumentIo::NativeWrite &transaction, SaveIntent intent, const QByteArray &bytes,
                            DocumentIo::Stamp *written = nullptr);
+    void showPublicationBlock();
     void exportDrawing();
     void editPublicationScale();
     void editMathFont();
@@ -137,6 +145,13 @@ private:
     QLabel *notice;
     QLabel *summary;
     Feedback *feedback = nullptr;
+    QScrollArea *toolRail = nullptr;
+    QList<QToolButton *> railButtons;
+    QToolButton *snapControl = nullptr;
+    QToolButton *paperControl = nullptr;
+    QPushButton *fitControl = nullptr;
+    bool compactRail = false;
+    bool compactFooter = false;
     struct Commands {
         QAction *newFile, *open, *appendDrawing, *fileAssociation, *save, *saveAs, *exportDrawing, *print, *recover, *publicationScale, *mathFont;
         QAction *undo, *redo, *sidebar, *fit, *shortcuts, *restart, *openLogs, *exportLogs, *diagnosticCenter;

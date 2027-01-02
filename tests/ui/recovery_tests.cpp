@@ -10,6 +10,7 @@
 #include <QFileDialog>
 #include <QJsonDocument>
 #include <QMessageBox>
+#include <QLockFile>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -122,13 +123,28 @@ void checkRecovery() {
     emit wire->lost(generation, "Idle disconnect");
     waitFor([&] { return snapshot->isVisible() && snapshot->isEnabled(); }, "No way to save offline");
     const auto recovered = folder.filePath("copy.gtype");
-    QTimer::singleShot(0, &studio, [&] {
-        auto *dialog = studio.findChild<QFileDialog *>();
-        check(dialog && dialog->isVisible(), "No destination dialog for the confirmed copy");
-        dialog->selectFile(recovered);
-        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
-    });
+    QLockFile copyLock(DocumentIo::canonicalTarget(recovered) + ".graphtype-save.lock");
+    check(copyLock.tryLock(0), "Could not lock offline copy fixture");
+    auto chooseCopy = [&] {
+        QTimer::singleShot(0, &studio, [&] {
+            auto *dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            check(dialog && dialog->objectName() == "snapshotSaveDialog", "No destination dialog for confirmed copy retry");
+            dialog->selectFile(recovered);
+            dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+        });
+    };
+    chooseCopy();
     snapshot->click();
+    check(!QFile::exists(recovered) && saved() == initial && studio.isWindowModified(),
+          "Failed offline copy altered original or save status");
+    copyLock.unlock();
+    // Engine outage is first in the banner. Dismiss its overlay (not its issue)
+    // to retry the distinct confirmed-copy failure, while remaining offline.
+    studio.findChild<QPushButton *>("feedbackDismiss")->click();
+    auto *retryCopy = studio.findChild<QPushButton *>("feedbackRetry");
+    check(retryCopy->isVisible(), "No retry for failed offline copy");
+    chooseCopy();
+    retryCopy->click();
     QFile copy(recovered);
     check(copy.open(QIODevice::ReadOnly), "Failed to save during an engine outage");
     const auto snapshotDoc = QJsonDocument::fromJson(copy.readAll()).object();

@@ -103,11 +103,17 @@ impl Expr {
                     Binary::NotEqual => (r"\ne ", 1),
                     _ => unreachable!("fraction and power handled"),
                 };
+                let rhs = self.latex_node(*b);
+                let rhs =
+                    if matches!(op, Binary::Add | Binary::Subtract) && rhs.text.starts_with('-') {
+                        format!(r"\left({}\right)", rhs.text)
+                    } else {
+                        rhs.grouped(precedence, true)
+                    };
                 Latex::new(
                     format!(
-                        "{}{symbol}{}",
-                        self.latex_node(*a).grouped(precedence, false),
-                        self.latex_node(*b).grouped(precedence, true)
+                        "{}{symbol}{rhs}",
+                        self.latex_node(*a).grouped(precedence, false)
                     ),
                     precedence,
                 )

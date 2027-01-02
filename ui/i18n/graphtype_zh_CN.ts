@@ -27,6 +27,11 @@
 <context>
     <name>Canvas</name>
     <message>
+        <source>Press Esc to cancel.</source>
+        <translation>按 Esc 取消。</translation>
+    </message>
+
+    <message>
         <source>Select an object. Drag a free point or a label to move it.</source>
         <translation>单击对象进行选择，拖动自由点或标注调整位置。</translation>
     </message>
@@ -179,6 +184,11 @@
 </context>
 <context>
     <name>Inspector</name>
+    <message>
+        <source>Enter a finite value between %1 and %2.</source>
+        <translation>请输入 %1 至 %2 之间的有限数值。</translation>
+    </message>
+
     <message>
         <source>Apply changes</source>
         <translation>应用修改</translation>
@@ -1030,6 +1040,11 @@
 </context>
 <context>
     <name>Studio</name>
+    <message>
+        <source>Save drawing as</source>
+        <translation>另存为</translation>
+    </message>
+
     <message>
         <source>Appearance</source>
         <translation>外观</translation>
@@ -2863,6 +2878,11 @@
 </context>
 <context>
     <name>Feedback</name>
+    <message>
+        <source>Choose location...</source>
+        <translation>重新选择位置…</translation>
+    </message>
+
     <message>
         <source>All levels</source>
         <translation>所有级别</translation>

@@ -225,6 +225,15 @@ Math 工作台新增几何量（从符合目标类型的对象取未格式化长
 
 实测深色界面：[外观菜单](assets/appearance-dark-zh.png) · [源码](assets/studio-dark-zh.png) · [对象](assets/objects-dark-zh.png) · [白纸预览](assets/paper-dark-zh.png) · [公式预览](assets/math-dark-zh.png) · [打印预览](assets/print-preview-dark-zh.png) · [错误提示](assets/feedback-dark-zh.png) · [诊断中心](assets/diagnostics-dark-zh.png)。
 
+## 紧凑工作区与安全重试
+
+较矮的窗口中，左侧工具自动切换为紧凑图标并保留工具提示，必要时滚动；恢复足够高度后恢复文字。属性与数值控制可单独滚动，侧栏优先为源码/对象标签预留编辑面积。较窄的窗口中状态栏视图按钮使用图标，操作指令允许换行。精确滑块输入无效时显示允许范围，Esc 恢复已确认值。
+
+另存为和已确认副本的失败提示提供「重新选择位置」，不会退回普通保存覆盖原稿。普通保存仍保留当前原稿的磁盘冲突保护。图稿数学问题在修复后从当前诊断消失，历史保留操作失败记录；无关警告不覆盖构造工具的下一步。
+
+
+实测紧凑布局：[800×600 源码](assets/compact-source-zh.png) · [对象](assets/compact-objects-zh.png) · [深色](assets/compact-dark-zh.png) · [滑块越界](assets/compact-slider-error-zh.png) · [1024×768 对象](assets/medium-objects-zh.png)。
+
 ## 后续扩展方向
 
 以下属于设计方向，尚未作为桌面功能交付。先用一份真实图稿检验新操作应放在哪里，再扩充工具。

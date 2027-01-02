@@ -65,7 +65,7 @@ double contrast(const QColor &a, const QColor &b) {
 }
 void checkContrast() {
     const auto &c = Theme::colors();
-    for (const auto color : {c.text, c.muted, c.buttonText, c.accentText, c.codeText,
+    for (const auto color : {c.text, c.muted, c.subtle, c.buttonText, c.accentText, c.codeText,
                             c.codeString, c.codeFunction, c.codeNumber, c.codeComment})
         check(contrast(color, c.surface) >= 4.5, "Theme foreground lacks contrast");
     check(contrast(c.errorText, c.errorBg) >= 4.5 && contrast(c.warningText, c.warningBg) >= 4.5 &&

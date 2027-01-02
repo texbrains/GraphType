@@ -12,6 +12,8 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QScrollArea>
+#include <QResizeEvent>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QTabWidget>
@@ -22,6 +24,26 @@
 using namespace InspectorDetail;
 
 namespace {
+// Scroll only the property region; the tabs and their editing controls keep
+// their own space. Content changes never force the editor below its budget.
+class PropertyScroll final : public QScrollArea {
+public:
+    using QScrollArea::QScrollArea;
+    QSize sizeHint() const override {
+        if (!widget()) return {0, 0};
+        auto size = widget()->sizeHint();
+        size.setHeight(qMin(maximumHeight(), size.height()));
+        return size;
+    }
+    QSize minimumSizeHint() const override { return {0, 44}; }
+protected:
+    bool event(QEvent *event) override {
+        const auto result = QScrollArea::event(event);
+        if (event->type() == QEvent::LayoutRequest) updateGeometry();
+        return result;
+    }
+};
+
 // Only the session reply commits a new check state. Clicking dispatches the command.
 class ObjectCheckBox final : public QCheckBox {
 public:
@@ -58,17 +80,30 @@ Inspector::Inspector(QWidget *parent)
     auto *side = new QVBoxLayout(this);
     side->setContentsMargins(0, 0, 0, 0);
     side->setSpacing(0);
+    propertyScroll = new PropertyScroll(this);
+    propertyScroll->setObjectName("propertyScroll");
+    propertyScroll->setWidgetResizable(true);
+    propertyScroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    propertyScroll->setFrameShape(QFrame::NoFrame);
+    propertyScroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Maximum);
+    auto *propertyContent = new QWidget;
+    auto *propertyLayout = new QVBoxLayout(propertyContent);
+    propertyLayout->setContentsMargins(0, 0, 0, 0);
+    propertyLayout->setSpacing(0);
+    propertyScroll->setWidget(propertyContent);
+    side->addWidget(propertyScroll);
     properties = new QWidget;
     properties->setObjectName("properties");
     buildProperties();
-    side->addWidget(properties);
-    buildNumericalControls(side);
+    propertyLayout->addWidget(properties);
+    buildNumericalControls(propertyLayout);
     objectDiagnostic = label({}, "objectDiagnostic");
     objectDiagnostic->setTextFormat(Qt::PlainText);
     objectDiagnostic->setWordWrap(true);
     objectDiagnostic->setMaximumHeight(52);
     objectDiagnostic->hide();
-    side->addWidget(objectDiagnostic);
+    propertyLayout->addWidget(objectDiagnostic);
+    propertyScroll->hide();
     tabs = new QTabWidget;
     tabs->setDocumentMode(true);
     tabs->setIconSize({17, 17});
@@ -188,6 +223,7 @@ Inspector::Inspector(QWidget *parent)
     editor->addLayout(foldActions);
     connect(fold, &QPushButton::clicked, source, &SourceEditor::foldAll);
     connect(unfold, &QPushButton::clicked, source, &SourceEditor::unfoldAll);
+    sliderExact->installEventFilter(this);
     source->setObjectName("source");
     source->setAccessibleName(tr("Drawing source"));
     source->setPlaceholderText("A = (0, 0)\nB = (4, 0)\nM = midpoint(A, B)\ns = segment(A, B)\nc = circle(M, A)");
@@ -236,8 +272,8 @@ Inspector::Inspector(QWidget *parent)
         }
         for (auto &row : byId) {
             row.item->setIcon(0, Icons::object(row.kind, row.color()));
-            row.item->setForeground(0, row.hidden ? QBrush(c.disabled) : QBrush());
-            row.item->setForeground(1, row.hidden ? c.disabled : c.muted);
+            row.item->setForeground(0, row.hidden ? QBrush(c.subtle) : QBrush());
+            row.item->setForeground(1, row.hidden ? c.subtle : c.muted);
         }
         const auto row = byId.constFind(selectedId());
         if (row != byId.cend()) {
@@ -256,10 +292,25 @@ Inspector::Inspector(QWidget *parent)
     });
 }
 
+void Inspector::resizeEvent(QResizeEvent *event) {
+    QWidget::resizeEvent(event);
+    updatePropertyBudget();
+}
+
+void Inspector::updatePropertyBudget() {
+    if (!propertyScroll || !propertyScroll->widget()) return;
+    // At a 600px window, the sidebar receives roughly 500 px. Reserve about
+    // 345 px for the active tab, including its controls. At large sizes the
+    // properties may use up to 45% of the available sidebar height.
+    const int limit = qMax(56, qMin(height() * 45 / 100, height() - 345));
+    propertyScroll->setMaximumHeight(limit);
+    propertyScroll->updateGeometry();
+}
+
 void Inspector::buildProperties() {
     auto *group = new QVBoxLayout(properties);
-    group->setContentsMargins(18, 16, 18, 16);
-    group->setSpacing(10);
+    group->setContentsMargins(12, 12, 12, 12);
+    group->setSpacing(8);
     auto *heading = new QHBoxLayout;
     symbol = label({});
     name = label({}, "objectName");
@@ -283,12 +334,13 @@ void Inspector::buildProperties() {
     propertyDetails->setObjectName("propertyDetails");
     auto *details = new QVBoxLayout(propertyDetails);
     details->setContentsMargins(0, 0, 0, 0);
-    details->setSpacing(10);
+    details->setSpacing(8);
     group->addWidget(propertyDetails);
     connect(toggle, &QToolButton::clicked, this, [this, toggle] {
         const bool expand = propertyDetails->isHidden();
         propertyDetails->setVisible(expand);
         updateNumericalControls();
+        updatePropertyBudget();
         toggle->setArrowType(expand ? Qt::DownArrow : Qt::RightArrow);
         toggle->setAccessibleName(expand ? tr("Collapse properties") : tr("Expand properties"));
         toggle->setToolTip(toggle->accessibleName());

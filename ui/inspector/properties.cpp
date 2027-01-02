@@ -1,5 +1,7 @@
 #include "inspector.h"
 #include "theme.h"
+#include <QScrollArea>
+#include <QScrollBar>
 #include "tree_roles.h"
 #include "icons/icons.h"
 #include "style_editor.h"
@@ -235,8 +237,8 @@ void Inspector::updateAppearance(Object &row, const QJsonObject &item) {
     }
     for (auto key : {"color", "width", "dash", "fill", "opacity", "fillOpacity", "strokeOpacity", "arrow", "fontSize", "pointRadius", "precision", "unit"})
         row.appearance.insert(key, item[key]);
-    row.item->setForeground(0, row.hidden ? QBrush(Theme::colors().disabled) : QBrush());
-    row.item->setForeground(1, (row.hidden ? Theme::colors().disabled : Theme::colors().muted));
+    row.item->setForeground(0, row.hidden ? QBrush(Theme::colors().subtle) : QBrush());
+    row.item->setForeground(1, (row.hidden ? Theme::colors().subtle : Theme::colors().muted));
     row.item->setIcon(1, row.locked ? lockIcon : QIcon());
     row.item->setIcon(eyeColumn, row.renderable() ? (row.hidden ? hiddenIcon : visibleIcon) : QIcon());
     row.item->setData(eyeColumn, Qt::AccessibleTextRole,
@@ -247,9 +249,14 @@ void Inspector::showSelection() {
     hover(0);
     const auto ids = selectedIds();
     const auto id = selectedId();
+    if (propertyScroll->property("selectedId").toLongLong() != id) {
+        propertyScroll->setProperty("selectedId", id);
+        propertyScroll->verticalScrollBar()->setValue(0);
+    }
     lastPrimary = id;
     const auto row = byId.constFind(id);
     properties->setVisible(row != byId.cend());
+    propertyScroll->setVisible(row != byId.cend());
     updateSelectedDiagnostic();
     if (sliderGesture && (ids.size() != 1 || id != sliderGesture)) cancelSliderDrag();
     if (row == byId.cend()) {
@@ -563,12 +570,13 @@ void Inspector::buildNumericalControls(QVBoxLayout *side) {
     // Ordinary properties and source still follow the session's busy state.
     numericalControls = new QWidget;
     auto *layout = new QVBoxLayout(numericalControls);
-    layout->setContentsMargins(18, 0, 18, 12);
+    layout->setContentsMargins(12, 0, 12, 10);
     layout->setSpacing(6);
     sliderControls = new QWidget;
     auto *sliderLayout = new QVBoxLayout(sliderControls);
     sliderLayout->setContentsMargins(0, 0, 0, 0);
     sliderBounds = new QLabel;
+    sliderBounds->setObjectName("sliderBounds");
     sliderBounds->setWordWrap(true);
     sliderLayout->addWidget(sliderBounds);
     sliderThumb = new QSlider(Qt::Horizontal);
@@ -608,17 +616,16 @@ void Inspector::buildNumericalControls(QVBoxLayout *side) {
             row->kind != "slider" || row->locked)
             return;
         if (!decimal(sliderExact->text(), value) || value < sliderMinimum || value > sliderMaximum) {
-            sliderExact->setToolTip(tr("Enter a finite value within the slider range."));
-            Theme::setTone(sliderExact, "error");
+            updateSliderHint(true);
             return;
         }
-        Theme::setTone(sliderExact, {});
-        sliderExact->setToolTip({});
+        updateSliderHint();
         if (value != sliderCommitted)
             emit editRequested({{"op", "setSlider"}, {"name", nameOf(id)}, {"value", value}});
         else sliderExact->setText(exactNumber(sliderCommitted));
     };
     connect(sliderExact, &QLineEdit::returnPressed, this, applyExact);
+    connect(sliderExact, &QLineEdit::textEdited, this, [this] { updateSliderHint(); });
     connect(sliderApply, &QPushButton::clicked, this, applyExact);
     connect(curveEditButton, &QPushButton::clicked, this, &Inspector::editCurve);
     connect(expressionEditButton, &QPushButton::clicked, this, &Inspector::editExpression);
@@ -669,6 +676,18 @@ void Inspector::retranslateNumerical() {
     expressionEditButton->setText(tr("Edit expression…"));
 }
 
+void Inspector::updateSliderHint(bool invalid) {
+    const auto message = invalid
+        ? tr("Enter a finite value between %1 and %2.").arg(exactNumber(sliderMinimum), exactNumber(sliderMaximum))
+        : tr("Range: %1 to %2 · Step: %3").arg(exactNumber(sliderMinimum), exactNumber(sliderMaximum), exactNumber(sliderStep));
+    sliderBounds->setText(message);
+    sliderBounds->setToolTip(message);
+    sliderExact->setToolTip(message);
+    Theme::setTone(sliderBounds, invalid ? "error" : "muted");
+    Theme::setTone(sliderExact, invalid ? "error" : QString());
+}
+
+
 double Inspector::sliderValueAt(int position) const {
     if (position <= 0) return sliderMinimum;
     if (position >= sliderThumb->maximum()) return sliderMaximum;
@@ -714,14 +733,13 @@ void Inspector::updateNumericalControls() {
     curveEditButton->setVisible(curve);
     expressionEditButton->setVisible(scalar || point || function);
     numericalControls->setVisible(slider || curve || linked || scalar || point || getter || function);
+    updatePropertyBudget();
     if (slider && !sliderGesture) {
         const auto limits = row->numerical["slider"].toObject();
         sliderMinimum = limits["min"].toDouble();
         sliderMaximum = limits["max"].toDouble(1.);
         sliderStep = limits["step"].toDouble(1.);
         sliderCommitted = row->numerical["value"].toDouble();
-        sliderBounds->setText(tr("Range: %1 to %2 · Step: %3")
-                               .arg(exactNumber(sliderMinimum), exactNumber(sliderMaximum), exactNumber(sliderStep)));
         const double count = (sliderMaximum - sliderMinimum) / sliderStep;
         const int ticks = !std::isfinite(count) || count >= 10000. ? 10000 : std::max(1, int(std::ceil(count)));
         const QSignalBlocker block(sliderThumb);
@@ -742,8 +760,7 @@ void Inspector::updateNumericalControls() {
         };
         sliderThumb->setValue(distance(lo) <= distance(hi) ? lo : hi);
         sliderExact->setText(exactNumber(sliderCommitted));
-        Theme::setTone(sliderExact, {});
-        sliderExact->setToolTip({});
+        updateSliderHint();
     }
     if (curve || linked) {
         auto curveData = row->numerical[curve ? "plot" : "curveLabel"].toObject();
@@ -794,6 +811,20 @@ void Inspector::cancelSliderDrag() {
 }
 
 bool Inspector::sliderEvent(QObject *watched, QEvent *event) {
+    // Consume Escape locally before any window/canvas shortcut or QLineEdit
+    // handling. A rejected value is just a draft of this field.
+    if (watched == sliderExact && !sliderGesture &&
+        (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Escape) {
+            event->accept();
+            if (event->type() == QEvent::KeyPress) {
+                sliderExact->setText(exactNumber(sliderCommitted));
+                updateSliderHint();
+            }
+            return true;
+        }
+    }
     if (!sliderGesture) return false;
     if (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress) {
         const auto *key = static_cast<QKeyEvent *>(event);

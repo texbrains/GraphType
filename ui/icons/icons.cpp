@@ -34,6 +34,8 @@ const char *pathFor(Icons::Shape shape) {
     case ParallelMark: return "M3 12h18M8 7l4 5-4 5m5-10 4 5-4 5";
     case Undo: return "M8 4 3 9l5 5M4 9h10a5.5 5.5 0 0 1 0 11h-4";
     case Redo: return "M16 4l5 5-5 5M20 9H10a5.5 5.5 0 0 0 0 11h4";
+    case Grid: return "M4 4h16v16H4ZM4 9h16M4 15h16M9 4v16M15 4v16";
+    case Paper: return "M6 3h8l4 4v14H6ZM14 3v5h4";
     case Appearance: return "M12 3v2m0 14v2M3 12h2m14 0h2M5.6 5.6l1.4 1.4m10 10 1.4 1.4M5.6 18.4l1.4-1.4m10-10 1.4-1.4M12 7a5 5 0 1 0 0 10 5 5 0 1 0 0-10Z";
     case Language: return "M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M3 12h18M12 3c-5 4-5 14 0 18 5-4 5-14 0-18Z";
     case Panel: return "M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM14 4v16";
@@ -107,7 +109,7 @@ QIcon Icons::themed(const QString &id, std::function<QPixmap(QIcon::Mode, QIcon:
 QIcon Icons::get(Shape shape) {
     return themed(QString("shape:%1").arg(int(shape)), [shape](QIcon::Mode mode, QIcon::State state) {
         const auto &c = Theme::colors();
-        const bool on = shape == Export || (shape >= Select && shape <= ParallelMark && state == QIcon::On);
+        const bool on = shape == Export || (((shape >= Select && shape <= ParallelMark) || shape == Grid || shape == Paper) && state == QIcon::On);
         const auto color = mode == QIcon::Disabled ? c.disabled : on ? c.onPrimary : c.icon;
         return render(pathFor(shape), color);
     });

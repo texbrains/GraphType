@@ -380,6 +380,7 @@ void Studio::createCommands() {
         canvas->setFocus();
     });
     c.paperPreview->setCheckable(true);
+    c.paperPreview->setIcon(Icons::get(Icons::Paper));
     c.fit->setIcon(Icons::get(Icons::Fit));
 
     auto *tools = new QActionGroup(this);

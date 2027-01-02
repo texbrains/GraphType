@@ -23,7 +23,7 @@ const Theme::Colors light = {
     QColor("#f5f6f8"), // raised
     QColor("#232631"), // text
     QColor("#626978"), // muted
-    QColor("#787f8c"), // subtle
+    QColor("#636e80"), // subtle
     QColor("#858b98"), // disabled
     QColor("#343947"), // buttonText
     QColor("#414756"), // icon
@@ -46,7 +46,7 @@ const Theme::Colors light = {
     QColor("#172f63"), // entrySelectionText
     QColor("#f2f4f8"), // input
     QColor("#f2f4f7"), // scrollTrack
-    QColor("#8290a6"), // scrollThumb
+    QColor("#75849a"), // scrollThumb
     QColor("#c4cbd6"), // scrollDisabled
     QColor("#f4f6fa"), // groupBackground
     QColor("#4b5569"), // groupText
@@ -368,7 +368,7 @@ void applyPalette(QApplication &app) {
         }
         QPushButton[iconOnly="true"] { padding: 0; }
         QToolButton { padding: 3px; font-size: 12px; }
-        QWidget#tools QToolButton { min-width: 46px; }
+        QWidget#tools QToolButton { min-width: 34px; }
 
         /* Only real primary actions and persistent checked tools are blue.
            A darker focus outline is independent from that selected state. */

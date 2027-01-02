@@ -157,6 +157,15 @@ std::optional<PublicationRegion> choosePublicationRegion(QWidget *parent, Canvas
 
 }
 
+void Studio::showPublicationBlock() {
+    showStatus(publicationError, true);
+    if (feedback) {
+        feedback->post({Feedback::Level::Error, "publication.blocked", publicationError, 0, 0,
+                        session.revision(), session.requestId()});
+        feedback->revealDrawingIssues();
+    }
+}
+
 void Studio::printDrawing() {
     session.enqueue([this](Step step) {
         if (pending()) {
@@ -164,7 +173,7 @@ void Studio::printDrawing() {
             return;
         }
         if (!publicationError.isEmpty()) {
-            showNotice(publicationError, true);
+            showPublicationBlock();
             step.finish(false);
             return;
         }
@@ -294,7 +303,7 @@ void Studio::editPublicationScale() {
 
 void Studio::exportDrawing() {
     if (!publicationError.isEmpty()) {
-        showNotice(publicationError, true);
+        showPublicationBlock();
         return;
     }
     const auto selection = choosePublicationRegion(this, canvas, session);

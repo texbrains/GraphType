@@ -96,7 +96,9 @@ void Studio::showStatus(const QString &message, bool problem) {
 }
 
 void Studio::showNotice(const QString &message, bool problem, const QString &code) {
-    showStatus(message, problem);
+    const bool guide = problem && commands.select && !commands.select->isChecked() && !pending()
+        && session.state() == Session::State::Online;
+    showStatus(guide ? canvas->instruction() : message, problem && !guide);
     if (feedback && problem) {
         if (code.isEmpty()) session.logUiFailure();
         feedback->post({Feedback::Level::Error, code.isEmpty() ? QStringLiteral("ui.operation_failed") : code,
@@ -105,7 +107,7 @@ void Studio::showNotice(const QString &message, bool problem, const QString &cod
 }
 
 void Studio::showSuccess(const QString &message, const QString &code, const QString &file) {
-    showStatus(message);
+    showStatus(session.state() == Session::State::Online && !pending() ? canvas->instruction() : message);
     if (feedback)
         feedback->post({Feedback::Level::Success, code, message, 0, 0,
                         session.revision(), session.requestId()}, false, file);
@@ -139,6 +141,10 @@ void Studio::reportRejection(const QString &op, const QString &message, int line
     }
     // Inspector edit dialogs show their own errors; no duplicate overlay
     // behind a modal entry form. Actual accepted failures remain in history.
+    if (op == "export" && !publicationError.isEmpty()) {
+        showPublicationBlock();
+        return;
+    }
     const bool inlineDialog = printDialog || op == "setCurve" || op == "setFunction" ||
                               op == "setScalar" || op == "setExpressionPoint";
     feedback->post(entry, !inlineDialog);
@@ -173,15 +179,13 @@ void Studio::updateControls() {
     const auto count = int(document["objects"].toObject().size());
     summary->setText(count == 1 ? tr("1 object") : tr("%n objects", nullptr, count));
     if (draft) {
-        showStatus(tr("Apply your source changes to update the canvas."), true);
+        const auto error = feedback ? feedback->sourceError() : std::nullopt;
+        showStatus(error ? error->message : tr("Apply your source changes to update the canvas."), true);
         return;
     }
-    QStringList warnings;
-    for (auto warning : diagnostics)
-        warnings << warning.toString();
-    if (!warnings.isEmpty())
-        showStatus(warnings.front() + (warnings.size() > 1 ? tr(" (+%1 more)").arg(warnings.size() - 1) : QString()), true);
-    else
+    if (session.state() == Session::State::Restoring)
+        showStatus(tr("Restarting the drawing engine…"));
+    else if (session.state() == Session::State::Online)
         showStatus(canvas->instruction());
 }
 

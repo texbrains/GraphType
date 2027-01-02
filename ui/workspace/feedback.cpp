@@ -167,9 +167,9 @@ void Feedback::post(Entry entry, bool persistent, const QString &file) {
     refresh();
 }
 
-void Feedback::setSourceError(std::optional<Entry> entry) {
+void Feedback::setSourceError(std::optional<Entry> entry, bool record) {
     if (!entry && !sourceFailure) return;
-    if (entry && (!sourceFailure || sourceFailure->message != entry->message || sourceFailure->line != entry->line)) {
+    if (record && entry && (!sourceFailure || sourceFailure->message != entry->message || sourceFailure->line != entry->line)) {
         remember(*entry);
         clearToast();
     }
@@ -190,6 +190,11 @@ void Feedback::setEngineError(std::optional<Entry> entry) {
 
 void Feedback::resolve(const QString &code) {
     if (operations.removeIf([&](const Entry &entry) { return entry.code == code; })) refresh();
+}
+
+void Feedback::revealDrawingIssues() {
+    drawingDismissed = false;
+    refresh();
 }
 
 void Feedback::setDrawing(const QJsonArray &details, const QJsonArray &warnings,
@@ -301,9 +306,10 @@ void Feedback::refresh() {
         bannerMessage->setProperty("fullMessage", message);
         const auto op = operations.isEmpty() ? QString() : operations.front().code;
         const bool actionable = bannerKind == "engine" ||
-            (bannerKind == "operation" && (op == "native.save" || op == "native.append" ||
+            (bannerKind == "operation" && (op == "native.save" || op == "native.save_as" || op == "native.snapshot" || op == "native.append" ||
                                           op == "publication.export" || op == "publication.print"));
-        bannerRetry->setText(bannerKind == "engine" ? tr("Retry engine") : tr("Retry"));
+        bannerRetry->setText(bannerKind == "engine" ? tr("Retry engine") :
+            (op == "native.save_as" || op == "native.snapshot") ? tr("Choose location...") : tr("Retry"));
         bannerRetry->setVisible(actionable && bool(retry));
         banner->show();
         position();
