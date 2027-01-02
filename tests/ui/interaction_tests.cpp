@@ -411,8 +411,14 @@ allSeries = legend(Y, constant, "I", rising, "II", third, "III"))");
     input->setTextValue("\\frac{");
     input->accept();
     waitIdle(studio);
-    check(editor->toPlainText().contains("\\\\frac{") && !canvas->isEnabled(),
-          "A rejected formula must remain in the source draft");
+    waitFor([&]{
+        auto *retry=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        return retry&&retry->objectName()=="formulaInput"&&retry->textValue()=="\\frac{";
+    },"Rejected formula input was not restored to its dialog");
+    check(editor->toPlainText()==applied,"Rejected formula changed the confirmed source");
+    QApplication::activeModalWidget()->close();
+    waitIdle(studio);
+    editor->appendPlainText("X=invalid"); // source draft policy is independent of modal drawing input
     action("palette")->trigger();
     auto *palette = QApplication::activeModalWidget();
     check(palette && palette->objectName() == "commandPalette", "Missing command palette for a draft");

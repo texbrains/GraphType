@@ -475,6 +475,7 @@ int main(int argc, char **argv) {
     checkConstructionTools();
     checkPathTools();
     checkDirectDrawing();
+    checkDirectConstruction1B();
     checkStyles();
     checkFeedback();
     checkTheme();

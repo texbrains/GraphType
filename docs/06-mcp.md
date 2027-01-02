@@ -191,10 +191,17 @@ Conic and implicit rows use the same `plot` metadata with `form` and `expression
 
 曲线运算对象行的 `curveOperationInfo` 包含 operation、definition、operands、parameters、defined、rootParameters、residual、domain、approximationResolution 和 sampledLocus。候选交点需通过局部区间存在性/横截性筛查；残差以世界坐标尺度衡量（隐式场使用梯度归一化），不保证全域根或符号精确值；rootParameters 对 levelintersect 只有单一参数。新增 `{"op":"setCurveOperation","name":"I","definition":"curveintersect(f,l,-0.8,0.3)"}` 编辑同一种运算，保留身份、样式、注释与依赖。若需更换运算类型，显式改源码并验证关联类型。uparam/vparam 是普通 geometry value，不依赖渲染，支持 rename、复制及后续 trim。MCP 和桌面共用同一事务。
 
-### 直接绘制事务（DU-0 + DU-1A）
+### 直接绘制事务（DU-0～DU-1B）
 
-scene.apply 的 edits 中可用 draw，mode 为 point / segment / line / arrow / circle / polyline / polygon / bezier / path / closedpath；points 中每项必须且仅有一种输入：{"id":2}（当前确认对象的稳定点 ID）、{"position":[1,2]}（世界坐标的新自由点）、{"draftIndex":0}（引用本笔绘制中更早输入的零基索引，适用于闭合混合路径等）。path / closedpath 额外指定 arities，每段 1、2、3 表示线段/二次/三次 Bezier，必须与点数一致。简单图形不传 arities。例：
+scene.apply 的 edits 中可用 draw，mode 为 point / segment / line / arrow / circle / polyline / polygon / bezier / path / closedpath；points 中每项必须且仅有一种输入：{"id":2}（当前确认对象的稳定 ID，按 mode 验证角色）、{"position":[1,2]}（世界坐标的新自由点）、{"draftIndex":0}（引用本笔绘制中更早输入的零基索引，适用于闭合混合路径等）。path / closedpath 额外指定 arities，每段 1、2、3 表示线段/二次/三次 Bezier，必须与点数一致。简单图形不传 arities。三角形边可用 {"id":12,"side":0}（零基索引，按真实顶点引用解析）。例：
 
     {"revision":0,"preview":false,"edits":[{"op":"draw","mode":"segment","points":[{"position":[0,0]},{"position":[4,0]}]}]}
 
 引擎从已确认图稿分配无冲突名称，复用 ID、只创建明确的自由点与原生声明，验证定义、坐标、点类型、路径段和退化状态。生成图形的自由输入自动隐藏并以可选 autoHelper 标记；单独创建的点不是辅助点。无效请求整体拒绝，preview 不消耗 ID 或改变修订，原生 JSON 保存/重开、复制/追加与撤销沿用同一事务。autoHelper 是创建来源，不代表所有权或允许删除；安全回收在 DU-2 落实。桌面与 MCP 共用 draw，不会生成另一个显示模型。详细交互约定见 [二维专项](2d-drawing-usability.md)。
+
+DU-1B 增加 mode：triangle / midpoint / perpendicularbisector / foot / parallel / perpendicular / intersect / tangent / bisector / linebisector / angle / rightangle / ticks / parallelmark / incircle / circumcircle / measure / distance / formula / text。可选 branch 为显式分支 1 或 2，ticks/parallelmark 允许 1～3；formula/text 必须提供非空 content 字符串，其他模式不传。示例（真实 ID 按 scene 查询）：
+
+    {"revision":4,"preview":false,"edits":[{"op":"draw","mode":"foot","points":[{"id":12,"side":0},{"id":4}]}]}
+    {"revision":5,"preview":false,"edits":[{"op":"draw","mode":"formula","points":[{"position":[3,2]}],"content":"\\frac{a}{b}"}]}
+
+中点/垂直平分线可由边或两点创建；点+线及点+圆允许不分先后；角类两边必须共享真实顶点。隐藏支撑对象属于原生依赖，不因隐藏而允许自动删除。桌面内部 `drawPreview` 请求只读，明确修订号和 draw 命令，返回紧凑世界坐标 ghost；MCP 客户端继续通过 `scene.apply` 的 `preview:true` 验证事务。

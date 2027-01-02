@@ -127,3 +127,105 @@ fn mixed_closed_path_references_earlier_draft_node_without_duplicate() {
     assert!(e.current().path_geometry("path").is_some());
     assert!(Scene::open(d.clone()).is_ok());
 }
+
+#[test]
+fn du1b_reorders_roles_and_constructs_from_real_triangle_sides() {
+    let mut e = Editor::default();
+    commit(
+        &mut e,
+        draw("triangle", json!([p(0., 0.), p(4., 0.), p(0., 3.)])),
+    );
+    let d = e.current().document().clone();
+    let tri = d.objects["tri"].id;
+    let a = d.objects["N"].id;
+    let b = d.objects["N1"].id;
+    let c = d.objects["N2"].id;
+    let side = |i| json!({"id":tri,"side":i});
+    commit(&mut e, draw("midpoint", json!([side(0)])));
+    assert_eq!(e.current().shape("M"), Some(Shape::Point((2., 0.))));
+    assert_eq!(
+        e.current().document().objects.len(),
+        5,
+        "midpoint should not leave an unused edge"
+    );
+    commit(&mut e, draw("foot", json!([side(0),{"id":c}])));
+    assert_eq!(e.current().shape("H"), Some(Shape::Point((0., 0.))));
+    assert!(e.current().document().objects["s"].hidden);
+    assert!(e.current().document().source.contains("s = segment(N, N1)"));
+    let line = e.current().document().objects["s"].id;
+    commit(&mut e, draw("parallel", json!([{"id":line},p(5.,2.)])));
+    assert!(matches!(e.current().shape("p"), Some(Shape::Line(_))));
+    commit(&mut e, draw("rightangle", json!([side(2), side(0)])));
+    assert!(matches!(
+        e.current().shape("r"),
+        Some(Shape::Angle(_, true))
+    ));
+    reject(&mut e, draw("rightangle", json!([side(0), side(1)])));
+    commit(&mut e, draw("incircle", json!([{"id":tri}])));
+    let Some(Shape::Circle(inner)) = e.current().shape("ci") else {
+        panic!()
+    };
+    assert!((inner.radius - 1.).abs() < 1e-12);
+    commit(
+        &mut e,
+        draw("circumcircle", json!([{"id":a},{"id":b},{"id":c}])),
+    );
+    let Some(Shape::Circle(outer)) = e.current().shape("co") else {
+        panic!()
+    };
+    assert!((outer.radius - 2.5).abs() < 1e-12);
+    commit(&mut e, draw("measure", json!([{"id":tri}])));
+    commit(&mut e, draw("distance", json!([{"id":a},{"id":b}])));
+    assert!(e.current().document().source.contains("measure(tri)"));
+    commit(
+        &mut e,
+        json!({"op":"draw","mode":"formula","points":[side(1)],"content":"a+b"}),
+    );
+    assert!(e.current().document().objects["s2"].hidden);
+    assert!(e.current().document().source.contains("note = formula(s2,"));
+    let old = e.current().document().clone();
+    commit(&mut e, json!({"op":"move","name":"N1","x":8,"y":0}));
+    assert_eq!(e.current().shape("M"), Some(Shape::Point((4., 0.))));
+    e.undo().unwrap();
+    assert_eq!(e.current().document(), &old);
+    assert!(Scene::open(old).is_ok());
+}
+
+#[test]
+fn du1b_degenerate_and_ambiguous_roles_reject_whole_gesture() {
+    let mut e = Editor::default();
+    reject(
+        &mut e,
+        draw("triangle", json!([p(0., 0.), p(1., 1.), p(2., 2.)])),
+    );
+    commit(
+        &mut e,
+        json!({"op":"apply","source":"A=(0,0)\nB=(4,0)\nC=(1,1)\ns=segment(A,B)\nc=circle(A,B)"}),
+    );
+    let d = e.current().document().clone();
+    let id = |n: &str| json!({"id":d.objects[n].id});
+    reject(&mut e, draw("tangent", json!([id("c"), id("C")])));
+    reject(&mut e, draw("foot", json!([id("c"), p(1., 2.)])));
+    reject(
+        &mut e,
+        draw("midpoint", json!([{"id":d.objects["s"].id,"side":0}])),
+    );
+    reject(
+        &mut e,
+        json!({"op":"draw","mode":"intersect","points":[id("s"),id("c")],"branch":3}),
+    );
+    reject(&mut e, draw("measure", json!([id("s"), id("C")])));
+    reject(
+        &mut e,
+        json!({"op":"draw","mode":"formula","points":[p(0.,0.)],"content":""}),
+    );
+    commit(
+        &mut e,
+        json!({"op":"draw","mode":"text","points":[p(1.,2.)],"content":"中文 \"text\"\n$ x^2 $"}),
+    );
+    assert!(e.current().document().objects["N"].auto_helper);
+    assert!(e.current().document().objects["N"].hidden);
+    assert!(Scene::open(e.current().document().clone()).is_ok());
+    e.undo().unwrap();
+    assert_eq!(e.current().document(), &d);
+}

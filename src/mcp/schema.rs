@@ -58,12 +58,12 @@ pub(super) fn tools() -> Value {
         "unit":{"enum":["none","mm","cm","m","km","in","ft","deg","rad"]}
     }});
     let drawing = json!({"type":"object","additionalProperties":false,"required":["op","mode","points"],"properties":{
-        "op":{"const":"draw"},"mode":{"enum":["point","segment","line","arrow","circle","polyline","polygon","bezier","path","closedpath"]},
+        "op":{"const":"draw"},"mode":{"enum":["point","segment","line","arrow","circle","polyline","polygon","bezier","path","closedpath","triangle","midpoint","perpendicularbisector","foot","parallel","perpendicular","intersect","tangent","bisector","linebisector","angle","rightangle","ticks","parallelmark","incircle","circumcircle","measure","distance","formula","text"]},
         "points":{"type":"array","minItems":1,"maxItems":769,"items":{"oneOf":[
-            {"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"type":"integer","minimum":1}}},
+            {"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"type":"integer","minimum":1},"side":{"type":"integer","minimum":0,"maximum":2}}},
             {"type":"object","additionalProperties":false,"required":["draftIndex"],"properties":{"draftIndex":{"type":"integer","minimum":0,"maximum":768}}},
             {"type":"object","additionalProperties":false,"required":["position"],"properties":{"position":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}}}}
-        ]}},"arities":{"type":"array","maxItems":256,"items":{"type":"integer","minimum":1,"maximum":3}}
+        ]}},"arities":{"type":"array","maxItems":256,"items":{"type":"integer","minimum":1,"maximum":3}},"branch":{"type":"integer","minimum":1,"maximum":3},"content":{"type":"string","minLength":1}
     }});
     json!({"tools":[
         {"name":"scene.inspect", "description":msg::inspect(),"inputSchema":empty},

@@ -1,6 +1,7 @@
 //! Editing transactions shared by the desktop and MCP. Only desktop views have frame serials.
 mod curve_preview;
 mod document_delta;
+mod drawing_preview;
 mod graphics_delta;
 mod publication;
 mod rows;
@@ -123,6 +124,20 @@ impl Session {
                     Err(message) => json!({"line":msg::error_line(&message),"message":message}),
                 };
             }
+            self.status(&mut reply);
+            return Ok(reply);
+        }
+        if op == "drawPreview" {
+            if request["revision"].as_u64() != Some(self.editor.revision()) {
+                return Err(msg::stale().into());
+            }
+            let edit: Edit = decode(request["edit"].take())?;
+            if !matches!(edit, Edit::Draw { .. }) {
+                return Err(msg::drawing_input().into());
+            }
+            let mut reply = self.editor.edit(vec![edit], true, |draft, _| {
+                drawing_preview::describe(draft)
+            })?;
             self.status(&mut reply);
             return Ok(reply);
         }

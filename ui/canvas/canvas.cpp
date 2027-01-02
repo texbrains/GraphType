@@ -25,6 +25,13 @@ bool validPoint(const QJsonObject &point, QStringView name) {
 }
 
 Canvas::Canvas(QWidget *parent) : QWidget(parent) {
+    drawingPreviewTimer.setSingleShot(true);
+    drawingPreviewTimer.setInterval(45);
+    connect(&drawingPreviewTimer,&QTimer::timeout,this,[this] {
+        if(!drawing.previewRequest.isEmpty()&&!drawing.awaiting)
+            emit drawingPreviewRequested(drawingPreviewToken,drawing.previewRequest);
+    });
+
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumSize(350, 300);
@@ -296,10 +303,6 @@ bool Canvas::display(const QJsonObject &scene) {
     setHover(0);
     const auto paper = sheet();
     auto dirty = handleBounds();
-    if (!picks.isEmpty()) {
-        dirty += selectionBounds();
-        picks.clear();
-    }
     if (directTool(tool)) clearDrawing();
     // Dense label changes can produce thousands of slivers. Keep the clip
     // simple once the region becomes more expensive than drawing its gaps.

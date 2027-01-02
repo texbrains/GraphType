@@ -180,6 +180,94 @@
     <message><source>Tab: other candidate</source><translation>Tab：切换候选</translation></message>
     <message><source>1 Line, 2 Quadratic, 3 Cubic. Next: %1. Enter or double-click completes; Backspace removes node; Esc cancels.</source><translation>1 直线，2 二次，3 三次。下一步：%1。Enter 或双击完成；Backspace 回退；Esc 取消。</translation></message>
     <message><source>1 Line, 2 Quadratic, 3 Cubic. Next: %1. Click the start or press Enter to close; Backspace removes node; Esc cancels.</source><translation>1 直线，2 二次，3 三次。下一步：%1。点击起点或 Enter 闭合；Backspace 回退；Esc 取消。</translation></message>
+    <message>
+        <source>Choose a segment or the first point.</source>
+        <translation>请选择线段或第一个点。</translation>
+    </message>
+    <message>
+        <source>Choose the second point.</source>
+        <translation>请选择第二个点。</translation>
+    </message>
+    <message>
+        <source>Choose vertex %1 of 3.</source>
+        <translation>请选择第 %1 个顶点（共 3 个）。</translation>
+    </message>
+    <message>
+        <source>Choose a triangle or its first vertex.</source>
+        <translation>请选择三角形或其第一个顶点。</translation>
+    </message>
+    <message>
+        <source>Choose an object to measure.</source>
+        <translation>请选择要测量的对象。</translation>
+    </message>
+    <message>
+        <source>Choose the first point for the distance.</source>
+        <translation>请选择距离的第一个端点。</translation>
+    </message>
+    <message>
+        <source>Choose a point or reference line.</source>
+        <translation>请选择点或参考直线。</translation>
+    </message>
+    <message>
+        <source>Choose a line, segment or arrow.</source>
+        <translation>请选择直线、线段或箭头。</translation>
+    </message>
+    <message>
+        <source>Choose a point.</source>
+        <translation>请选择点。</translation>
+    </message>
+    <message>
+        <source>Choose a point or circle.</source>
+        <translation>请选择点或圆。</translation>
+    </message>
+    <message>
+        <source>Choose the circle. Shift selects the other tangent.</source>
+        <translation>请选择圆。Shift 切换另一条切线。</translation>
+    </message>
+    <message>
+        <source>Choose a point. Shift selects the other tangent.</source>
+        <translation>请选择点。Shift 切换另一条切线。</translation>
+    </message>
+    <message>
+        <source>Choose the first arm point or a segment.</source>
+        <translation>请选择角的第一条边上的点或线段。</translation>
+    </message>
+    <message>
+        <source>Choose a segment sharing the vertex.</source>
+        <translation>请选择具有公共顶点的线段。</translation>
+    </message>
+    <message>
+        <source>Click empty space for a formula, or choose an anchor.</source>
+        <translation>在空白处放置公式，或选择锚点。</translation>
+    </message>
+    <message>
+        <source>Click empty space for text, or choose an anchor.</source>
+        <translation>在空白处放置文本，或选择锚点。</translation>
+    </message>
+    <message>
+        <source>Choose a different input.</source>
+        <translation>请选择不同的输入对象。</translation>
+    </message>
+    <message>
+        <source>Use object %1</source>
+        <translation>使用对象 %1</translation>
+    </message>
+    <message>
+        <source>Side %1 of %2</source>
+        <translation>%2 的第 %1 条边</translation>
+    </message>
+    <message>
+        <source>Branch / marks: %1</source>
+        <translation>分支 / 标记：%1</translation>
+    </message>
+    <message>
+        <source>Angle: %1°</source>
+        <translation>角度：%1°</translation>
+    </message>
+    <message>
+        <source>Area: %1</source>
+        <translation>面积：%1</translation>
+    </message>
 </context>
 <context>
     <name>Engine</name>
@@ -2883,6 +2971,78 @@ Parameter interval: %1 to %2</source><translation>
     <message><source>Click nodes; 1 line, 2 quadratic, 3 cubic. Enter or double-click finishes the path.</source><translation>点击节点；1 直线、2 二次、3 三次。Enter 或双击完成路径。</translation></message>
     <message><source>Click nodes; 1 line, 2 quadratic, 3 cubic. Click start or Enter closes the contour.</source><translation>点击节点；1 直线、2 二次、3 三次。点击起点或 Enter 闭合轮廓。</translation></message>
     <message><source>Click two points or drag to draw an infinite line.</source><translation>点击两点，或拖动绘制无限直线。</translation></message>
+    <message>
+        <source>Place formula</source>
+        <translation>放置公式</translation>
+    </message>
+    <message>
+        <source>Place text</source>
+        <translation>放置文本</translation>
+    </message>
+    <message>
+        <source>Triangle</source>
+        <translation>三角形</translation>
+    </message>
+    <message>
+        <source>Incircle</source>
+        <translation>内切圆</translation>
+    </message>
+    <message>
+        <source>Circumcircle</source>
+        <translation>外接圆</translation>
+    </message>
+    <message>
+        <source>Perpendicular bisector</source>
+        <translation>垂直平分线</translation>
+    </message>
+    <message>
+        <source>Measure object</source>
+        <translation>测量对象</translation>
+    </message>
+    <message>
+        <source>Measure distance</source>
+        <translation>测量距离</translation>
+    </message>
+    <message>
+        <source>Choose a segment or two points.</source>
+        <translation>请选择线段或两点。</translation>
+    </message>
+    <message>
+        <source>Place a LaTeX formula on empty space or attach it to a point or edge.</source>
+        <translation>在空白处放置 LaTeX 公式，或附着到点或边。</translation>
+    </message>
+    <message>
+        <source>Place multiline text on empty space or attach it to a point or edge.</source>
+        <translation>在空白处放置多行文本，或附着到点或边。</translation>
+    </message>
+    <message>
+        <source>Click three vertices, reusing points or placing new ones.</source>
+        <translation>点击三个顶点，复用已有点或放置新点。</translation>
+    </message>
+    <message>
+        <source>Choose a triangle or three vertices.</source>
+        <translation>请选择三角形或三个顶点。</translation>
+    </message>
+    <message>
+        <source>Choose a point and a reference line in either order.</source>
+        <translation>任意顺序选择一个点和参考直线。</translation>
+    </message>
+    <message>
+        <source>Choose three points or two segments sharing a vertex.</source>
+        <translation>请选择三点或具有公共顶点的两条线段。</translation>
+    </message>
+    <message>
+        <source>Choose a point and a circle in either order. Shift selects the other tangent.</source>
+        <translation>任意顺序选择点和圆。Shift 切换另一条切线。</translation>
+    </message>
+    <message>
+        <source>Click a point, edge, angle, circle or triangle to add a dynamic measurement.</source>
+        <translation>点击点、边、角、圆或三角形，添加动态测量。</translation>
+    </message>
+    <message>
+        <source>Choose two points to measure their distance.</source>
+        <translation>请选择两点以测量距离。</translation>
+    </message>
 </context>
 <context>
     <name>StyleEditor</name>

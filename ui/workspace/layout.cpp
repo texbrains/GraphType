@@ -464,8 +464,16 @@ Studio::Studio(std::unique_ptr<Engine> engine) : session(std::move(engine)) {
         return issue.isEmpty();
     });
     connect(canvas, &Canvas::toolChanged, this, &Studio::updateControls);
-    connect(canvas, &Canvas::add, this, &Studio::addObject);
     connect(canvas, &Canvas::drawingCreated, this, &Studio::addDrawing);
+    connect(canvas,&Canvas::drawingPreviewCancelled,&session,&Session::cancelDrawingPreview);
+    connect(canvas,&Canvas::drawingPreviewRequested,this,[this](quint64 token,const QJsonObject &edit){
+        if (!idle() || pending())return;
+        const auto revision=session.revision();
+        session.drawingPreview({{"op","drawPreview"},{"edit",edit},{"revision",revision}},
+            [this,token,revision](const QJsonObject &reply){
+                if(revision==session.revision()&&!pending())canvas->drawingPreviewResult(token,reply);
+            });
+    });
     connect(canvas, &Canvas::dragCancelled, &session, &Session::cancelDrag);
     connect(canvas, &Canvas::moved, this, [this](const QString &name, double x, double y, bool preview) {
         session.drag({{"op", "move"}, {"name", name}, {"x", x}, {"y", y}}, preview);

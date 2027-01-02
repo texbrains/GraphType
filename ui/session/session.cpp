@@ -31,11 +31,11 @@ void Session::setPresenter(std::function<bool(const QJsonObject &)> showFrame) {
 }
 
 bool Session::idle() const {
-    return !active && moves.empty() && jobs.empty() && status != State::Restoring;
+    return (!active || processingDrawingPreview) && moves.empty() && jobs.empty() && !restartAfterPreview && status != State::Restoring;
 }
 
 bool Session::blockGestures() const {
-    return status != State::Online || (!dragging && (!jobs.empty() || (active && !processingMove)));
+    return status != State::Online || restartAfterPreview || (!dragging && (!jobs.empty() || (active && !processingMove && !processingDrawingPreview)));
 }
 
 void Session::enqueue(Operation start, Completion done) {
@@ -44,6 +44,7 @@ void Session::enqueue(Operation start, Completion done) {
             done(false);
         return;
     }
+    pendingPreview.reset(); // a real operation outranks disposable hover work
     jobs.push_back({std::move(start), std::move(done)});
     dispatch();
 }
@@ -68,6 +69,7 @@ void Session::drag(QJsonObject command, bool preview) {
         command["_profile_input"] = qint64(input);
         Profile::mark("drag_enqueue", {traceSession, generation, 0, input, 0});
     }
+    pendingPreview.reset();
     dragging = preview;
     command["preview"] = preview;
     moves.push_back(std::move(command));
@@ -84,6 +86,16 @@ void Session::cancelDrag() {
     // waiting save, print or close continues after a lost mouse grab.
     jobs.push_front({[](Step step) { step.edit({{"op", "inspect"}}); }, {}});
     dispatch();
+}
+
+void Session::drawingPreview(QJsonObject command, Reply done) {
+    if (status!=State::Online || dragging || !jobs.empty() || !moves.empty() || restartAfterPreview) return;
+    pendingPreview=PreviewJob{std::move(command),std::move(done)};
+    dispatch();
+}
+
+void Session::cancelDrawingPreview() {
+    pendingPreview.reset();
 }
 
 void Session::dispatch() {
@@ -106,6 +118,28 @@ void Session::dispatch() {
             completion = std::move(job.done);
             emit scheduleChanged();
             job.start(step);
+        }
+    }
+    // Hover queries are the lowest-priority work and do not block pointer
+    // gestures or replace the confirmed frame. There is one in-flight and
+    // at most one unsent request, with real edits always taking precedence.
+    if (!active && status==State::Online && !dragging && pendingPreview
+        && jobs.empty() && moves.empty() && !restartAfterPreview) {
+        auto preview=std::move(*pendingPreview);
+        pendingPreview.reset();
+        if (preview.command["revision"].toInteger()==logRevision) {
+            active=++nextJob;
+            processingDrawingPreview=true;
+            send(preview.command,[this,done=std::move(preview.done)](const QJsonObject &reply) {
+                active=0;
+                processingDrawingPreview=false;
+                if (!restartAfterPreview && done)done(reply);
+                if (restartAfterPreview) {
+                    restartAfterPreview=false;
+                    restart();
+                }
+                dispatch();
+            });
         }
     }
     emit scheduleChanged();
@@ -161,7 +195,7 @@ void Session::accept(const QJsonObject &command, const QJsonObject &reply, Reply
     automaticRetry = true;
     // A live expression may be incomplete while the user types. Its validation
     // failure belongs to that dialog, never to the accepted drawing notice.
-    if (op == "curvePreview") {
+    if (op == "curvePreview" || op == "drawPreview") {
         done(reply);
         return;
     }
@@ -216,7 +250,8 @@ void Session::disconnectEngine(const QString &reason) {
     ++generation;
     response = {};
     active = 0;
-    dragging = processingMove = false;
+    dragging = processingMove = processingDrawingPreview = restartAfterPreview = false;
+    pendingPreview.reset();
     moves.clear();
     auto done = std::exchange(completion, {});
     auto cancelled = std::exchange(jobs, {});
@@ -232,6 +267,9 @@ void Session::disconnectEngine(const QString &reason) {
 }
 
 void Session::restart() {
+    if (processingDrawingPreview && jobs.empty() && moves.empty()) {
+        pendingPreview.reset();restartAfterPreview=true;emit scheduleChanged();return;
+    }
     if (status != State::Offline && busy())
         return;
     if (status == State::Online)

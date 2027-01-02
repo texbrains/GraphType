@@ -7,6 +7,7 @@
 #include <QPolygonF>
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 bool Canvas::pathTool(Tool mode) {
     return mode==Tool::Polyline || mode==Tool::Polygon || mode==Tool::QuadraticBezier || mode==Tool::CubicBezier;
@@ -15,7 +16,7 @@ bool Canvas::twoPointTool(Tool mode) {
     return mode==Tool::Segment || mode==Tool::Line || mode==Tool::Arrow || mode==Tool::Circle;
 }
 bool Canvas::directTool(Tool mode) {
-    return mode==Tool::Point || twoPointTool(mode) || pathTool(mode);
+    return mode!=Tool::Select;
 }
 
 int Canvas::pathPending() const {
@@ -31,6 +32,8 @@ const Canvas::DrawingNode *Canvas::drawingHover() const {
 
 QRegion Canvas::drawingBounds() const {
     if (!directTool(tool) || (drawing.nodes.isEmpty() && !drawingHover() && !drawing.press)) return {};
+    if (geometricTool(tool) && (!drawing.ghost.isEmpty() || !drawing.previewRequest.isEmpty() ||
+        std::ranges::any_of(drawing.nodes,[](const auto &n){return n.side>=0;}) || (drawingHover()&&drawingHover()->side>=0))) return QRegion(rect());
     if (tool==Tool::Line && (!drawing.nodes.isEmpty() || drawing.press)) return QRegion(rect());
     QList<QPointF> points;
     for(const auto &n:drawing.nodes) points.append(worldToWidget(n.world));
@@ -53,6 +56,7 @@ QRegion Canvas::drawingBounds() const {
 
 void Canvas::clearDrawingHover() {
     const auto old=drawingBounds();
+    invalidateDrawingPreview();
     drawing.candidates.clear();
     drawing.candidate=0;
     drawing.pinned=false;
@@ -61,6 +65,7 @@ void Canvas::clearDrawingHover() {
 }
 void Canvas::clearDrawing() {
     const auto old=drawingBounds();
+    invalidateDrawingPreview();
     drawing={};
     clearSnap();
     if(!old.isEmpty())update(old);
@@ -78,7 +83,7 @@ void Canvas::updateDrawingCandidate(QPointF position,Qt::KeyboardModifiers mods)
     struct Hit {DrawingNode node;double distance;bool handle;};
     QList<Hit> hits;
     auto add=[&](const Fragment &part,bool handle) {
-        if(part.layer!=2)return;
+        if(part.layer!=2 || !drawingRoleAllowed(DrawingRole::Point))return;
         const auto world=QPointF(part.point["x"].toDouble(),part.point["y"].toDouble());
         const auto distance=QLineF(position,worldToWidget(world)).length();
         const auto tolerance=handle?10.:std::max(12.,part.ink->radius*sheet().width()/900.*1.2);
@@ -111,7 +116,40 @@ void Canvas::updateDrawingCandidate(QPointF position,Qt::KeyboardModifiers mods)
     }
     // The final alternative is explicitly a NEW free point even at the
     // position of another point. Snapping it never creates a dependency.
-    drawing.candidates.append({0,-1,widgetToWorld(position),{}});
+    if(geometricTool(tool)) {
+        if(const auto *part=hit(position,tool,true);part) {
+            const auto role=drawingRole(*part);
+            drawing.candidates.append({part->id,-1,widgetToWorld(position),part->name,role});
+        }
+        // Triangle sides are real input pairs, not frozen screen segments.
+        // The engine resolves the triangle's stable ID and side index.
+        if(drawingRoleAllowed(DrawingRole::Edge)){
+            QList<Hit> sides;
+            for(const auto *part:paintOrder){
+                if(part->kind!="triangle"||!part->visibleInk()||part->strokeOpacity<=0.||part->ink->vertices.size()!=3)continue;
+                for(int i=0;i<3;++i){
+                    const auto a=toWidget(part->ink->vertices[i]), b=toWidget(part->ink->vertices[(i+1)%3]);
+                    const auto d=b-a;const auto len=QPointF::dotProduct(d,d);
+                    if(len<=0.)continue;
+                    const auto t=std::clamp(QPointF::dotProduct(position-a,d)/len,0.,1.);
+                    const auto distance=QLineF(position,a+d*t).length();
+                    DrawingNode n{part->id,-1,widgetToWorld(position),part->name,DrawingRole::Edge,i,widgetToWorld(a),widgetToWorld(b)};
+                    if(distance<=8. && std::ranges::none_of(drawing.nodes,[&](const auto &old){return n.sameIdentity(old);}))
+                        sides.append({n,distance,false});
+                }
+            }
+            std::sort(sides.begin(),sides.end(),[](const Hit &a,const Hit &b){
+                return std::tie(a.distance,a.node.id,a.node.side)<std::tie(b.distance,b.node.id,b.node.side);
+            });
+            for(const auto &h:sides){if(drawing.candidates.size()>=8)break;drawing.candidates.append(h.node);}
+        }
+    }
+    if(tool!=Tool::Measure&&drawingRoleAllowed(DrawingRole::Point))
+        drawing.candidates.append({0,-1,widgetToWorld(position),{}});
+    if(drawing.candidates.isEmpty()) {
+        drawing.candidate=0;drawing.pinned=false;invalidateDrawingPreview();clearSnap();setHover(0);
+        update(old);return;
+    }
     drawing.candidate=0;
     if(drawing.pinned && prior && QLineF(position,drawing.pinnedAt).length()<=14. && drawing.candidates.size()>1) {
         const auto found=std::find_if(drawing.candidates.cbegin(),drawing.candidates.cend(),
@@ -126,6 +164,7 @@ void Canvas::updateDrawingCandidate(QPointF position,Qt::KeyboardModifiers mods)
         active.world=widgetToWorld(snapPosition(position,mods,false));
     else clearSnap();
     setHover(active.id);
+    scheduleDrawingPreview();
     update(old|drawingBounds());
 }
 
@@ -141,6 +180,7 @@ void Canvas::cycleDrawingCandidate(bool backward) {
         active.world=widgetToWorld(snapPosition(drawing.raw,drawing.mods,false));
     else clearSnap();
     setHover(active.id);
+    scheduleDrawingPreview();
     update(old|drawingBounds());
 }
 
@@ -205,42 +245,38 @@ void Canvas::pickDrawingNode(DrawingNode node) {
         drawing.error=tr("Choose a different position.");
         emit toolChanged();update(old|drawingBounds());return;
     }
+    if(geometricTool(tool) && node.id && std::ranges::any_of(drawing.nodes,[&](const auto &n){return node.sameIdentity(n);})) {
+        drawing.error=tr("Choose a different input.");emit toolChanged();return;
+    }
     drawing.nodes.append(node);
     if(multi && pathPending()==drawing.nextArity)
         drawing.arities.append(drawing.nextArity);
     clearSnap();
     update(old|drawingBounds());
     emit toolChanged();
-    if(tool==Tool::Point || (twoPointTool(tool)&&drawing.nodes.size()==2)
-        || (tool==Tool::QuadraticBezier&&drawing.nodes.size()==3)
-        || (tool==Tool::CubicBezier&&drawing.nodes.size()==4)
-        || (tool==Tool::Polygon&&node.draftIndex==0&&pathPending()==0)
+    if(drawingComplete(drawing.nodes) || (tool==Tool::Polygon&&node.draftIndex==0&&pathPending()==0)
         || drawing.arities.size()==256)finishDrawing();
+    else clearDrawingHover();
 }
 
 void Canvas::finishDrawing() {
     if(drawing.awaiting)return;
     const bool multi=tool==Tool::Polyline || tool==Tool::Polygon;
-    const int required=tool==Tool::Point?1:tool==Tool::Polygon||tool==Tool::QuadraticBezier?3:tool==Tool::CubicBezier?4:2;
-    if(drawing.nodes.size()<required || (multi&&(drawing.arities.isEmpty()||pathPending()!=0))) {
+    const int required=tool==Tool::Polygon?3:2;
+    if((multi&&(drawing.nodes.size()<required||drawing.arities.isEmpty()||pathPending()!=0))
+        || (!multi&&!drawingComplete(drawing.nodes))) {
         drawing.error=tr("Complete the current construction first.");emit toolChanged();return;
     }
-    const bool mixed=multi&&std::ranges::any_of(drawing.arities,[](int arity){return arity!=1;});
-    const QString mode=tool==Tool::Point?"point":tool==Tool::Segment?"segment":tool==Tool::Line?"line":
-        tool==Tool::Arrow?"arrow":tool==Tool::Circle?"circle":
-        mixed?(tool==Tool::Polygon?"closedpath":"path"):
-        tool==Tool::Polygon?"polygon":tool==Tool::Polyline?"polyline":"bezier";
-    QJsonArray points,arities;
-    for(const auto &n:drawing.nodes) {
-        if(n.draftIndex>=0)points.append(QJsonObject{{"draftIndex",n.draftIndex}});
-        else if(n.id)points.append(QJsonObject{{"id",n.id}});
-        else points.append(QJsonObject{{"position",QJsonArray{n.world.x(),n.world.y()}}});
-    }
-    if(mixed)for(int arity:drawing.arities)arities.append(arity);
+    const auto command=drawingCommand(drawing.nodes);
+    const auto mode=command["mode"].toString();
+    const auto points=command["points"].toArray();
+    const auto arities=command["arities"].toArray();
+    const int branch=command["branch"].toInt();
     drawing.awaiting=true;
     drawing.press.reset();
     clearDrawingHover();
-    emit drawingCreated(mode,points,arities);
+    if(tool==Tool::Formula||tool==Tool::Text)emit annotationRequested(points.first().toObject(),tool==Tool::Formula);
+    else emit drawingCreated(mode,points,arities,branch);
 }
 
 void Canvas::drawingResult(bool ok,const QString &reason) {
@@ -250,7 +286,7 @@ void Canvas::drawingResult(bool ok,const QString &reason) {
         drawing.awaiting=false;
         drawing.error=reason.isEmpty()?tr("The drawing operation was not completed."):reason;
         if(tool==Tool::Point)drawing.nodes.clear();
-        else if(twoPointTool(tool)||tool==Tool::QuadraticBezier||tool==Tool::CubicBezier)
+        else if(geometricTool(tool)||twoPointTool(tool)||tool==Tool::QuadraticBezier||tool==Tool::CubicBezier)
             if(!drawing.nodes.isEmpty())drawing.nodes.removeLast();
     }
     emit toolChanged();
@@ -272,7 +308,7 @@ void Canvas::drawDrawingDraft(QPainter &painter) const {
     painter.save();
     if(paperPreview)painter.setClipRect(sheet());
     painter.setRenderHint(QPainter::Antialiasing);
-    const auto color=PaperChrome::selection;
+    const auto color=drawing.previewIssue.isEmpty()?PaperChrome::selection:QColor("#bb4136");
     painter.setBrush(Qt::NoBrush);
     painter.setPen(QPen(color,1.5,Qt::DashLine,Qt::RoundCap,Qt::RoundJoin));
     QString value;
@@ -297,6 +333,11 @@ void Canvas::drawDrawingDraft(QPainter &painter) const {
             }
             value=tr("Length: %1").arg(QLineF(world.front(),world.back()).length(),0,'g',6);
         }
+    }else if(geometricTool(tool)) {
+        for(const auto &n:drawing.nodes)if(n.side>=0)painter.drawLine(worldToWidget(n.sideA),worldToWidget(n.sideB));
+        if(hover&&hover->side>=0)painter.drawLine(worldToWidget(hover->sideA),worldToWidget(hover->sideB));
+        if(tool==Tool::Triangle&&nodes.size()==3) painter.drawPolygon(QPolygonF(nodes));
+        paintConstructionPreview(painter);
     }else if(pathTool(tool)) {
         painter.drawPolyline(QPolygonF(nodes));
         QPainterPath preview;preview.moveTo(nodes.front());
@@ -325,7 +366,17 @@ void Canvas::drawDrawingDraft(QPainter &painter) const {
         const auto pos=nodes.back();
         painter.drawEllipse(pos,4.5,4.5);
         QString label=hover->draftIndex==0?tr("Close path"):
-            hover->id?tr("Reuse point %1").arg(hover->name):tr("Free point");
+            hover->id?(hover->role==DrawingRole::Point?tr("Reuse point %1"):tr("Use object %1")).arg(hover->name):tr("Free point");
+        if(hover->side>=0)label=tr("Side %1 of %2").arg(hover->side+1).arg(hover->name);
+        if(drawingBranch()>1)label+="  "+tr("Branch / marks: %1").arg(drawingBranch());
+        if(drawing.ghost["value"].isDouble()){
+            const auto v=drawing.ghost["value"].toDouble();
+            const auto kind=drawing.ghost["kind"].toString();
+            if(kind=="angle")label+="  "+tr("Angle: %1°").arg(v,0,'g',6);
+            else if(kind=="triangle")label+="  "+tr("Area: %1").arg(v,0,'g',6);
+            else if(kind=="circle")label+="  "+tr("Radius: %1").arg(v,0,'g',6);
+        }
+        if(!drawing.previewIssue.isEmpty())label+="  "+drawing.previewIssue;
         if(!value.isEmpty())label+="  "+value;
         if(drawing.candidates.size()>1)label+="  "+tr("Tab: other candidate");
         const auto fm=painter.fontMetrics();

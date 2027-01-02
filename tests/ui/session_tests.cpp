@@ -109,6 +109,30 @@ void checkQueue() {
     check(f.session.idle() && f.presented == 1, "Read-only replies must leave the current frame alone");
 }
 
+void checkDrawingPreviewQueue() {
+    Fixture f;
+    f.start("# a");
+    QList<int> received;
+    auto query=[&](int token){
+        f.session.drawingPreview({{"op","drawPreview"},{"revision",1},{"token",token}},
+            [&,token](const QJsonObject &r){if(r["ok"].toBool())received.append(token);});
+    };
+    query(1);
+    check(f.session.idle()&&!f.session.blockGestures()&&f.engine->sent.size()==2,"Hover query blocked the editor");
+    for(int i=2;i<=20;++i)query(i);
+    check(f.engine->sent.size()==2,"Hover queries accumulated in flight");
+    f.engine->answer({{"ok",true},{"ghost",QJsonObject{{"kind","point"}}}});
+    check(f.engine->sent.size()==3&&f.engine->sent.last().command["token"]==20,"Hover query was not coalesced");
+    query(21);
+    f.session.submit({{"op","apply"},{"source","# b"}});
+    check(f.session.blockGestures(),"A real queued edit should block new gestures");
+    f.engine->answer({{"ok",true}});
+    check(f.engine->sent.last().command["op"]=="apply","Real edit did not take precedence");
+    f.engine->answer(patch({2,1,"b"}));
+    check(f.session.idle()&&received==QList<int>{1,20}&&f.presented==2&&f.session.document()["source"]=="# b",
+          "Hover results altered the confirmed drawing or consumed real work");
+}
+
 void checkRecovery() {
     Fixture f;
     f.start("# a");
@@ -205,6 +229,7 @@ void checkResync() {
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
     checkQueue();
+    checkDrawingPreviewQueue();
     checkRecovery();
     checkRetry();
     checkStartup();

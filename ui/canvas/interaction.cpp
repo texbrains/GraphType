@@ -13,45 +13,6 @@
 #include <cmath>
 #include <limits>
 
-namespace {
-enum class Target { Done, Any, Point, Edge, Line, Circle, Curve, Anchor };
-
-struct Construction {
-    QStringView function;
-    QStringView prefix;
-    Target inputs[3];
-};
-
-Construction construction(Canvas::Tool tool) {
-    using enum Canvas::Tool;
-    using T = Target;
-    switch (tool) {
-    case Select:        return {{}, {}, {T::Any}};
-    case Point:         return {{}, {}, {T::Done}};
-    case Polyline: case Polygon: case QuadraticBezier: case CubicBezier: return {{}, {}, {T::Point}};
-    case Formula:
-    case Text:          return {{}, {}, {T::Anchor}};
-    case Segment:       return {u"segment", u"s", {T::Point, T::Point}};
-    case Arrow:         return {u"arrow", u"v", {T::Point, T::Point}};
-    case Midpoint:      return {u"midpoint", u"M", {T::Point, T::Point}};
-    case Circle:        return {u"circle", u"c", {T::Point, T::Point}};
-    case Line:          return {u"line", u"l", {T::Point, T::Point}};
-    case Intersect:     return {u"intersect", u"I", {T::Curve, T::Curve}};
-    case Foot:          return {u"foot", u"H", {T::Point, T::Line}};
-    case Parallel:      return {u"parallel", u"p", {T::Point, T::Line}};
-    case Perpendicular: return {u"perpendicular", u"n", {T::Point, T::Line}};
-    case Bisector:      return {u"bisector", u"b", {T::Point, T::Point, T::Point}};
-    case LineBisector:  return {u"linebisector", u"b", {T::Line, T::Line}};
-    case Tangent:       return {u"tangent", u"t", {T::Point, T::Circle}};
-    case Angle:         return {u"angle", u"a", {T::Point, T::Point, T::Point}};
-    case RightAngle:    return {u"rightangle", u"r", {T::Point, T::Point, T::Point}};
-    case Ticks:         return {u"ticks", u"k", {T::Edge}};
-    case ParallelMark:  return {u"parallelmark", u"m", {T::Edge}};
-    }
-    Q_UNREACHABLE();
-}
-}
-
 double Canvas::Ink::outlineDistance(QPointF p, bool infinite) const {
     if (infinite) {
         const auto a = vertices[0];
@@ -177,34 +138,19 @@ void Canvas::wheelEvent(QWheelEvent *event) {
 }
 
 bool Canvas::hasPicked(qint64 id) const {
-    return std::ranges::find(picks, id, &Pick::id) != picks.end();
+    return std::ranges::any_of(drawing.nodes,[id](const auto &node){return id!=0 && node.id==id;});
 }
 
 bool Canvas::accepts(const Fragment &part, Tool mode) const {
-    if (mode == Tool::Select)
-        return true;
-    if (directTool(mode)) return part.layer == 2;
-    const auto target = construction(mode).inputs[picks.size()];
-    if (part.layer == 2)
-        return target == Target::Point || target == Target::Anchor;
-    if (target == Target::Point)
-        return false;
-    const auto &kind = part.kind;
-    if (kind == "segment" || kind == "arrow")
-        return target == Target::Edge || target == Target::Anchor || target == Target::Line
-            || target == Target::Curve;
-    if (kind == "circle" || kind == "incircle" || kind == "circumcircle")
-        return target == Target::Circle || target == Target::Curve;
-    return (target == Target::Line || target == Target::Curve)
-        && (kind == "line" || kind == "parallel" || kind == "perpendicular"
-            || kind == "bisector" || kind == "linebisector" || kind == "tangent" || kind=="tangentat" || kind=="leveltangent");
+    if (mode == Tool::Select) return true;
+    return drawingRoleAllowed(drawingRole(part));
 }
 
-const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
+const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode, bool nonPoint) const {
     const auto paper = sheet();
     if (paperPreview && !paper.contains(position))
         return nullptr;
-    const auto controls = handles();
+    const auto controls = nonPoint?QList<const Fragment*>{}:handles();
     for (auto it = controls.crbegin(); it != controls.crend(); ++it) {
         if (accepts(**it, mode) && (mode == Tool::Select || !hasPicked((*it)->id))
             && handleRect(**it).adjusted(-2, -2, 2, 2).contains(position))
@@ -229,6 +175,7 @@ const Canvas::Fragment *Canvas::hit(QPointF position, Tool mode) const {
         } else if (!accepts(*part, mode) || (mode != Tool::Select && hasPicked(part->id))) {
             continue;
         } else if (part->layer == 2) {
+            if(nonPoint) continue;
             const double distance = QLineF(p, ink.vertices.front()).length();
             if (distance <= std::max(12 / zoom, ink.radius * 1.2) && distance <= pointDistance) {
                 pointDistance = distance;
@@ -283,8 +230,7 @@ void Canvas::setTool(Tool next) {
     }
     clearSnap();
     setHover(0);
-    const auto old = picks.isEmpty() ? handleBounds() : selectionBounds();
-    picks.clear();
+    const auto old = selectionBounds();
     clearDrawing();
     tool = next;
     update(old | handleBounds());
@@ -295,7 +241,8 @@ void Canvas::setTool(Tool next) {
 QString Canvas::instruction() const {
     if (directTool(tool) && !drawing.error.isEmpty())
         return drawing.error + " " + tr("Press Backspace to adjust or Esc to cancel.");
-    const bool start = directTool(tool) ? drawing.nodes.isEmpty() : picks.isEmpty();
+    if(geometricTool(tool)&&!drawing.previewIssue.isEmpty())return drawing.previewIssue;
+    const bool start = drawing.nodes.isEmpty();
     auto cancelHint = [this](const QString &prompt) { return prompt + " " + tr("Press Esc to cancel."); };
     switch (tool) {
     case Tool::Select: return selection.size() > 1 ? tr("Drag the selection to move its construction inputs.") : tr("Select an object. Drag a free point or a label to move it.");
@@ -313,8 +260,16 @@ QString Canvas::instruction() const {
     case Tool::Segment:
     case Tool::Line:
         return start ? cancelHint(tr("Click the first point or drag to draw.")) : tr("Click the second point. Press Esc to cancel.");
-    case Tool::Midpoint:
-        return start ? cancelHint(tr("Select the first point.")) : tr("Select the second point. Press Esc to cancel.");
+    case Tool::Midpoint: case Tool::PerpendicularBisector:
+        return start?cancelHint(tr("Choose a segment or the first point.")):cancelHint(tr("Choose the second point."));
+    case Tool::Triangle:
+        return cancelHint(tr("Choose vertex %1 of 3.").arg(drawing.nodes.size()+1));
+    case Tool::Incircle: case Tool::Circumcircle:
+        return start?cancelHint(tr("Choose a triangle or its first vertex.")):cancelHint(tr("Choose vertex %1 of 3.").arg(drawing.nodes.size()+1));
+    case Tool::Measure:
+        return cancelHint(tr("Choose an object to measure."));
+    case Tool::Distance:
+        return start?cancelHint(tr("Choose the first point for the distance.")):cancelHint(tr("Choose the second point."));
     case Tool::Circle:
         return start ? cancelHint(tr("Click the center or drag to draw.")) : tr("Click a point on the circle. Press Esc to cancel.");
     case Tool::Arrow:
@@ -325,66 +280,38 @@ QString Canvas::instruction() const {
     case Tool::Foot:
     case Tool::Parallel:
     case Tool::Perpendicular:
-        return start ? cancelHint(tr("Select a point.")) : tr("Select a line, segment or arrow. Press Esc to cancel.");
+        return start?cancelHint(tr("Choose a point or reference line.")):drawing.nodes.first().role==DrawingRole::Point?cancelHint(tr("Choose a line, segment or arrow.")):cancelHint(tr("Choose a point."));
     case Tool::Tangent:
-        return start ? cancelHint(tr("Select a point on or outside a circle."))
-                     : cancelHint(tr("Select the circle. Shift-click for the second tangent."));
+        return start?cancelHint(tr("Choose a point or circle.")):
+            drawing.nodes.first().role==DrawingRole::Point?cancelHint(tr("Choose the circle. Shift selects the other tangent.")):cancelHint(tr("Choose a point. Shift selects the other tangent."));
     case Tool::LineBisector:
         return start ? cancelHint(tr("Select a line, segment or arrow."))
                      : cancelHint(tr("Select another line, segment or arrow. Shift-click for the other bisector."));
     case Tool::Bisector:
     case Tool::Angle:
     case Tool::RightAngle:
-        if (start)
-            return cancelHint(tr("Select a point on the first arm of the angle."));
-        return picks.size() == 1 ? cancelHint(tr("Select the vertex of the angle."))
-                                 : tr("Select a point on the other arm. Press Esc to cancel.");
+        if (start) return cancelHint(tr("Choose the first arm point or a segment."));
+        if(drawing.nodes.first().role==DrawingRole::Edge) return cancelHint(tr("Choose a segment sharing the vertex."));
+        return drawing.nodes.size()==1?cancelHint(tr("Select the vertex of the angle.")):cancelHint(tr("Select a point on the other arm."));
     case Tool::Ticks:
     case Tool::ParallelMark:
         return cancelHint(tr("Select a segment or arrow. Shift-click for two marks, %1-click for three.")
             .arg(QKeySequence(Qt::CTRL | Qt::Key_3).toString(QKeySequence::NativeText).chopped(1)
                 .remove('+')));
     case Tool::Formula:
-        return cancelHint(tr("Select a point, segment or arrow to attach a formula."));
+        return cancelHint(tr("Click empty space for a formula, or choose an anchor."));
     case Tool::Text:
-        return cancelHint(tr("Select a point, segment or arrow to attach text."));
+        return cancelHint(tr("Click empty space for text, or choose an anchor."));
     }
     Q_UNREACHABLE();
 }
 
-void Canvas::construct(const Fragment &part, Qt::KeyboardModifiers modifiers) {
-    // Keep a selected object's hidden inputs available until the last pick.
-    const auto old = handleBounds();
-    if (old.isEmpty())
-        emit selected(part.id);
-    if (tool == Tool::Formula || tool == Tool::Text) {
-        emit annotationRequested(part.id, tool == Tool::Formula);
-        return;
-    }
-    const auto spec = construction(tool);
-    const auto next = picks.size() + 1;
-    if (next < std::ssize(spec.inputs) && spec.inputs[next] != Target::Done) {
-        picks.append({part.id, part.name});
-        update(old | handleBounds() | inkRect(sheet(), part, true));
-        emit toolChanged();
-        return;
-    }
-    QStringList args;
-    for (const auto &pick : std::as_const(picks))
-        args << pick.name;
-    args << part.name;
-    const bool mark = tool == Tool::Ticks || tool == Tool::ParallelMark;
-    if (mark && modifiers.testFlag(Qt::ControlModifier))
-        args << "3";
-    else if ((mark || tool == Tool::Intersect || tool == Tool::Tangent || tool == Tool::LineBisector)
-             && modifiers.testFlag(Qt::ShiftModifier))
-        args << "2";
-    setTool(tool);
-    emit add(spec.prefix.toString(), spec.function.toString() + "(" + args.join(", ") + ")");
-}
-
 void Canvas::keyPressEvent(QKeyEvent *event) {
     if (directTool(tool)) {
+        if (geometricTool(tool) && (event->key()==Qt::Key_Shift || event->key()==Qt::Key_Control)) {
+            drawing.mods=event->modifiers() | (event->key()==Qt::Key_Shift?Qt::ShiftModifier:Qt::ControlModifier);
+            scheduleDrawingPreview();
+        }
         if (event->key() == Qt::Key_Escape && (!drawing.nodes.isEmpty() || drawing.press)) {
             setTool(Tool::Select); event->accept(); return;
         }
@@ -393,7 +320,9 @@ void Canvas::keyPressEvent(QKeyEvent *event) {
                 drawing.nextArity=drawing.arities.takeLast();
             const auto old=drawingBounds();
             drawing.nodes.removeLast();
+            invalidateDrawingPreview();
             drawing.error.clear();
+            scheduleDrawingPreview();
             update(old|drawingBounds());emit toolChanged();event->accept();return;
         }
         if (!drawing.awaiting && (tool==Tool::Polyline || tool==Tool::Polygon)) {
@@ -426,6 +355,10 @@ void Canvas::keyPressEvent(QKeyEvent *event) {
 }
 
 void Canvas::keyReleaseEvent(QKeyEvent *event) {
+    if(geometricTool(tool)&&(event->key()==Qt::Key_Shift||event->key()==Qt::Key_Control)) {
+        drawing.mods=event->modifiers() & ~(event->key()==Qt::Key_Shift?Qt::ShiftModifier:Qt::ControlModifier);
+        scheduleDrawingPreview();
+    }
     if (event->key() != Qt::Key_Space) {
         QWidget::keyReleaseEvent(event);
         return;
@@ -465,11 +398,6 @@ void Canvas::mousePressEvent(QMouseEvent *event) {
     }
     clearSnap();
     const auto *part = hit(origin, tool);
-    if (tool != Tool::Select) {
-        if (part)
-            construct(*part, event->modifiers());
-        return;
-    }
     const auto mods = event->modifiers();
     if (!part) {
         marquee = true;

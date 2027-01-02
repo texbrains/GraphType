@@ -14,6 +14,7 @@
 #include <QPixmap>
 #include <QPolygonF>
 #include <QWidget>
+#include <QTimer>
 
 #include <functional>
 #include <memory>
@@ -28,7 +29,8 @@ public:
     enum class Tool {
         Select, Point, Segment, Midpoint, Circle, Arrow, Formula, Text,
         Line, Intersect, Foot, Parallel, Perpendicular, Bisector, LineBisector, Tangent,
-        Angle, RightAngle, Ticks, ParallelMark, Polyline, Polygon, QuadraticBezier, CubicBezier
+        Angle, RightAngle, Ticks, ParallelMark, Polyline, Polygon, QuadraticBezier, CubicBezier,
+        Triangle, PerpendicularBisector, Incircle, Circumcircle, Measure, Distance
     };
     explicit Canvas(QWidget *parent);
     void setTool(Tool next);
@@ -69,12 +71,14 @@ public:
     void resetDocumentView();
     void cancelDrag();
     void drawingResult(bool ok, const QString &reason = {});
+    void drawingPreviewResult(quint64 token,const QJsonObject &reply);
     void zoomBy(double factor);
 
 signals:
     void toolChanged();
-    void add(const QString &prefix, const QString &expression);
-    void drawingCreated(const QString &mode, const QJsonArray &points, const QJsonArray &arities);
+    void drawingCreated(const QString &mode, const QJsonArray &points, const QJsonArray &arities, int branch);
+    void drawingPreviewRequested(quint64 token,const QJsonObject &command);
+    void drawingPreviewCancelled();
     void selected(qint64 id);
     void selectionSetRequested(const QList<qint64> &ids, qint64 primary);
     void groupMoved(const QList<qint64> &ids, double dx, double dy, bool preview);
@@ -84,7 +88,7 @@ signals:
     void moved(const QString &name, double x, double y, bool preview);
     void labelMoved(const QString &name, double dx, double dy, bool preview);
     void dragCancelled();
-    void annotationRequested(qint64 id, bool formula);
+    void annotationRequested(const QJsonObject &node, bool formula);
     void zoomChanged(double zoom);
 
 private:
@@ -115,13 +119,17 @@ private:
     void finishMarquee();
     // One transient input plan for all DU-1A tools. No native ID is
     // allocated until the Rust draw operation commits.
+    enum class DrawingRole { Point, Edge, Line, Circle, Triangle, Angle, Other };
     struct DrawingNode {
         qint64 id = 0;
         int draftIndex = -1;
         QPointF world;
         QString name;
+        DrawingRole role=DrawingRole::Point;
+        int side=-1;
+        QPointF sideA{},sideB{};
         bool sameIdentity(const DrawingNode &other) const {
-            return id == other.id && draftIndex == other.draftIndex;
+            return id == other.id && draftIndex == other.draftIndex && side==other.side;
         }
     };
     struct DrawingPress {
@@ -142,10 +150,23 @@ private:
         bool awaiting = false;
         bool skipRelease = false;
         QString error;
+        QJsonObject previewRequest,ghost;
+        QString previewIssue;
     } drawing;
+    quint64 drawingPreviewToken=0;
+    QTimer drawingPreviewTimer;
     static bool pathTool(Tool mode);
     static bool twoPointTool(Tool mode);
     static bool directTool(Tool mode);
+    static bool geometricTool(Tool mode);
+    bool drawingRoleAllowed(DrawingRole role) const;
+    bool drawingComplete(const QList<DrawingNode> &nodes) const;
+    QString drawingMode() const;
+    int drawingBranch() const;
+    QJsonObject drawingCommand(const QList<DrawingNode> &nodes) const;
+    void scheduleDrawingPreview();
+    void invalidateDrawingPreview();
+    void paintConstructionPreview(QPainter &painter) const;
     int pathPending() const;
     const DrawingNode *drawingHover() const;
     void updateDrawingCandidate(QPointF position, Qt::KeyboardModifiers modifiers);
@@ -215,17 +236,13 @@ private:
         void paint(QPainter &painter, const QRectF &paper, const QRectF &clip, Highlight highlight, bool hovered);
     };
 
-    struct Pick {
-        qint64 id;
-        QString name;
-    };
     bool inMarquee(const Fragment &part, const QRectF &box, bool crossing) const;
     QRect inkRect(const QRectF &paper, const Fragment &part, bool highlighted) const;
     QRectF drawingClip() const;
     bool hasPicked(qint64 id) const;
     bool accepts(const Fragment &part, Tool mode) const;
-    const Fragment *hit(QPointF position, Tool mode) const;
-    void construct(const Fragment &part, Qt::KeyboardModifiers modifiers);
+    const Fragment *hit(QPointF position, Tool mode, bool nonPoint=false) const;
+    static DrawingRole drawingRole(const Fragment &part);
     Highlight highlight(const Fragment &part) const;
     QRegion selectionBounds() const;
     QList<const Fragment *> handles() const;
@@ -251,7 +268,6 @@ private:
     QSet<qint64> selectionIds;
     qint64 hoverId = 0;
     QList<qint64> inputIds;
-    QList<Pick> picks;
     QPointF center;
     double scale = 0;
     QRectF contentRegion{0, 0, 900, 640};

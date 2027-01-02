@@ -25,6 +25,10 @@ pub enum Edit {
         points: Vec<super::DrawingNode>,
         #[serde(default)]
         arities: Vec<usize>,
+        #[serde(default)]
+        branch: Option<u8>,
+        #[serde(default)]
+        content: Option<String>,
     },
     Fit,
     #[serde(rename = "setSlider")]
@@ -146,7 +150,9 @@ impl Scene {
                 mode,
                 points,
                 arities,
-            } => return self.draw(mode, points, arities, last_id),
+                branch,
+                content,
+            } => return self.draw(mode, points, arities, branch, content, last_id),
             Edit::SetSlider { name, value } => {
                 self.editable(&name)?;
                 let source = syntax::set_slider(&self.doc.source, &name, value)?;

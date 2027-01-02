@@ -8,6 +8,7 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QJsonDocument>
+#include <QInputDialog>
 #include <QPushButton>
 #include <QTemporaryDir>
 #include <QFile>
@@ -33,7 +34,7 @@ void checkConstructionTools() {
     const auto edge = (a + b) / 2;
     const auto line = (a + c) / 2;
     const auto circle = a - (b - a);
-    QSignalSpy added(&canvas, &Canvas::add);
+    QSignalSpy added(&canvas, &Canvas::drawingCreated);
     auto click = [&](QPoint at, Qt::KeyboardModifiers modifiers = {}) {
         QTest::mouseClick(&canvas, Qt::LeftButton, modifiers, at);
     };
@@ -46,9 +47,22 @@ void checkConstructionTools() {
             check(added.isEmpty(), "Committed an incomplete construction");
         }
         click(end, last);
-        if (added.size() != 1 || added.first()[1].toString() != expected)
-            qFatal("Expected %s, got %s", qPrintable(expected),
-                   added.isEmpty() ? "no construction" : qPrintable(added.first()[1].toString()));
+        check(added.size()==1,"Construction did not submit exactly once");
+        const auto args=added.first();
+        const auto objects=initial["document"].toObject()["objects"].toObject();
+        QStringList names;
+        for(auto p:args[1].toJsonArray()) {
+            const auto id=p.toObject()["id"].toInteger();
+            for(auto it=objects.begin();it!=objects.end();++it)
+                if(it.value().toObject()["id"].toInteger()==id)names<<it.key();
+        }
+        if(args[3].toInt()>1)names<<QString::number(args[3].toInt());
+        const auto actual=args[0].toString()+"("+names.join(", ")+")";
+        if(actual!=expected)qFatal("Expected %s, got %s",qPrintable(expected),qPrintable(actual));
+        QJsonObject edit{{"op","draw"},{"mode",args[0].toString()},{"points",args[1].toJsonArray()},{"arities",args[2].toJsonArray()}};
+        if(args[3].toInt())edit["branch"]=args[3].toInt();
+        const auto preview=request(engine,{{"op","drawPreview"},{"revision",initial["revision"]},{"edit",edit}});
+        check(preview["ok"].toBool()&&!preview["ghost"].toObject().isEmpty()&&!preview.contains("serial"),"Construction did not have a native isolated preview");
         added.clear();
     };
     QSignalSpy drawn(&canvas,&Canvas::drawingCreated);
@@ -58,14 +72,20 @@ void checkConstructionTools() {
     check(drawn.size()==1 && drawn.first()[0]=="line" &&
           drawn.first()[1].toJsonArray()[0].toObject()["id"]==initial["document"].toObject()["objects"].toObject()["B"].toObject()["id"] &&
           drawn.first()[1].toJsonArray()[1].toObject()["id"]==initial["document"].toObject()["objects"].toObject()["C"].toObject()["id"],"Existing line points not reused");
+    added.clear();
     construct(Tool::Intersect, {line, circle}, "intersect(l, c, 2)", Qt::ShiftModifier);
     construct(Tool::Foot, {p, edge}, "foot(P, s)");
+    construct(Tool::Foot, {edge,p}, "foot(s, P)");
+    construct(Tool::Midpoint,{edge},"midpoint(s)");
+    construct(Tool::Triangle,{a,b,c},"triangle(A, B, C)");
+    construct(Tool::PerpendicularBisector,{edge},"perpendicularbisector(s)");
     construct(Tool::Parallel, {c, edge}, "parallel(C, s)");
     construct(Tool::Perpendicular, {b, line}, "perpendicular(B, l)");
     construct(Tool::Bisector, {b, a, c}, "bisector(B, A, C)");
     construct(Tool::LineBisector, {edge, line}, "linebisector(s, l)");
     construct(Tool::LineBisector, {edge, line}, "linebisector(s, l, 2)", Qt::ShiftModifier);
     construct(Tool::Tangent, {p, circle}, "tangent(P, c, 2)", Qt::ShiftModifier);
+    construct(Tool::Tangent, {circle,p}, "tangent(c, P)");
     construct(Tool::Angle, {b, a, c}, "angle(B, A, C)");
     construct(Tool::RightAngle, {c, a, b}, "rightangle(C, A, B)");
     construct(Tool::Ticks, {edge}, "ticks(s, 2)", Qt::ShiftModifier);
@@ -354,4 +374,86 @@ void checkDirectDrawing(){
     mouse(&candidate,QEvent::MouseButtonPress,end);mouse(&candidate,QEvent::MouseButtonRelease,end);
     check(drawn.size()==1 && drawn.first()[1].toJsonArray().first().toObject()["id"]==frame["document"].toObject()["objects"].toObject()["B"].toObject()["id"],
         "Tab did not select the alternative existing point");
+}
+
+void checkDirectConstruction1B(){
+    Studio studio;studio.setAttribute(Qt::WA_DontShowOnScreen);studio.resize(1120,780);studio.show();waitIdle(studio);
+    auto *view=studio.findChild<Canvas*>();
+    auto *panel=studio.findChild<Inspector*>();
+    auto *source=panel->source;
+    auto run=[&](const char *name){
+        auto *action=studio.findChild<QAction*>(name);
+        check(action&&action->isEnabled(),"DU-1B command unavailable");
+        action->trigger();waitIdle(studio);
+    };
+    const auto a=view->toWidget({220,370}),b=view->toWidget({430,370}),c=view->toWidget({220,160});
+    auto click=[&](QPointF p){mouse(view,QEvent::MouseButtonPress,p);mouse(view,QEvent::MouseButtonRelease,p);waitIdle(studio);};
+    QSignalSpy queries(view,&Canvas::drawingPreviewRequested);
+    run("triangle");click(a);click(b);
+    QSignalSpy previewApplied(view,&Canvas::toolChanged);
+    mouse(view,QEvent::MouseMove,c);
+    waitFor([&]{return !queries.isEmpty();},"Native triangle preview not requested");
+    waitFor([&]{return !previewApplied.isEmpty();},"Native triangle preview did not return");
+    QApplication::processEvents();
+    check(source->sourceText().isEmpty(),"Preview consumed a document edit");
+    const auto shot=qEnvironmentVariable("GRAPHTYPE_DU1B_SCREENSHOT");
+    if(!shot.isEmpty())check(view->grab().save(shot+"-triangle.png"),"Triangle preview screenshot failed");
+    click(c);
+    check(source->sourceText().contains("tri = triangle(N, N1, N2)")&&objectCount(panel->objects)==4,"Direct triangle failed");
+    const auto triangle=source->sourceText();
+    // A side of the actual triangle is a selectable reference, even though
+    // the document has no separate line segment yet.
+    run("foot");click((a+b)/2.);mouse(view,QEvent::MouseMove,c);
+    click(c);
+    check(source->sourceText().contains("s = segment(N, N1)")&&source->sourceText().contains("H = foot(N2, s)"),
+        "Line-first triangle side foot did not use its true endpoint identities");
+    run("undo");check(source->sourceText()==triangle,"Foot and supporting side did not undo together");
+    // Select a shared vertex through two native side candidates.
+    run("rightangle");click((a+c)/2.);click((a+b)/2.);
+    check(source->sourceText().contains("rightangle(N2, N, N1)"),"Two triangle sides did not share the correct vertex");
+    run("undo");check(source->sourceText()==triangle,"Angle should not allocate unused sides");
+    run("incircle");click((b+c)/2.);
+    check(source->sourceText().contains("incircle(N, N1, N2)"),"Triangle-based incircle failed");
+    run("undo");
+    run("circumcircle");click((b+c)/2.);
+    check(source->sourceText().contains("circumcircle(N, N1, N2)"),"Triangle-based circumcircle failed");
+    run("undo");
+    run("measureDrawing");click((a+b)/2.);
+    check(source->sourceText().contains("measure(tri)"),"Triangle measurement did not default to area");
+    run("undo");
+    run("formula");click(view->toWidget({650,250}));
+    auto *input=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+    check(input&&input->objectName()=="formulaInput","Empty-space formula dialog did not open");
+    input->reject();waitIdle(studio);
+    check(source->sourceText()==triangle,"Cancelled free formula left a hidden anchor");
+    click(view->toWidget({650,250}));
+    input=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+    check(input,"Free formula could not be restarted");
+    input->setTextValue("x^2");input->accept();waitIdle(studio);
+    check(source->sourceText().contains("formula(N3, \"x^2\")"),"Free formula was not anchored atomically");
+    run("undo");check(source->sourceText()==triangle,"Free formula undo left its anchor");
+    run("formula");click((a+b)/2.);
+    input=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+    check(input,"Triangle side formula did not open");
+    input->setTextValue("a+b");input->accept();waitIdle(studio);
+    check(source->sourceText().contains("note = formula(s, \"a+b\")"),"Triangle side annotation did not create native edge anchor");
+    run("undo");check(source->sourceText()==triangle,"Triangle side formula left a helper after undo");
+    run("text");click(view->toWidget({655,420}));
+    input=qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+    check(input&&input->testOption(QInputDialog::UsePlainTextEditForTextInput),"Free text did not offer multiline editor");
+    input->setTextValue("Text $x$\nsecond");input->accept();waitIdle(studio);
+    check(source->sourceText().contains("text(N3, \"Text $x$\\nsecond\")"),"Free text did not enter native document");
+    run("undo");check(source->sourceText()==triangle,"Free text undo left its anchor");
+    run("distanceDrawing");
+    click(view->toWidget({620,380}));click(view->toWidget({750,380}));
+    check(source->sourceText().contains("measure(s)"),"Two-point distance failed");
+    QTemporaryDir folder;
+    const auto file=folder.filePath("du1b.gtype");
+    const auto before=source->sourceText();
+    std::optional<bool> done;
+    studio.saveFile(file,[&](bool ok){done=ok;});waitFor([&]{return done.has_value();},"DU-1B save timeout");check(*done,"DU-1B save failed");
+    done.reset();studio.openFile(file,[&](bool ok){done=ok;});waitFor([&]{return done.has_value();},"DU-1B open timeout");
+    check(*done&&source->sourceText()==before,"DU-1B native reopen changed the drawing");
+    done.reset();studio.exportFile(folder.filePath("du1b.pdf"),"pdf",[&](bool ok){done=ok;});
+    waitFor([&]{return done.has_value();},"DU-1B export timeout");check(*done,"DU-1B publication failed");
 }

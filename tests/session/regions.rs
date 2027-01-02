@@ -174,3 +174,45 @@ fn direct_drawing_mcp_preview_and_commit_share_engine_and_publication() {
     assert_eq!(app.tool(4, "render.preview", json!({}))["isError"], false);
     app.finish();
 }
+
+#[test]
+fn du1b_drawing_preview_does_not_emit_frame_or_consume_revision_and_annotations_are_atomic() {
+    let mut app = Client::start("--session", None);
+    let start =
+        app.request(json!({"op":"new","source":"A=(0,0)\nB=(4,0)\nC=(0,3)\nt=triangle(A,B,C)"}));
+    let id = start["document"]["objects"]["t"]["id"].clone();
+    let command = json!({"op":"draw","mode":"perpendicular","points":[{"id":id,"side":0},{"position":[2,2]}]});
+    let preview =
+        app.request(json!({"op":"drawPreview","revision":start["revision"],"edit":command}));
+    assert_eq!(preview["ok"], true, "{preview}");
+    assert_eq!(preview["ghost"]["kind"], "line");
+    assert!(preview.get("serial").is_none());
+    assert_eq!(preview["revision"], start["revision"]);
+    assert!(app.request(json!({"op":"drawPreview","revision":999,"edit":command}))["ok"] == false);
+    let commit = app.request(command);
+    assert_eq!(commit["ok"], true);
+    assert_eq!(
+        commit["serial"].as_i64().unwrap(),
+        start["serial"].as_i64().unwrap() + 1
+    );
+    let before = app.request(json!({"op":"inspect"}));
+    let bad = app.request(
+        json!({"op":"draw","mode":"formula","points":[{"position":[2,2]}],"content":"\\frac{"}),
+    );
+    assert_eq!(bad["ok"], false, "{bad}");
+    let same = app.request(json!({"op":"inspect"}));
+    assert_eq!(same["document"], before["document"]);
+    assert_eq!(same["revision"], before["revision"]);
+    let good = app.request(
+        json!({"op":"draw","mode":"formula","points":[{"position":[2,2]}],"content":"x^2"}),
+    );
+    assert_eq!(good["ok"], true, "{good}");
+    for format in ["svg", "svg-text", "svg-embedded", "pdf", "emf", "tikz"] {
+        assert_eq!(
+            app.request(json!({"op":"export","format":format}))["ok"],
+            true,
+            "{format}"
+        );
+    }
+    app.finish();
+}

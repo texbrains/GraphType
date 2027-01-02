@@ -6,6 +6,7 @@
 #include <QSet>
 #include <deque>
 #include <functional>
+#include <optional>
 
 // One queue for edits and compound operations such as apply + save. A Step
 // continues its own operation only, even across a nested dialog event loop.
@@ -37,6 +38,8 @@ public:
     void submit(QJsonObject command, Completion done = {});
     void drag(QJsonObject command, bool preview);
     void cancelDrag();
+    void drawingPreview(QJsonObject command, Reply done);
+    void cancelDrawingPreview();
     void restart();
 
     const QJsonObject &document() const { return confirmed; }
@@ -96,5 +99,9 @@ private:
     Completion completion;
     bool dragging = false;
     bool processingMove = false;
+    bool processingDrawingPreview = false;
+    bool restartAfterPreview = false;
+    struct PreviewJob { QJsonObject command; Reply done; };
+    std::optional<PreviewJob> pendingPreview;
     bool dispatching = false;
 };

@@ -84,7 +84,8 @@ private:
     void showPalette();
     void showExamples();
     void openExample(const QString &id);
-    void addAnnotation(qint64 id, bool formula);
+    void addAnnotation(const QJsonObject &node, bool formula);
+    void annotationInput(const QJsonObject &node,bool formula,const QString &initial,const QString &reason);
     void showStatus(const QString &message, bool problem = false);
     void showNotice(const QString &message, bool problem = false, const QString &code = {});
     void showSuccess(const QString &message, const QString &code, const QString &file = {});
@@ -97,7 +98,8 @@ private:
     QWidget *createTools();
     QWidget *createSnapControl();
     void addObject(const QString &prefix, const QString &expression);
-    void addDrawing(const QString &mode, const QJsonArray &points, const QJsonArray &arities);
+    void addDrawing(const QString &mode, const QJsonArray &points, const QJsonArray &arities, int branch);
+    void submitDrawing(QJsonObject command,std::function<void(bool,const QString&)> result={});
     void showMathDialog();
     void previewCurve(const QJsonObject &command, QLabel *target);
 

@@ -12,6 +12,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QTimer>
+#include <utility>
 
 bool Studio::pending() const {
     return source->sourceText() != SourceEditor::editorText(document["source"].toString());
@@ -189,26 +191,40 @@ void Studio::updateControls() {
         showStatus(canvas->instruction());
 }
 
-void Studio::addAnnotation(qint64 id, bool formula) {
-    const QString anchor = panel->nameOf(id);
-    if (anchor.isEmpty() || !idle() || pending())
-        return;
-    auto *dialog = new QInputDialog(this);
-    dialog->setObjectName(formula ? "formulaInput" : "textInput");
-    dialog->setWindowTitle((formula ? tr("Formula on %1") : tr("Text on %1")).arg(anchor));
-    dialog->setOption(QInputDialog::UsePlainTextEditForTextInput, !formula);
-    dialog->setLabelText(formula ? tr("LaTeX, for example \\vec{F}")
-                                 : tr("Start a new line with Enter. Put math between $ signs."));
+void Studio::addAnnotation(const QJsonObject &node,bool formula) {
+    annotationInput(node,formula,{},{});
+}
+
+void Studio::annotationInput(const QJsonObject &node,bool formula,const QString &initial,const QString &reason) {
+    if (!idle() || pending()) return;
+    const auto anchor=panel->nameOf(node["id"].toInteger());
+    if(node.contains("id")&&anchor.isEmpty())return;
+    const auto revision=session.revision();
+    auto *dialog=new QInputDialog(this);
+    dialog->setObjectName(formula?"formulaInput":"textInput");
+    dialog->setWindowTitle(anchor.isEmpty()?(formula?tr("Place formula"):tr("Place text")):
+        (formula?tr("Formula on %1"):tr("Text on %1")).arg(anchor));
+    dialog->setOption(QInputDialog::UsePlainTextEditForTextInput,!formula);
+    const auto prompt=formula?tr("LaTeX, for example \\vec{F}"):tr("Start a new line with Enter. Put math between $ signs.");
+    dialog->setLabelText(reason.isEmpty()?prompt:prompt+"\n"+reason);
+    dialog->setTextValue(initial);
     dialog->setOkButtonText(tr("Insert"));
     dialog->setCancelButtonText(tr("Cancel"));
-    dialog->resize(formula ? 360 : 440, dialog->sizeHint().height());
-    connect(dialog, &QInputDialog::textValueSelected, this, [this, anchor, formula](const QString &input) {
-        if (input.trimmed().isEmpty())
-            return;
-        const auto quoted = QJsonDocument(QJsonArray{input}).toJson(QJsonDocument::Compact);
-        const auto argument = QString::fromUtf8(quoted.sliced(1, quoted.size() - 2));
-        addObject("note", (formula ? "formula(" : "text(") + anchor + ", " + argument + ")");
+    dialog->resize(formula?360:440,dialog->sizeHint().height());
+    connect(dialog,&QInputDialog::textValueSelected,this,[this,node,formula,revision](const QString &input){
+        if(input.trimmed().isEmpty())return;
+        if(revision!=session.revision()||pending()){
+            showNotice(tr("The drawing changed. Please try again."),true);return;
+        }
+        submitDrawing({{"op","draw"},{"mode",formula?"formula":"text"},{"points",QJsonArray{node}},{"content",input}},
+            [this,node,formula,input,revision](bool ok,const QString &reason){
+                if(!ok && revision==session.revision() && !pending() && session.state()==Session::State::Online)
+                    QTimer::singleShot(0,this,[this,node,formula,input,reason,revision] {
+                        if(revision==session.revision()&&idle()&&!pending()) annotationInput(node,formula,input,reason);
+                    });
+            });
     });
+    connect(dialog,&QDialog::rejected,this,[this]{canvas->drawingResult(true);});
     panel->openInput(dialog);
 }
 
@@ -238,29 +254,44 @@ void Studio::addObject(const QString &prefix, const QString &expression) {
     });
 }
 
-void Studio::addDrawing(const QString &mode,const QJsonArray &points,const QJsonArray &arities) {
+void Studio::addDrawing(const QString &mode,const QJsonArray &points,const QJsonArray &arities,int branch) {
+    QJsonObject command{{"op","draw"},{"mode",mode},{"points",points},{"arities",arities}};
+    if(branch)command["branch"]=branch;
+    submitDrawing(command);
+}
+
+void Studio::submitDrawing(QJsonObject command,std::function<void(bool,const QString&)> result) {
+    auto done=std::make_shared<std::function<void(bool,const QString&)>>(std::move(result));
+    auto complete=[done](bool ok,const QString &reason) {
+        if(*done)std::exchange(*done,{})(ok,reason);
+    };
     if (!idle() || pending()) {
-        canvas->drawingResult(false,tr("The drawing changed. Please try again."));
+        const auto reason=tr("The drawing changed. Please try again.");
+        canvas->drawingResult(false,reason);complete(false,reason);
         return;
     }
     const auto revision=session.revision();
-    const QJsonObject command{{"op","draw"},{"mode",mode},{"points",points},{"arities",arities}};
-    session.enqueue([this,revision,command](Session::Step step) {
+    session.enqueue([this,revision,command,complete](Session::Step step) {
         if (revision!=session.revision() || pending()) {
-            canvas->drawingResult(false,tr("The drawing changed. Please try again."));
+            const auto reason=tr("The drawing changed. Please try again.");
+            canvas->drawingResult(false,reason);complete(false,reason);
             step.finish(false);return;
         }
-        step.request(command,[this,step](const QJsonObject &reply) {
+        step.request(command,[this,step,complete](const QJsonObject &reply) {
             const bool ok=reply["ok"].toBool();
             if (ok) {
                 const auto id=reply["createdId"].toInteger();
                 if (id>0) panel->select(id);
             }
             canvas->drawingResult(ok,reply["error"].toString());
+            complete(ok,reply["error"].toString());
             step.finish(ok);
         });
-    }, [this](bool ok) {
-        if(!ok) canvas->drawingResult(false,tr("The drawing operation was not completed."));
+    }, [this,complete](bool ok) {
+        if(!ok) {
+            const auto reason=tr("The drawing operation was not completed.");
+            canvas->drawingResult(false,reason);complete(false,reason);
+        }
     });
 }
 

@@ -410,15 +410,15 @@ void Studio::createCommands() {
     tool("segment", QT_TR_NOOP("Segment"), Qt::Key_L, Icons::Segment, Canvas::Tool::Segment,
          QT_TR_NOOP("Click two endpoints or drag to draw a segment."));
     tool("midpoint", QT_TR_NOOP("Midpoint"), Qt::Key_M, Icons::Midpoint, Canvas::Tool::Midpoint,
-         QT_TR_NOOP("Choose two points to construct their midpoint."));
+         QT_TR_NOOP("Choose a segment or two points."));
     tool("circle", QT_TR_NOOP("Circle"), Qt::Key_C, Icons::Circle, Canvas::Tool::Circle,
          QT_TR_NOOP("Click center and radius point, or drag to draw a circle."));
     tool("arrow", QT_TR_NOOP("Arrow"), Qt::Key_A, Icons::Arrow, Canvas::Tool::Arrow,
          QT_TR_NOOP("Click tail and tip, or drag to draw an arrow."));
     tool("formula", QT_TR_NOOP("Formula"), Qt::Key_T, Icons::Formula, Canvas::Tool::Formula,
-         QT_TR_NOOP("Attach a LaTeX formula to a point, segment or arrow."));
+         QT_TR_NOOP("Place a LaTeX formula on empty space or attach it to a point or edge."));
     tool("text", QT_TR_NOOP("Text"), Qt::Key_N, Icons::Text, Canvas::Tool::Text,
-         QT_TR_NOOP("Add a multiline note with optional inline math."));
+         QT_TR_NOOP("Place multiline text on empty space or attach it to a point or edge."));
     c.constructions = new QMenu(tr("Construct"), this);
     tool("polyline", QT_TR_NOOP("Free path"), {}, Icons::Polyline, Canvas::Tool::Polyline,
          QT_TR_NOOP("Click nodes; 1 line, 2 quadratic, 3 cubic. Enter or double-click finishes the path."), c.constructions);
@@ -428,6 +428,14 @@ void Studio::createCommands() {
          QT_TR_NOOP("Click start, control point and endpoint."), c.constructions);
     tool("cubicBezier", QT_TR_NOOP("Cubic Bezier"), {}, Icons::Bezier, Canvas::Tool::CubicBezier,
          QT_TR_NOOP("Click start, two control points and endpoint."), c.constructions);
+    tool("triangle", QT_TR_NOOP("Triangle"), {}, Icons::Polygon, Canvas::Tool::Triangle,
+         QT_TR_NOOP("Click three vertices, reusing points or placing new ones."), c.constructions);
+    tool("incircle", QT_TR_NOOP("Incircle"), {}, Icons::Circle, Canvas::Tool::Incircle,
+         QT_TR_NOOP("Choose a triangle or three vertices."), c.constructions);
+    tool("circumcircle", QT_TR_NOOP("Circumcircle"), {}, Icons::Circle, Canvas::Tool::Circumcircle,
+         QT_TR_NOOP("Choose a triangle or three vertices."), c.constructions);
+    tool("perpendicularbisector", QT_TR_NOOP("Perpendicular bisector"), {}, Icons::Bisector, Canvas::Tool::PerpendicularBisector,
+         QT_TR_NOOP("Choose a segment or two points."), c.constructions);
     tool("line", QT_TR_NOOP("Line"), {}, Icons::Line, Canvas::Tool::Line,
          QT_TR_NOOP("Click two points or drag to draw an infinite line."), c.constructions);
     tool("intersect", QT_TR_NOOP("Intersection"), {}, Icons::Intersect, Canvas::Tool::Intersect,
@@ -436,20 +444,24 @@ void Studio::createCommands() {
     tool("foot", QT_TR_NOOP("Foot of perpendicular"), {}, Icons::Foot, Canvas::Tool::Foot,
          QT_TR_NOOP("Project a point onto a line, segment or arrow."), c.constructions);
     tool("parallel", QT_TR_NOOP("Parallel line"), {}, Icons::Parallel, Canvas::Tool::Parallel,
-         QT_TR_NOOP("Choose a point, then a line, segment or arrow to draw a parallel line."), c.constructions);
+         QT_TR_NOOP("Choose a point and a reference line in either order."), c.constructions);
     tool("perpendicular", QT_TR_NOOP("Perpendicular line"), {}, Icons::Perpendicular, Canvas::Tool::Perpendicular,
-         QT_TR_NOOP("Choose a point, then a line, segment or arrow to draw a perpendicular line."), c.constructions);
+         QT_TR_NOOP("Choose a point and a reference line in either order."), c.constructions);
     tool("bisector", QT_TR_NOOP("Angle bisector"), {}, Icons::Bisector, Canvas::Tool::Bisector,
-         QT_TR_NOOP("Choose three points to bisect the angle at the second point."), c.constructions);
+         QT_TR_NOOP("Choose three points or two segments sharing a vertex."), c.constructions);
     tool("linebisector", QT_TR_NOOP("Line angle bisector"), {}, Icons::Bisector, Canvas::Tool::LineBisector,
          QT_TR_NOOP("Choose two directed lines, segments or arrows. Shift-click the second for the other bisector."), c.constructions);
     tool("tangent", QT_TR_NOOP("Tangent"), {}, Icons::Tangent, Canvas::Tool::Tangent,
-         QT_TR_NOOP("Choose a point, then a circle. Shift-click the circle for the other tangent."), c.constructions);
+         QT_TR_NOOP("Choose a point and a circle in either order. Shift selects the other tangent."), c.constructions);
     c.marks = new QMenu(tr("Marks"), this);
+    tool("measureDrawing", QT_TR_NOOP("Measure object"), {}, Icons::Measure, Canvas::Tool::Measure,
+         QT_TR_NOOP("Click a point, edge, angle, circle or triangle to add a dynamic measurement."), c.marks);
+    tool("distanceDrawing", QT_TR_NOOP("Measure distance"), {}, Icons::Measure, Canvas::Tool::Distance,
+         QT_TR_NOOP("Choose two points to measure their distance."), c.marks);
     tool("angle", QT_TR_NOOP("Angle arc"), {}, Icons::Angle, Canvas::Tool::Angle,
-         QT_TR_NOOP("Choose three points to mark the angle at the second point."), c.marks);
+         QT_TR_NOOP("Choose three points or two segments sharing a vertex."), c.marks);
     tool("rightangle", QT_TR_NOOP("Right angle"), {}, Icons::RightAngle, Canvas::Tool::RightAngle,
-         QT_TR_NOOP("Choose three points with a right angle at the second point."), c.marks);
+         QT_TR_NOOP("Choose three points or two segments sharing a vertex."), c.marks);
     tool("ticks", QT_TR_NOOP("Length ticks"), {}, Icons::Ticks, Canvas::Tool::Ticks,
          QT_TR_NOOP("Add tick marks to a segment or arrow."), c.marks);
     tool("parallelmark", QT_TR_NOOP("Parallel marks"), {}, Icons::ParallelMark, Canvas::Tool::ParallelMark,
@@ -464,7 +476,8 @@ void Studio::createCommands() {
     c.style = add("style", panel->editStyleButton->accessibleName(), {}, [this] { panel->editStyle(); });
     c.style->setIcon(panel->editStyleButton->icon());
     c.addMeasurement = add("addMeasurement", panel->addMeasurement->accessibleName(), {}, [this] {
-        addObject("m", "measure(" + panel->nameOf(panel->selectedId()) + ")");
+        submitDrawing({{"op","draw"},{"mode","measure"},
+            {"points",QJsonArray{QJsonObject{{"id",panel->selectedId()}}}}});
     });
     c.addMeasurement->setIcon(panel->addMeasurement->icon());
     c.addMeasurement->setStatusTip(tr("Show length, radius, angle, area or coordinates on the drawing. The label updates as you drag."));
