@@ -102,6 +102,8 @@ f=plot(cs,a*sin(x),-6,6)
 
 `slider` rows add `value` and `slider:{min,max,step}` (finite editable values). Plot, parametric and polar rows share `plot` with `coordinateId`, `domain`, `defined`, `expressions` (one string for explicit/polar, two for parametric) and generated `latex`. A `curvelabel` row identifies its `curveLabel:{anchorId,curveId}`. Use `{"op":"setSlider","name":"a","value":1.5}` or `{"op":"setCurve","name":"f","expressions":["a*sin(x)"],"domain":[-6,6]}` as edits within `scene.apply` with the current revision and preview flag. The engine checks range, count, references, source limits and locks; an invalid batch preserves the confirmed document. Formula preview for the desktop is a separate read-only session request, not another mutable document or MCP tool.
 
+Conic and implicit rows use the same `plot` metadata with `form` and `expressions` but inherit the finite coordinate-system bounds instead of a separate parameter domain. Evaluated conics additionally return `class` (null for undefined inputs). Use `{"op":"setPlaneCurve","name":"q","expressions":["1","0","a","0","0","-1"]}` (1–6 expressions as required by the existing form) within `scene.apply`. This edits the analytic coefficients or implicit field, not the coordinate system or curve type. Contours are bounded numerical approximations, not geometric intersection primitives; consult `geometryDiagnostics` for unresolved cells and sampling limits.
+
 ## 后续目标 · 模型和人编辑同一个对象
 
 用户希望模型一次画完整幅图，自己再精调线型与位置。Model Context Protocol（MCP）提供工具发现与调用方式，参见[工具规范](https://modelcontextprotocol.io/specification/latest/server/tools)。具体的对象操作、文档版本、预览与撤销由绘图产品定义。这里给出任务粒度，工具名称和传输方式以后再定。

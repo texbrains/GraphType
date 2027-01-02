@@ -777,6 +777,22 @@
         <source>Warning</source>
         <translation>警告</translation>
     </message>
+    <message>
+        <source>Conic</source>
+        <translation>圆锥曲线</translation>
+    </message>
+    <message>
+        <source>Implicit curve</source>
+        <translation>隐式曲线</translation>
+    </message>
+    <message>
+        <source>Classification</source>
+        <translation>类型</translation>
+    </message>
+    <message>
+        <source>Coordinate-system bounds</source>
+        <translation>坐标系范围</translation>
+    </message>
 </context>
 <context>
     <name>PrintPreview</name>
@@ -1040,6 +1056,8 @@
 </context>
 <context>
     <name>Studio</name>
+    <message><source>Conics and implicit curves</source><translation>圆锥曲线与隐式曲线</translation></message>
+    <message><source>Explore analytic conics, degeneracy and an implicit contour on a coordinate system.</source><translation>在坐标系中探索解析圆锥曲线、退化与隐式轮廓。</translation></message>
     <message>
         <source>Save drawing as</source>
         <translation>另存为</translation>
@@ -2748,6 +2766,26 @@
         <source>Print job submitted.</source>
         <translation>已提交打印任务。</translation>
     </message>
+    <message>
+        <source>General conic</source>
+        <translation>一般二次曲线</translation>
+    </message>
+    <message>
+        <source>Ellipse</source>
+        <translation>椭圆</translation>
+    </message>
+    <message>
+        <source>Hyperbola</source>
+        <translation>双曲线</translation>
+    </message>
+    <message>
+        <source>Parabola</source>
+        <translation>抛物线</translation>
+    </message>
+    <message>
+        <source>Implicit curve</source>
+        <translation>隐式曲线</translation>
+    </message>
 </context>
 <context>
     <name>StyleEditor</name>
@@ -3042,6 +3080,121 @@
     <message>
         <source>State: %1</source>
         <translation>状态：%1</translation>
+    </message>
+</context>
+<context>
+    <name>PlaneCurveFields</name>
+    <message>
+        <source>A (x^2)</source>
+        <translation>A (x²)</translation>
+    </message>
+    <message>
+        <source>B (xy)</source>
+        <translation>B (xy)</translation>
+    </message>
+    <message>
+        <source>C (y^2)</source>
+        <translation>C (y²)</translation>
+    </message>
+    <message>
+        <source>D (x)</source>
+        <translation>D (x)</translation>
+    </message>
+    <message>
+        <source>E (y)</source>
+        <translation>E (y)</translation>
+    </message>
+    <message>
+        <source>F (constant)</source>
+        <translation>F (常数项)</translation>
+    </message>
+    <message>
+        <source>Center x</source>
+        <translation>中心 x</translation>
+    </message>
+    <message>
+        <source>Center y</source>
+        <translation>中心 y</translation>
+    </message>
+    <message>
+        <source>Semi-axis a</source>
+        <translation>半轴 a</translation>
+    </message>
+    <message>
+        <source>Semi-axis b</source>
+        <translation>半轴 b</translation>
+    </message>
+    <message>
+        <source>Rotation (rad)</source>
+        <translation>旋转角（rad）</translation>
+    </message>
+    <message>
+        <source>Vertex x</source>
+        <translation>顶点 x</translation>
+    </message>
+    <message>
+        <source>Vertex y</source>
+        <translation>顶点 y</translation>
+    </message>
+    <message>
+        <source>Focal parameter p</source>
+        <translation>焦参数 p</translation>
+    </message>
+    <message>
+        <source>F(x, y) = 0</source>
+        <translation>F(x, y) = 0</translation>
+    </message>
+    <message>
+        <source>Ellipse</source>
+        <translation>椭圆</translation>
+    </message>
+    <message>
+        <source>Hyperbola</source>
+        <translation>双曲线</translation>
+    </message>
+    <message>
+        <source>Parabola</source>
+        <translation>抛物线</translation>
+    </message>
+    <message>
+        <source>Intersecting lines</source>
+        <translation>相交直线</translation>
+    </message>
+    <message>
+        <source>Parallel lines</source>
+        <translation>平行直线</translation>
+    </message>
+    <message>
+        <source>Double line</source>
+        <translation>重直线</translation>
+    </message>
+    <message>
+        <source>Line</source>
+        <translation>直线</translation>
+    </message>
+    <message>
+        <source>Single point</source>
+        <translation>孤立点</translation>
+    </message>
+    <message>
+        <source>Empty locus</source>
+        <translation>空集</translation>
+    </message>
+    <message>
+        <source>Entire plane</source>
+        <translation>全平面</translation>
+    </message>
+    <message>
+        <source>Uncertain classification</source>
+        <translation>分类不确定</translation>
+    </message>
+    <message>
+        <source>Undefined</source>
+        <translation>未定义</translation>
+    </message>
+    <message>
+        <source>The coordinate-system bounds define the finite plotting window. Parameters may reference named values and sliders.</source>
+        <translation>坐标系范围定义有限绘图区域。参数可引用命名数值与滑块。</translation>
     </message>
 </context>
 </TS>

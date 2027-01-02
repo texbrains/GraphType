@@ -70,7 +70,11 @@ impl GeometryAccessor {
 impl Shape {
     pub fn measurement(self) -> Option<Measurement> {
         let value = match self {
-            Self::Scalar(_) | Self::Function | Self::FunctionDefinition => return None,
+            Self::Scalar(_)
+            | Self::Function
+            | Self::Conic(_)
+            | Self::Implicit
+            | Self::FunctionDefinition => return None,
             Self::Coordinates(c) => return Some(Measurement::Position(c.origin)),
             Self::Point((x, y)) | Self::Formula((x, y)) => {
                 return (x.is_finite() && y.is_finite()).then_some(Measurement::Position((x, y)));

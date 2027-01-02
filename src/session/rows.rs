@@ -112,6 +112,26 @@ pub(super) fn numeric_fields(scene: &Scene, d: &graphtype::Declaration) -> Optio
                            "latex":d.kind.curve_latex(&d.name),
                            "defined":scene.shape(&d.name).is_some()}}),
         ),
+        Kind::Conic {
+            form,
+            expressions,
+            inputs,
+        } => {
+            let class = match scene.shape(&d.name) {
+                Some(Shape::Conic(c)) => Some(c.class.name()),
+                _ => None,
+            };
+            Some(
+                json!({"plot":{"coordinateId":items[&inputs[0]].id,"form":form.name(),"class":class,
+                "expressions":expressions.iter().map(|e|e.source()).collect::<Vec<_>>(),
+                "latex":d.kind.curve_latex(&d.name),"defined":class.is_some()}}),
+            )
+        }
+        Kind::Implicit { expression, inputs } => Some(
+            json!({"plot":{"coordinateId":items[&inputs[0]].id,"form":"implicit",
+            "expressions":[expression.source()],"latex":d.kind.curve_latex(&d.name),
+            "defined":scene.shape(&d.name).is_some()}}),
+        ),
         Kind::CurveLabel { inputs } => Some(json!({
             "curveLabel":{"anchorId":items[&inputs[0]].id,"curveId":items[&inputs[1]].id}
         })),

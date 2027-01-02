@@ -87,6 +87,7 @@ fn captures_local(kind: &Kind, from: &str, to: &str) -> bool {
         (Kind::Parametric { .. }, "t")
             | (Kind::Polar { .. }, "theta")
             | (Kind::Function { .. }, "x")
+            | (Kind::Implicit { .. }, "x" | "y")
     );
     matching_scope
         && from != to
@@ -363,4 +364,29 @@ pub fn set_curve(
     }
     check_source_budget(result.len())?;
     Ok(result)
+}
+
+/// Replace the existing planar curve's mathematical fields, not the coordinate
+/// system or declaration type. Normal source validation enforces dependencies.
+pub fn set_plane_curve(source: &str, name: &str, expressions: &[String]) -> Result<String, String> {
+    let (lines, _) = read(source)?;
+    let line = find(&lines, name)?;
+    let expected = match &line.declaration.kind {
+        Kind::Conic { form, .. } => form.count(),
+        Kind::Implicit { .. } => 1,
+        _ => {
+            return Err(msg::line(
+                line.declaration.line,
+                msg::not_function_curve(name),
+            ))
+        }
+    };
+    if expressions.len() != expected {
+        return Err(msg::line(
+            line.declaration.line,
+            msg::curve_expression_count(expected),
+        ));
+    }
+    let fields: Vec<_> = expressions.iter().map(String::as_str).collect();
+    set_expressions(source, line, 1, &fields, true)
 }

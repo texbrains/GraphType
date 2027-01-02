@@ -40,6 +40,11 @@ pub enum Edit {
         name: String,
         expressions: Vec<String>,
     },
+    #[serde(rename = "setPlaneCurve")]
+    SetPlaneCurve {
+        name: String,
+        expressions: Vec<String>,
+    },
     #[serde(rename = "setCurve")]
     SetCurve {
         name: String,
@@ -142,6 +147,14 @@ impl Scene {
             Edit::SetExpressionPoint { name, expressions } => {
                 self.editable(&name)?;
                 let source = syntax::set_expression_point(&self.doc.source, &name, &expressions)?;
+                if source == self.doc.source {
+                    return Ok(());
+                }
+                source
+            }
+            Edit::SetPlaneCurve { name, expressions } => {
+                self.editable(&name)?;
+                let source = syntax::set_plane_curve(&self.doc.source, &name, &expressions)?;
                 if source == self.doc.source {
                     return Ok(());
                 }

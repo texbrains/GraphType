@@ -127,7 +127,11 @@ impl Kind {
             Self::Arrow(_) => 3.,
             Self::Segment(_) => 2.5,
             Self::Coordinates { .. } => 1.2,
-            Self::Function { .. } | Self::Parametric { .. } | Self::Polar { .. } => 2.2,
+            Self::Function { .. }
+            | Self::Parametric { .. }
+            | Self::Polar { .. }
+            | Self::Conic { .. }
+            | Self::Implicit { .. } => 2.2,
             _ => 2.,
         }
     }

@@ -22,7 +22,7 @@ pub(super) fn tools() -> Value {
                     json!({"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2})
                 }
                 "expressions" => {
-                    json!({"type":"array","minItems":if op == "setExpressionPoint" {2} else {1},"maxItems":2,
+                    json!({"type":"array","minItems":if op == "setExpressionPoint" {2} else {1},"maxItems":if op == "setPlaneCurve" {6} else {2},
                     "items":{"type":"string","minLength":1}})
                 }
                 "expression" => json!({"type":"string","minLength":1}),
@@ -70,7 +70,7 @@ pub(super) fn tools() -> Value {
                 "preview":{"type":"boolean"},
                 "edits":{"type":"array","minItems":1,"items":{"oneOf":[
                     edit("apply",&["source"]), edit("append",&["source"]), edit("fit",&[]), edit("publicationScale",&["publication"]), edit("mathFont",&["font"]),
-                    edit("move",&["name","x","y"]), edit("setSlider",&["name","value"]), edit("setScalar",&["name","expression"]), edit("setFunction",&["name","expression"]), edit("setExpressionPoint",&["name","expressions"]), edit("setCurve",&["name","expressions","domain"]),
+                    edit("move",&["name","x","y"]), edit("setSlider",&["name","value"]), edit("setScalar",&["name","expression"]), edit("setFunction",&["name","expression"]), edit("setExpressionPoint",&["name","expressions"]), edit("setCurve",&["name","expressions","domain"]), edit("setPlaneCurve",&["name","expressions"]),
                     edit("label",&["name","offset"]),
                     edit("rename",&["name","to"]), style, edit("resetstyle",&["name"]),
                     edit("visibility",&["name","visible"]), edit("pointlabel",&["name","visible"]),

@@ -942,6 +942,57 @@ void checkNumericalDialogs() {
           curveText->text().contains("aSlider*cos(t)") && source->sourceText() == advanced,
           "Runtime language switching lost parametric state");
     switchTo(originalLanguage);
+
+    // Create, preview, edit, undo and reopen both analytic and sampled plane curves.
+    dialog = openMath(studio, 2);
+    curveType = dialog->findChild<QComboBox *>("curveType");
+    curveType->setCurrentIndex(curveType->findData("ellipse"));
+    enter(dialog, "plotName", "ell");
+    enter(dialog, "planeExpression2", "aSlider+1");
+    auto *coordinate = dialog->findChild<QComboBox *>("plotCoordinate");
+    check(coordinate && coordinate->count() > 1, "Plane curve coordinate choices missing");
+    coordinate->setCurrentIndex(1);
+    waitNativePreview(dialog, "mathCurvePreview");
+    insert(dialog, studio);
+    check(source->sourceText().contains("ell = ellipse(") && objectCount(objects) == 11,
+          "Analytic ellipse creation failed");
+    selectOnly("ell");
+    check(curveText->text().contains("aSlider+1"), "Ellipse inspector did not retain parameters");
+    panel->findChild<QPushButton *>("curveEdit")->click();
+    editor = panel->findChild<QDialog *>("curveEditDialog");
+    check(editor && editor->isVisible(), "Analytic curve edit dialog missing");
+    const auto ellipseSource = source->sourceText();
+    enter(editor, "curveExpression2", "missingParameter");
+    editor->findChild<QPushButton *>("curveApply")->click();
+    waitIdle(studio);
+    check(editor->isVisible() && source->sourceText() == ellipseSource, "Invalid conic edit mutated source");
+    enter(editor, "curveExpression2", "2");
+    waitNativePreview(editor, "curveMathPreview");
+    editor->findChild<QPushButton *>("curveApply")->click();
+    waitIdle(studio);
+    check(source->sourceText() != ellipseSource, "Conic edit failed");
+    run("undo");
+    check(source->sourceText() == ellipseSource, "Conic edit did not undo");
+    dialog = openMath(studio, 2);
+    curveType = dialog->findChild<QComboBox *>("curveType");
+    curveType->setCurrentIndex(curveType->findData("implicit"));
+    enter(dialog, "plotName", "impl");
+    enter(dialog, "planeExpression0", "x^2+y^2-1");
+    coordinate = dialog->findChild<QComboBox *>("plotCoordinate");
+    coordinate->setCurrentIndex(1);
+    waitNativePreview(dialog, "mathCurvePreview");
+    insert(dialog, studio);
+    check(source->sourceText().contains("impl = implicit(") && objectCount(objects) == 12,
+          "Implicit curve creation failed");
+    selectOnly("impl");
+    check(curveText->text().contains("x^2+y^2-1"), "Implicit inspector did not retain expression");
+    const auto planeSource=source->sourceText();
+    const auto planeFile=folder.filePath("plane-curves.gtype");
+    check(fileAction(studio, &Studio::saveFile, planeFile) &&
+          fileAction(studio, &Studio::openFile, planeFile) &&
+          source->sourceText() == planeSource && objectCount(objects) == 12,
+          "Plane curve native round-trip failed");
+
     checkGeometryNumericalLinks();
     checkLiveNativePreview();
     qApp->setOrganizationName(oldOrganization);

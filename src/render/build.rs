@@ -29,6 +29,8 @@ fn derived_unavailable(scene: &Scene, roots: &[usize]) -> Vec<(u32, usize, Strin
                     | Kind::Function { .. }
                     | Kind::Parametric { .. }
                     | Kind::Polar { .. }
+                    | Kind::Conic { .. }
+                    | Kind::Implicit { .. }
             );
             let hidden_label = item.label_hidden
                 && matches!(
@@ -122,7 +124,11 @@ impl DisplayList {
                 }
                 if !item.hidden {
                     let failure = match decl.kind {
-                        Kind::Function { .. } | Kind::Parametric { .. } | Kind::Polar { .. } => {
+                        Kind::Function { .. }
+                        | Kind::Parametric { .. }
+                        | Kind::Polar { .. }
+                        | Kind::Conic { .. }
+                        | Kind::Implicit { .. } => {
                             Some(("plot_undefined", msg::plot_undefined(name)))
                         }
                         Kind::Coordinates { .. } => {
@@ -158,7 +164,7 @@ impl DisplayList {
             if matches!(shape, Shape::Scalar(_) | Shape::FunctionDefinition) {
                 continue; // Scalars and reusable function definitions have no ink.
             }
-            if matches!(shape, Shape::Function) {
+            if matches!(shape, Shape::Function | Shape::Implicit | Shape::Conic(_)) {
                 functions.push(order);
                 continue;
             }

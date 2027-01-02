@@ -108,6 +108,11 @@ impl Expr {
         })
     }
 
+    pub(crate) fn plane_references(&self) -> impl Iterator<Item = (&str, &Range<usize>, bool)> {
+        self.references(None)
+            .filter(|(name, _, call)| *call || !matches!(*name, "x" | "y"))
+    }
+
     /// Worst-case work, including every lexical call occurrence and lazy
     /// branch. A validated function body cannot contain named calls.
     pub fn expanded_node_count(

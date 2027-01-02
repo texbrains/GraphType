@@ -105,6 +105,15 @@ pub enum Kind {
         inputs: Vec<String>,
         domain: [f64; 2],
     },
+    Conic {
+        form: crate::plot::ConicForm,
+        expressions: Vec<crate::numeric::Expr>,
+        inputs: Vec<String>,
+    },
+    Implicit {
+        expression: crate::numeric::Expr,
+        inputs: Vec<String>,
+    },
     CurveLabel {
         inputs: [String; 2],
     },
@@ -159,7 +168,9 @@ impl Kind {
             | Self::ExpressionPoint { inputs, .. }
             | Self::Function { inputs, .. }
             | Self::Parametric { inputs, .. }
-            | Self::Polar { inputs, .. } => inputs,
+            | Self::Polar { inputs, .. }
+            | Self::Conic { inputs, .. }
+            | Self::Implicit { inputs, .. } => inputs,
             Self::CurveLabel { inputs } => inputs,
             Self::Coordinates { origin, .. } => std::slice::from_ref(origin),
             Self::GeometryValue { target, .. } => std::slice::from_ref(target),
@@ -208,6 +219,10 @@ impl Kind {
             Self::Polar { expression, .. } => {
                 format!(r"{name}:\quad r(\theta)={}", expression.latex())
             }
+            Self::Implicit { expression, .. } => format!(r"{name}:\quad {}=0", expression.latex()),
+            Self::Conic {
+                form, expressions, ..
+            } => conic_latex(&name, *form, expressions),
             _ => return None,
         })
     }
@@ -279,16 +294,25 @@ impl Kind {
                 y_expression,
                 ..
             } if index > 0 => pair(x_expression, y_expression, Some("t"), index - 1),
+            Self::Conic { expressions, .. } if index > 0 => expressions
+                .iter()
+                .flat_map(|e| e.references(None))
+                .nth(index - 1)
+                .is_some_and(|(_, _, call)| call),
+            Self::Implicit { expression, .. } if index > 0 => expression
+                .plane_references()
+                .nth(index - 1)
+                .is_some_and(|(_, _, call)| call),
             _ => false,
         }
     }
 
-    pub(super) fn numeric_expressions(&self) -> [Option<&crate::numeric::Expr>; 2] {
+    pub(super) fn numeric_expressions(&self) -> [Option<&crate::numeric::Expr>; 6] {
         match self {
             Self::Scalar { expression, .. }
             | Self::NamedFunction { expression, .. }
             | Self::Function { expression, .. }
-            | Self::Polar { expression, .. } => [Some(expression), None],
+            | Self::Polar { expression, .. } => [Some(expression), None, None, None, None, None],
             Self::ExpressionPoint {
                 x_expression,
                 y_expression,
@@ -298,8 +322,17 @@ impl Kind {
                 x_expression,
                 y_expression,
                 ..
-            } => [Some(x_expression), Some(y_expression)],
-            _ => [None, None],
+            } => [
+                Some(x_expression),
+                Some(y_expression),
+                None,
+                None,
+                None,
+                None,
+            ],
+            Self::Conic { expressions, .. } => std::array::from_fn(|i| expressions.get(i)),
+            Self::Implicit { expression, .. } => [Some(expression), None, None, None, None, None],
+            _ => [None; 6],
         }
     }
 
@@ -338,7 +371,14 @@ impl Kind {
                     return Err(msg::not_free(name));
                 }
             }
-            (Self::Function { .. } | Self::Parametric { .. } | Self::Polar { .. }, 0) => {
+            (
+                Self::Function { .. }
+                | Self::Parametric { .. }
+                | Self::Polar { .. }
+                | Self::Conic { .. }
+                | Self::Implicit { .. },
+                0,
+            ) => {
                 if !matches!(target, Self::Coordinates { .. }) {
                     return Err(msg::not_coordinate_system(name));
                 }
@@ -347,7 +387,14 @@ impl Kind {
                 Self::Scalar { .. } | Self::NamedFunction { .. } | Self::ExpressionPoint { .. },
                 _,
             )
-            | (Self::Function { .. } | Self::Parametric { .. } | Self::Polar { .. }, 1..) => {
+            | (
+                Self::Function { .. }
+                | Self::Parametric { .. }
+                | Self::Polar { .. }
+                | Self::Conic { .. }
+                | Self::Implicit { .. },
+                1..,
+            ) => {
                 if !target.is_scalar() {
                     return Err(msg::not_scalar(name));
                 }
@@ -360,7 +407,11 @@ impl Kind {
             (Self::CurveLabel { .. }, 1) => {
                 if !matches!(
                     target,
-                    Self::Function { .. } | Self::Parametric { .. } | Self::Polar { .. }
+                    Self::Function { .. }
+                        | Self::Parametric { .. }
+                        | Self::Polar { .. }
+                        | Self::Conic { .. }
+                        | Self::Implicit { .. }
                 ) {
                     return Err(msg::not_function_curve(name));
                 }
@@ -400,5 +451,71 @@ impl Kind {
             _ => {}
         }
         Ok(())
+    }
+}
+
+fn conic_latex(
+    name: &str,
+    form: crate::plot::ConicForm,
+    expressions: &[crate::numeric::Expr],
+) -> String {
+    use crate::plot::ConicForm::*;
+    let e: Vec<_> = expressions.iter().map(|e| e.latex()).collect();
+    if form == General {
+        let monomials = ["x^2", "xy", "y^2", "x", "y", ""];
+        let mut terms = Vec::new();
+        for (expr, m) in expressions.iter().zip(monomials) {
+            let n = expr.source().trim().parse::<f64>().ok();
+            if n == Some(0.) {
+                continue;
+            }
+            let coefficient = expr.latex();
+            let term = match n {
+                Some(v) if v.abs() == 1. && !m.is_empty() => {
+                    format!("{}{m}", if v < 0. { "-" } else { "" })
+                }
+                Some(_) => format!("{coefficient}{m}"),
+                None if m.is_empty() => format!(r"\left({coefficient}\right)"),
+                None => format!(r"\left({coefficient}\right){m}"),
+            };
+            terms.push(term);
+        }
+        let mut result = String::new();
+        for term in terms {
+            if !result.is_empty() && !term.starts_with('-') {
+                result.push('+');
+            }
+            result.push_str(&term);
+        }
+        if result.is_empty() {
+            result.push('0');
+        }
+        return format!(r"{name}:\quad {result}=0");
+    }
+    let theta = if form == Parabola { &e[3] } else { &e[4] };
+    let x = format!(r"\left(x-\left({}\right)\right)", e[0]);
+    let y = format!(r"\left(y-\left({}\right)\right)", e[1]);
+    let (u, v) = if expressions[if form == Parabola { 3 } else { 4 }]
+        .source()
+        .trim()
+        .parse::<f64>()
+        == Ok(0.)
+    {
+        (x, y)
+    } else {
+        (
+            format!(r"\left({x}\cos\left({theta}\right)+{y}\sin\left({theta}\right)\right)"),
+            format!(r"\left(-{x}\sin\left({theta}\right)+{y}\cos\left({theta}\right)\right)"),
+        )
+    };
+    match form {
+        Ellipse | Hyperbola => format!(
+            r"{name}:\quad \frac{{{u}^2}}{{\left({}\right)^2}}{}\frac{{{v}^2}}{{\left({}\right)^2}}=1",
+            e[2],
+            if form == Ellipse { "+" } else { "-" },
+            e[3]
+        ),
+        Parabola => format!(r"{name}:\quad {v}^2=4\left({}\right){u}", e[2]),
+        General => unreachable!(),
     }
 }

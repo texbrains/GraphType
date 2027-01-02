@@ -176,6 +176,10 @@ fn numeric_construction(
         "coords" => 7,
         "slider" | "plot" | "polar" => 4,
         "parametric" => 5,
+        "implicit" => 2,
+        _ if crate::plot::ConicForm::parse(function).is_some() => {
+            crate::plot::ConicForm::parse(function).unwrap().count() + 1
+        }
         _ => unreachable!(),
     };
     if parts.len() != required || parts.iter().any(|p| p.is_empty()) {
@@ -187,6 +191,44 @@ fn numeric_construction(
         let r = [number(i)?, number(i + 1)?];
         (r[0] < r[1] && (r[1] - r[0]).is_finite()).then_some(r)
     };
+    if function == "implicit" || crate::plot::ConicForm::parse(function).is_some() {
+        identifier(token(0))?;
+        let mut inputs = vec![token(0).to_owned()];
+        let mut spans = vec![parts[0].clone()];
+        let mut expressions = Vec::new();
+        for expr_span in parts.iter().skip(1) {
+            let expression = crate::numeric::Expr::parse_with_calls(&source[expr_span.clone()])?;
+            for (name, span, call) in expression.references(None) {
+                if function == "implicit" && !call && matches!(name, "x" | "y") {
+                    continue;
+                }
+                if name == "x" && !call {
+                    return Err(msg::local_plot_x().into());
+                }
+                identifier(name)?;
+                inputs.push(name.to_owned());
+                spans.push(expr_span.start + span.start..expr_span.start + span.end);
+            }
+            expressions.push(expression);
+        }
+        let kind = if let Some(form) = crate::plot::ConicForm::parse(function) {
+            Kind::Conic {
+                form,
+                expressions,
+                inputs,
+            }
+        } else {
+            Kind::Implicit {
+                expression: expressions.pop().expect("one field"),
+                inputs,
+            }
+        };
+        return Ok(NumericParts {
+            kind,
+            arguments: spans,
+            edit_fields: parts,
+        });
+    }
     if function == "coords" {
         let origin = token(0);
         identifier(origin)?;
@@ -336,7 +378,19 @@ pub(super) fn read_line(source: &str, code: Range<usize>, number: usize) -> Resu
     let function = &source[take('(')?];
     if matches!(
         function,
-        "scalar" | "coords" | "plot" | "slider" | "parametric" | "polar" | "point" | "function"
+        "scalar"
+            | "coords"
+            | "plot"
+            | "slider"
+            | "parametric"
+            | "polar"
+            | "point"
+            | "function"
+            | "implicit"
+            | "conic"
+            | "ellipse"
+            | "hyperbola"
+            | "parabola"
     ) || GeometryAccessor::parse(function).is_some()
     {
         let NumericParts {

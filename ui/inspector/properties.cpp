@@ -7,6 +7,7 @@
 #include "style_editor.h"
 #include "expression_input.h"
 #include "math_preview.h"
+#include "plane_curve_fields.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -380,6 +381,14 @@ std::pair<QString, QString> Inspector::formattedMeasure(const Object &object) {
             detail += "\n" + tr("Undefined inputs");
         return {tr("Coordinate bounds"), detail};
     }
+    if (object.kind == "conic") {
+        const auto info=object.numerical["plot"].toObject();
+        return {tr("Classification"), PlaneCurveFields::classification(info["class"].toString())};
+    }
+    if (object.kind == "implicit") {
+        const auto info=object.numerical["plot"].toObject();
+        return {tr("Domain"), info["defined"].toBool() ? tr("Coordinate-system bounds") : tr("Undefined inputs")};
+    }
     if (object.kind == "plot" || object.kind == "parametric" || object.kind == "polar") {
         const auto plot = object.numerical["plot"].toObject();
         auto detail = pair(plot["domain"], "[%1, %2]");
@@ -561,7 +570,7 @@ QString exactNumber(double v) {
 }
 
 bool curveKind(const QString &kind) {
-    return kind == "plot" || kind == "parametric" || kind == "polar";
+    return kind == "plot" || kind == "parametric" || kind == "polar" || kind == "conic" || kind == "implicit";
 }
 }
 
@@ -771,7 +780,13 @@ void Inspector::updateNumericalControls() {
         QStringList expressions;
         for (const auto &entry : curveData["expressions"].toArray()) expressions << entry.toString();
         const auto latex = curveData["latex"].toString();
-        const auto text = expressions.isEmpty() ? latex : expressions.join("\n");
+        const auto form = curveData["form"].toString();
+        QStringList details;
+        const auto fieldInfo = PlaneCurveFields::fields(form);
+        if (!fieldInfo.isEmpty() && fieldInfo.size() == expressions.size())
+            for (int i=0;i<expressions.size();++i)
+                details << fieldInfo[i].label + ": " + expressions[i];
+        const auto text = !details.isEmpty() ? details.join("\n") : expressions.isEmpty() ? latex : expressions.join("\n");
         curveExpression->setText(text.size() > 220 ? text.left(220) + QStringLiteral("…") : text);
         curveExpression->setToolTip(text + (latex.isEmpty() ? QString() : "\n" + latex));
     }
@@ -851,7 +866,10 @@ void Inspector::editCurve() {
     const auto plot = row->numerical["plot"].toObject();
     const auto expressions = plot["expressions"].toArray();
     const auto domain = plot["domain"].toArray();
-    if (expressions.size() != (kind == "parametric" ? 2 : 1) || domain.size() != 2) return;
+    const auto planeForm = plot["form"].toString(kind);
+    const auto planeInfo = PlaneCurveFields::fields(planeForm);
+    const bool plane = !planeInfo.isEmpty();
+    if (plane ? expressions.size()!=planeInfo.size() : expressions.size() != (kind == "parametric" ? 2 : 1) || domain.size() != 2) return;
     auto *dialog = new QDialog(this);
     dialog->setObjectName("curveEditDialog");
     dialog->setWindowTitle(tr("Edit curve…"));
@@ -861,17 +879,31 @@ void Inspector::editCurve() {
     for (int i = 0; i < expressions.size(); ++i) {
         auto *field = new QLineEdit(expressions[i].toString());
         field->setObjectName(QString("curveExpression%1").arg(i));
-        form->addRow(kind == "parametric" ? (i == 0 ? tr("x(t)") : tr("y(t)"))
-                      : kind == "polar" ? tr("r(theta)") : tr("Function of x"), ExpressionInput::withValues(field, valueNames(), functionNames(), kind == "parametric" ? "t" : kind == "polar" ? "theta" : "x"));
+        form->addRow(plane ? planeInfo[i].label : kind == "parametric" ? (i == 0 ? tr("x(t)") : tr("y(t)"))
+                      : kind == "polar" ? tr("r(theta)") : tr("Function of x"), ExpressionInput::withValues(field, valueNames(), functionNames(), plane && kind=="conic" ? "0" : kind == "parametric" ? "t" : kind == "polar" ? "theta" : "x"));
         fields.append(field);
     }
-    auto *minimum = new QLineEdit(exactNumber(domain[0].toDouble()));
-    auto *maximum = new QLineEdit(exactNumber(domain[1].toDouble()));
+    auto *minimum = new QLineEdit(plane ? QString() : exactNumber(domain[0].toDouble()), dialog);
+    auto *maximum = new QLineEdit(plane ? QString() : exactNumber(domain[1].toDouble()), dialog);
     minimum->setObjectName("curveDomainMin");
     maximum->setObjectName("curveDomainMax");
-    form->addRow(tr("Domain minimum"), minimum);
-    form->addRow(tr("Domain maximum"), maximum);
-    layout->addLayout(form);
+    if (!plane) {
+        form->addRow(tr("Domain minimum"), minimum);
+        form->addRow(tr("Domain maximum"), maximum);
+    } else {
+        minimum->hide();maximum->hide();auto *hint=new QLabel(PlaneCurveFields::hint());hint->setWordWrap(true);form->addRow(hint);
+    }
+    if (plane) {
+        auto *formWidget = new QWidget;
+        formWidget->setLayout(form);
+        auto *scroll = new QScrollArea;
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidget(formWidget);
+        layout->addWidget(scroll, 1);
+    } else {
+        layout->addLayout(form);
+    }
     auto *preview = new MathPreview;
     preview->setObjectName("curveMathPreview");
     layout->addWidget(preview);
@@ -889,24 +921,25 @@ void Inspector::editCurve() {
         for (auto *field : fields) result.append(field->text().trimmed());
         return result;
     };
-    preview->observe(fields, [kind, target, values] {
-        return QJsonObject{{"op", "curvePreview"}, {"kind", kind}, {"name", target},
+    preview->observe(fields, [previewKind=plane ? planeForm : kind, target, values] {
+        return QJsonObject{{"op", "curvePreview"}, {"kind", previewKind}, {"name", target},
                            {"expressions", values()}};
     }, [this](const QJsonObject &command, QLabel *target) {
         emit curvePreviewRequested(command, target);
     });
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, this, [this, dialog, minimum, maximum, target, values, error, preview] {
+    connect(buttons, &QDialogButtonBox::accepted, this, [this, dialog, minimum, maximum, target, values, error, preview, plane] {
         double lo = 0., hi = 0.;
-        if (!decimal(minimum->text(), lo) || !decimal(maximum->text(), hi) || !(lo < hi)) {
+        if (!plane && (!decimal(minimum->text(), lo) || !decimal(maximum->text(), hi) || !(lo < hi))) {
             error->setText(tr("Enter a finite, increasing domain."));
             return;
         }
         preview->cancel();
         dialog->setEnabled(false);
         const QPointer<QDialog> guard(dialog);
-        emit expressionEditRequested({{"op", "setCurve"}, {"name", target}, {"expressions", values()},
-                                 {"domain", QJsonArray{lo, hi}}},
+        QJsonObject command{{"op",plane ? "setPlaneCurve" : "setCurve"},{"name",target},{"expressions",values()}};
+        if (!plane) command.insert("domain",QJsonArray{lo,hi});
+        emit expressionEditRequested(command,
                                 [guard, error, preview](bool ok) {
             if (!guard) return;
             guard->setEnabled(true);
@@ -917,7 +950,7 @@ void Inspector::editCurve() {
             }
         });
     });
-    dialog->resize(460, 300);
+    dialog->resize(plane ? 520 : 460, plane ? 430 : 300);
     openInput(dialog);
 }
 

@@ -1,0 +1,26 @@
+# Analytic conics and numerical implicit contours
+# Move the slider a through zero to examine the conic's changing class.
+Oq = (-10, 5)
+cq = coords(Oq, -4, 4, -4, 4, 1, 1)
+a = slider(1, -1, 1, 0.25)
+q = conic(cq, 1, 0, a, 0, 0, -1)
+
+Oe = (0, 5)
+ce = coords(Oe, -4, 4, -4, 4, 1, 1)
+e1 = ellipse(ce, 0, 0, 3, 1.2, pi/6)
+
+Oh = (10, 5)
+ch = coords(Oh, -4, 4, -4, 4, 1, 1)
+h = hyperbola(ch, 0, 0, 1.5, 1, pi/3)
+
+Op = (-10, -5)
+cp = coords(Op, -4, 4, -4, 4, 1, 1)
+p = parabola(cp, -2, -1, 0.5, 0)
+
+Og = (0, -5)
+cg = coords(Og, -4, 4, -4, 4, 1, 1)
+g = implicit(cg, ((x-2)^2+y^2-1)*((x+2)^2+y^2-1))
+
+Oi = (10, -5)
+ci = coords(Oi, -4, 4, -4, 4, 1, 1)
+i = implicit(ci, x*y)

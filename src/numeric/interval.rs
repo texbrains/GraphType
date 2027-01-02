@@ -165,6 +165,7 @@ impl Interval {
 struct LocalRange<'a> {
     name: &'a str,
     interval: Interval,
+    second: Option<(&'a str, Interval)>,
     tight_trig: bool,
 }
 
@@ -393,7 +394,34 @@ impl Expr {
         let local = LocalRange {
             name: local,
             interval: x,
+            second: None,
             tight_trig: local != "x",
+        };
+        match self.enclose(self.root, local, &resolve, &functions, &mut remaining) {
+            Enclosure::Defined(v) => (Continuity::Continuous, Some([v.lo, v.hi])),
+            Enclosure::Undefined => (Continuity::Undefined, None),
+            Enclosure::Uncertain => (Continuity::Uncertain, None),
+        }
+    }
+
+    /// Screen an actual two-dimensional local box; captured scalars and bound
+    /// named functions remain in their existing closed lexical environments.
+    pub fn enclosure_box_with_functions(
+        &self,
+        x: [f64; 2],
+        y: [f64; 2],
+        resolve: impl Fn(&str) -> Option<f64>,
+        functions: impl Fn(&str) -> Option<Arc<BoundFunction>>,
+    ) -> (Continuity, Option<[f64; 2]>) {
+        let (Some(x), Some(y)) = (Interval::new(x[0], x[1]), Interval::new(y[0], y[1])) else {
+            return (Continuity::Uncertain, None);
+        };
+        let mut remaining = MAX_EVAL_STEPS;
+        let local = LocalRange {
+            name: "x",
+            interval: x,
+            second: Some(("y", y)),
+            tight_trig: false,
         };
         match self.enclose(self.root, local, &resolve, &functions, &mut remaining) {
             Enclosure::Defined(v) => (Continuity::Continuous, Some([v.lo, v.hi])),
@@ -424,6 +452,8 @@ impl Expr {
                 let name = &self.variables[*i].0;
                 if name == local.name {
                     Enclosure::Defined(local.interval)
+                } else if let Some((_, value)) = local.second.filter(|(n, _)| *n == name) {
+                    Enclosure::Defined(value)
                 } else {
                     resolve(name)
                         .filter(|v| v.is_finite())
@@ -468,6 +498,7 @@ impl Expr {
                     LocalRange {
                         name: "x",
                         interval: argument,
+                        second: None,
                         tight_trig: local.tight_trig,
                     },
                     capture,

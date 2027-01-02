@@ -39,7 +39,7 @@ QString groupKind(const QString &kind) {
         return "labels";
     if (kind == "axis" || kind == "legend")
         return "charts";
-    if (kind == "scalar" || kind == "slider" || kind == "geometryvalue" || kind == "function" || kind == "coords" || kind == "plot" || kind == "parametric" || kind == "polar")
+    if (kind == "scalar" || kind == "slider" || kind == "geometryvalue" || kind == "function" || kind == "coords" || kind == "plot" || kind == "parametric" || kind == "polar" || kind == "conic" || kind == "implicit")
         return "math";
     return "other";
 }
@@ -272,7 +272,7 @@ QMap<QString, QJsonObject> Inspector::coordinateSystems() const {
 QStringList Inspector::curveNames() const {
     QStringList names;
     for (auto it = byId.cbegin(); it != byId.cend(); ++it)
-        if (it->kind == "plot" || it->kind == "parametric" || it->kind == "polar")
+        if (it->kind == "plot" || it->kind == "parametric" || it->kind == "polar" || it->kind == "conic" || it->kind == "implicit")
             names.append(nameOf(it.key()));
     names.sort();
     return names;
@@ -541,7 +541,7 @@ QHash<QString, QString> Inspector::kindLabels() {
         {"tangent", tr("Tangent")}, {"angle", tr("Angle")}, {"rightangle", tr("Right angle")},
         {"ticks", tr("Tick marks")}, {"parallelmark", tr("Parallel marks")},
         {"scalar", tr("Scalar")}, {"geometryvalue", tr("Geometry value")}, {"expressionpoint", tr("Expression point")}, {"function", tr("Named function")}, {"coords", tr("Coordinate system")}, {"plot", tr("Function plot")}, {"slider", tr("Slider")},
-        {"parametric", tr("Parametric curve")}, {"polar", tr("Polar curve")}, {"curvelabel", tr("Expression label")}
+        {"parametric", tr("Parametric curve")}, {"polar", tr("Polar curve")}, {"conic",tr("Conic")}, {"implicit",tr("Implicit curve")}, {"curvelabel", tr("Expression label")}
     };
 }
 

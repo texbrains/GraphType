@@ -298,3 +298,177 @@ fn named_function_native_preview_obeys_font_and_never_mutates_history() {
     assert_eq!(inspect["revision"], undo["revision"]);
     app.finish();
 }
+
+#[test]
+fn plane_curves_classify_and_edit_with_native_preview_and_publication() {
+    let mut app = Client::start("--session", None);
+    let source = "O=(0,0)\ncs=coords(O,-4,4,-4,4,1,1)\na=slider(1,-1,1,1)\nc=conic(cs,1,0,a,0,0,-1) # preserve\ng=implicit(cs,x^2+y^2-4)\nP=(0,5)\nL=curvelabel(P,c)";
+    let start = app.request(json!({"op":"new","source":source}));
+    assert_eq!(start["ok"], true, "{start}");
+    assert_eq!(start["warnings"], json!([]), "{start}");
+    let cid = row(&start, "c")["id"].as_u64().unwrap();
+    let gid = row(&start, "g")["id"].as_u64().unwrap();
+    assert_eq!(row(&start, "c")["plot"]["class"], "ellipse");
+    let original = app.export();
+    for (value, class) in [(0., "parallel_lines"), (-1., "hyperbola"), (1., "ellipse")] {
+        let result = app.request(json!({"op":"setSlider","name":"a","value":value}));
+        assert_eq!(result["ok"], true, "{result}");
+        assert_eq!(
+            result["numericUpdates"][cid.to_string()]["plot"]["class"],
+            class
+        );
+        assert_eq!(result["warnings"], json!([]));
+        assert!(
+            !result["upsert"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["id"] == gid),
+            "independent contour updated"
+        );
+    }
+    assert_eq!(app.export(), original);
+    let original = app.request(json!({"op":"inspect"}));
+    let preview = app.request(json!({"op":"curvePreview","kind":"conic","name":"c","expressions":["1","0","a","0","0","-1"]}));
+    assert_native_preview(&preview);
+    assert_eq!(preview["latex"], row(&original, "c")["plot"]["latex"]);
+    let preview = app.request(
+        json!({"op":"curvePreview","kind":"implicit","name":"g","expressions":["x^2+y^2-4"]}),
+    );
+    assert_native_preview(&preview);
+    assert_eq!(preview["latex"], row(&original, "g")["plot"]["latex"]);
+    let changed = app
+        .request(json!({"op":"setPlaneCurve","name":"c","expressions":["1","0","a","0","0","-2"]}));
+    assert_eq!(changed["ok"], true, "{changed}");
+    let snapshot = app.request(json!({"op":"inspect"}));
+    assert!(snapshot["document"]["source"]
+        .as_str()
+        .unwrap()
+        .contains("c=conic(cs,1,0,a,0,0,-2) # preserve"));
+    assert_eq!(row(&snapshot, "c")["id"], cid);
+    let invalid = app.request(json!({"op":"setPlaneCurve","name":"g","expressions":["z+1"]}));
+    assert_eq!(invalid["ok"], false);
+    assert_eq!(
+        app.request(json!({"op":"inspect"}))["document"],
+        snapshot["document"]
+    );
+    let reopened = app.request(json!({"op":"open","document":snapshot["document"]}));
+    assert_eq!(reopened["document"], snapshot["document"]);
+    for format in ["svg", "pdf", "emf", "tikz"] {
+        let result =
+            app.request(json!({"op":"export","format":format,"region":"auto","width":1000}));
+        assert_eq!(result["ok"], true, "{result}");
+    }
+    app.finish();
+}
+
+#[test]
+fn implicit_domain_and_degenerate_loci_cannot_silently_publish_as_valid() {
+    let mut app = Client::start("--session", None);
+    for (expression, publish, strokes) in [
+        ("x^2+y^2-4", true, 1),
+        ("x^2-y^2-1", true, 2),
+        ("x*y", true, 4),
+        ("(x^2+y^2)^2-4*(x^2-y^2)", true, 2),
+        ("((x-2)^2+y^2-1)*((x+2)^2+y^2-1)", true, 2),
+        ("1/x-y", true, 2),
+        ("sqrt(x)-y", true, 1),
+        ("x^2+y^2", false, 0),
+        ("(x^2+y^2-1)^2", false, 0),
+        ("0", false, 0),
+        ("1", true, 0),
+    ] {
+        let source = format!("O=(0,0)\ncs=coords(O,-4,4,-4,4,1,1)\ng=implicit(cs,{expression})");
+        let result = app.request(json!({"op":"new","source":source}));
+        assert_eq!(result["ok"], true, "{expression}");
+        let id = row(&result, "g")["id"].as_u64().unwrap();
+        let paths = result["upsert"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["id"] == id)
+            .filter_map(|p| p["body"]["strokes"].as_array())
+            .flatten()
+            .collect::<Vec<_>>();
+        assert_eq!(paths.len(), strokes, "{expression}");
+        if expression == "1/x-y" {
+            for path in paths {
+                let points = path.as_array().unwrap();
+                let sign = points[0][0].as_f64().unwrap().is_sign_positive();
+                assert!(points
+                    .iter()
+                    .all(|p| p[0].as_f64().unwrap().is_sign_positive() == sign));
+            }
+        }
+        let exported = app.request(json!({"op":"export","format":"svg"}));
+        assert_eq!(exported["ok"], publish, "{expression}: {exported}");
+        if !publish {
+            assert!(result["geometryDiagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["code"] == "implicit_unresolved"));
+        }
+    }
+    app.finish();
+}
+
+#[test]
+fn implicit_named_functions_local_axes_and_budget_are_distinct() {
+    let mut app = Client::start("--session", None);
+    let source="O=(0,0)\ncs=coords(O,-4,4,-4,4,1,1)\ny=scalar(12)\nf=function(x,x^2+y-12)\ng=implicit(cs,f(x)+f(y)-4)";
+    let start = app.request(json!({"op":"new","source":source}));
+    assert_eq!(start["ok"], true, "{start}");
+    assert_eq!(start["warnings"], json!([]));
+    let g = row(&start, "g");
+    assert_eq!(g["plot"]["expressions"], json!(["f(x)+f(y)-4"]));
+    let id = g["id"].as_u64().unwrap();
+    let paths = start["upsert"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["id"] == id)
+        .filter_map(|p| p["body"]["strokes"].as_array())
+        .flatten()
+        .collect::<Vec<_>>();
+    assert_eq!(paths.len(), 1);
+    let changed = app.request(
+        json!({"op":"setPlaneCurve","name":"g","expressions":["sin(100000*x)*sin(100000*y)"]}),
+    );
+    assert_eq!(changed["ok"], true);
+    assert!(changed["geometryDiagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|d| d["code"] == "plot_budget"));
+    assert_eq!(
+        app.request(json!({"op":"export","format":"svg"}))["ok"],
+        false
+    );
+    app.request(json!({"op":"undo"}));
+    assert_eq!(
+        app.request(json!({"op":"export","format":"svg"}))["ok"],
+        true
+    );
+    app.finish();
+}
+
+#[test]
+fn mcp_plane_curve_edit_uses_shared_schema_and_transaction() {
+    let mut app = Client::start("--mcp", None);
+    let parse = |v: &Value| {
+        serde_json::from_str::<Value>(v["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    let initial = parse(&app.tool(1, "scene.inspect", json!({})));
+    let first=parse(&app.tool(2,"scene.apply",json!({"revision":initial["revision"],"preview":false,
+        "edits":[{"op":"apply","source":"O=(0,0)\ncs=coords(O,-4,4,-4,4,1,1)\ng=conic(cs,1,0,1,0,0,-1)"}]})));
+    assert_eq!(row(&first, "g")["plot"]["class"], "ellipse");
+    let next = parse(&app.tool(
+        3,
+        "scene.apply",
+        json!({"revision":first["revision"],"preview":false,
+        "edits":[{"op":"setPlaneCurve","name":"g","expressions":["1","0","-1","0","0","-1"]}]}),
+    ));
+    assert_eq!(row(&next, "g")["plot"]["class"], "hyperbola");
+    app.finish();
+}

@@ -4,6 +4,7 @@
 #include "editor/source_editor.h"
 #include "expression_input.h"
 #include "math_preview.h"
+#include "plane_curve_fields.h"
 
 #include <QComboBox>
 #include <QDialog>
@@ -214,6 +215,12 @@ public:
         curveType->addItem(Studio::tr("Function plot"), "plot");
         curveType->addItem(Studio::tr("Parametric curve"), "parametric");
         curveType->addItem(Studio::tr("Polar curve"), "polar");
+        curveType->insertSeparator(curveType->count());
+        curveType->addItem(Studio::tr("General conic"), "conic");
+        curveType->addItem(Studio::tr("Ellipse"), "ellipse");
+        curveType->addItem(Studio::tr("Hyperbola"), "hyperbola");
+        curveType->addItem(Studio::tr("Parabola"), "parabola");
+        curveType->addItem(Studio::tr("Implicit curve"), "implicit");
         plotForm->addRow(Studio::tr("Curve type"), curveType);
         plotName = field("plotName", nextName("f", used));
         plotForm->addRow(Studio::tr("Plot name"), plotName);
@@ -243,7 +250,25 @@ public:
         domainMax = numeric("plotDomainMax", 6.);
         domainMin->setAccessibleName(Studio::tr("Domain minimum"));
         domainMax->setAccessibleName(Studio::tr("Domain maximum"));
-        plotForm->addRow(Studio::tr("Domain (min, max)"), pairRow(domainMin, domainMax));
+        auto *domainRow = pairRow(domainMin, domainMax);
+        plotForm->addRow(Studio::tr("Domain (min, max)"), domainRow);
+        auto *domainLabel = plotForm->labelForField(domainRow);
+        auto *planePage = new QWidget;
+        auto *planeForm = new QFormLayout(planePage);
+        planeForm->setContentsMargins(0,0,0,0);
+        QList<QLabel *> planeLabels;
+        QList<QWidget *> planeRows;
+        for (int i=0;i<6;++i) {
+            auto *expression = field(QString("planeExpression%1").arg(i), {});
+            auto *label = new QLabel;
+            auto *row = ExpressionInput::withValues(expression, values, functions, "0");
+            planeForm->addRow(label,row);
+            planeLabels.append(label);planeRows.append(row);planeExpressions.append(expression);
+        }
+        auto *planeHint = new QLabel(PlaneCurveFields::hint());
+        planeHint->setWordWrap(true);
+        planeForm->addRow(planeHint);
+        plotForm->addRow(planePage);
         auto systemChanged = [this, newSystem, systems] {
             const auto name = plotCoordinate->currentData().toString();
             newSystem->setVisible(name.isEmpty());
@@ -262,11 +287,33 @@ public:
         auto *previewTarget = new MathPreview;
         previewTarget->setObjectName("mathCurvePreview");
         plotForm->addRow(previewTarget);
-        auto typeChanged = [this, systemChanged, used, secondExpressionRow] {
+        auto typeChanged = [this, systemChanged, used, secondExpressionRow, plotExpressionRow, domainRow, domainLabel, planePage, planeRows, planeLabels] {
             const auto kind = curveType->currentData().toString();
             const bool parametric = kind == "parametric";
             const bool polar = kind == "polar";
-            const bool function = !parametric && !polar;
+            const bool plane = PlaneCurveFields::isPlane(kind);
+            const bool function = !parametric && !polar && !plane;
+            plotExpressionRow->setVisible(!plane);
+            plotExpressionLabel->setVisible(!plane);
+            domainRow->setVisible(!plane);
+            domainLabel->setVisible(!plane);
+            planePage->setVisible(plane);
+            const auto info = PlaneCurveFields::fields(kind);
+            for (int i=0;i<planeExpressions.size();++i) {
+                const bool show=i<info.size();
+                planeRows[i]->setVisible(show);planeLabels[i]->setVisible(show);
+                if (show) {
+                    planeLabels[i]->setText(info[i].label);
+                    planeExpressions[i]->setAccessibleName(info[i].label);
+                    planeExpressions[i]->setText(info[i].initial);
+                    ExpressionInput::setFunctionArgument(planeExpressions[i], kind=="implicit" ? "x" : "0");
+                }
+            }
+            if (plane) {
+                plotName->setText(nextName(kind=="implicit" ? "g" : "c",used));
+                secondExpressionRow->hide();secondExpressionLabel->hide();
+                return;
+            }
             plotName->setText(nextName(function ? "f" : parametric ? "c" : "r", used));
             plotExpression->setText(function ? "sin(x)" : parametric ? "cos(t)" : "1+cos(theta)");
             plotExpression->setPlaceholderText(function ? "a*sin(x)" : parametric ? "a*cos(t)" : "a*cos(theta)");
@@ -282,10 +329,18 @@ public:
             }
         };
         connect(curveType, &QComboBox::currentIndexChanged, this, typeChanged);
-        previewTarget->observe({plotExpression, secondExpression, plotName}, [this] {
-            QJsonArray expressions{plotExpression->text().trimmed()};
-            if (curveType->currentData().toString() == "parametric")
-                expressions.append(secondExpression->text().trimmed());
+        QList<QLineEdit *> observed{plotExpression,secondExpression,plotName};
+        observed.append(planeExpressions);
+        previewTarget->observe(observed, [this] {
+            const auto kind=curveType->currentData().toString();
+            QJsonArray expressions;
+            if (PlaneCurveFields::isPlane(kind)) {
+                const auto count=PlaneCurveFields::fields(kind).size();
+                for (int i=0;i<count;++i) expressions.append(planeExpressions[i]->text().trimmed());
+            } else {
+                expressions.append(plotExpression->text().trimmed());
+                if (kind=="parametric") expressions.append(secondExpression->text().trimmed());
+            }
             return QJsonObject{{"op", "curvePreview"}, {"kind", curveType->currentData().toString()},
                                {"name", plotName->text().trimmed()}, {"expressions", expressions}};
         }, previewRequest);
@@ -487,6 +542,19 @@ private:
             if (coordinate.isEmpty())
                 if (auto e = plotCoordinates.build(lines, coordinate, used); !e.isEmpty())
                     return e;
+            const auto selectedKind = curveType->currentData().toString();
+            if (PlaneCurveFields::isPlane(selectedKind)) {
+                QStringList expressions;
+                const auto count=PlaneCurveFields::fields(selectedKind).size();
+                for (int i=0;i<count;++i) {
+                    auto expression=planeExpressions[i]->text().trimmed();
+                    if (auto e=checkExpression(expression);!e.isEmpty()) return e;
+                    expressions.append(expression);
+                }
+                lines << QString("%1 = %2(%3, %4)").arg(primary,selectedKind,coordinate,expressions.join(", "));
+                declarations=lines.join('\n');
+                return {};
+            }
             const auto expression = plotExpression->text().trimmed();
             if (auto e = checkExpression(expression); !e.isEmpty())
                 return e;
@@ -518,6 +586,7 @@ private:
     QLineEdit *secondExpression, *sliderName, *sliderInitial, *sliderMin, *sliderMax, *sliderStep, *labelName;
     QLineEdit *domainMin, *domainMax, *geometryName, *expressionPointName, *expressionPointX, *expressionPointY;
     QLineEdit *functionName, *functionExpression;
+    QList<QLineEdit *> planeExpressions;
     QLabel *error;
 };
 }

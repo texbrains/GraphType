@@ -264,8 +264,8 @@ QWidget *Studio::createTools() {
         button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         button->setIconSize({21, 21});
         button->setSizePolicy(QSizePolicy::MinimumExpanding, QSizePolicy::Preferred);
-        button->setMinimumHeight(49);
-        button->setMaximumHeight(53);
+        button->setMinimumHeight(qMax(49, button->sizeHint().height()));
+        button->setMaximumHeight(qMax(53, button->sizeHint().height()));
         tools->addWidget(button, 1);
         railButtons.append(button);
         return button;
@@ -314,11 +314,14 @@ void Studio::updateCompactLayout() {
                                    compactRail ? 4 : 8, compactRail ? 8 : 10);
         for (auto *button : railButtons) {
             button->setToolButtonStyle(compactRail ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon);
-            button->setMinimumHeight(compactRail ? 32 : 49);
-            button->setMaximumHeight(compactRail ? 36 : 53);
             button->setIconSize(compactRail ? QSize(20, 20) : QSize(21, 21));
             button->setAccessibleName(button->defaultAction() ? button->defaultAction()->text() : button->text());
         }
+    }
+    for (auto *button : railButtons) {
+        const int hint = button->sizeHint().height();
+        button->setMaximumHeight(qMax(compactRail ? 36 : 53, hint));
+        button->setMinimumHeight(qMax(compactRail ? 32 : 49, hint));
     }
     const int railWidth = compactRail ? 64 : qMax(72, toolRail->widget()->sizeHint().width() + 2);
     if (toolRail->width() != railWidth) toolRail->setFixedWidth(railWidth);

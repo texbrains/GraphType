@@ -13,6 +13,8 @@ pub(super) const DEVIATION: f64 = 0.22;
 #[derive(Default, Debug)]
 pub(crate) struct PlotSamples {
     pub strokes: Vec<Vec<Point>>,
+    pub point: Option<Point>,
+    pub unresolved_cells: usize,
     pub undefined: bool,
     pub defined: bool,
     pub uncertain: bool,

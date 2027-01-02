@@ -8,6 +8,8 @@ pub enum Shape {
     Scalar(f64),
     Coordinates(crate::plot::CoordinateSystem),
     Function,
+    Conic(crate::plot::Conic),
+    Implicit,
     FunctionDefinition,
     Segment([Point; 2]),
     Arrow([Point; 2]),
@@ -67,7 +69,7 @@ impl Shape {
             Self::Point(p) | Self::Formula(p) => valid(p),
             Self::Scalar(v) => v.is_finite(),
             Self::Coordinates(c) => valid(c.origin) && c.corners().into_iter().all(valid),
-            Self::Function | Self::FunctionDefinition => true,
+            Self::Function | Self::Conic(_) | Self::Implicit | Self::FunctionDefinition => true,
             Self::Circle(c) => valid(c.center) && c.radius.is_finite() && c.radius > 0.,
             Self::Line([p, q]) | Self::Segment([p, q]) | Self::Arrow([p, q]) => {
                 (q.0 - p.0).hypot(q.1 - p.1).is_finite() && p != q

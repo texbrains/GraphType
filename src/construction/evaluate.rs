@@ -22,6 +22,7 @@ pub(super) enum Warning {
     CoordinateRange,
     ExpressionPointRange,
     GeometryValueUndefined,
+    ConicParameters,
     Numeric(&'static str),
 }
 
@@ -37,6 +38,7 @@ impl Warning {
             Self::CoordinateRange => "coordinate_range",
             Self::ExpressionPointRange => "expression_point_range",
             Self::GeometryValueUndefined => "geometry_value_undefined",
+            Self::ConicParameters => "conic_parameters",
             Self::Numeric(code) => code,
         }
     }
@@ -52,6 +54,7 @@ impl Warning {
             Self::CoordinateRange => msg::coordinate_system_range(),
             Self::ExpressionPointRange => msg::expression_point_range(),
             Self::GeometryValueUndefined => msg::geometry_value_undefined(),
+            Self::ConicParameters => msg::conic_parameters(),
             Self::Numeric(code) => crate::numeric::EvalError::generic_message(code),
         }
     }
@@ -175,6 +178,44 @@ impl Construction {
                     warning = Some(Warning::CoordinateRange);
                 }
                 coordinates.map(Shape::Coordinates)
+            }
+            Kind::Conic {
+                form,
+                expressions,
+                inputs,
+            } => {
+                let Shape::Coordinates(_) = self.shape(&inputs[0])? else {
+                    return None;
+                };
+                if !inputs[1..].iter().all(numeric_available) {
+                    return None;
+                }
+                let values = expressions
+                    .iter()
+                    .map(|expr| expr.eval_with_functions(None, scalar, function))
+                    .collect::<Result<Vec<_>, _>>();
+                match values {
+                    Ok(values) => match crate::plot::Conic::new(*form, &values) {
+                        Some(conic) => Some(Shape::Conic(conic)),
+                        None => {
+                            warning = Some(Warning::ConicParameters);
+                            None
+                        }
+                    },
+                    Err(error) => {
+                        warning = Some(Warning::Numeric(error.code()));
+                        None
+                    }
+                }
+            }
+            Kind::Implicit { inputs, .. } => {
+                let Shape::Coordinates(_) = self.shape(&inputs[0])? else {
+                    return None;
+                };
+                if !inputs[1..].iter().all(numeric_available) {
+                    return None;
+                }
+                Some(Shape::Implicit)
             }
             Kind::Function { inputs, .. }
             | Kind::Parametric { inputs, .. }

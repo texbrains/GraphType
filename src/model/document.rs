@@ -106,6 +106,8 @@ impl Kind {
             Self::CurveLabel { .. } => ("curvelabel", "#252d41"),
             Self::Coordinates { .. } => ("coords", "#59657d"),
             Self::Function { .. } => ("plot", "#3565ed"),
+            Self::Conic { .. } => ("conic", "#3565ed"),
+            Self::Implicit { .. } => ("implicit", "#8756c5"),
             Self::NamedFunction { .. } => ("function", "#59657d"),
             Self::Line(_) => ("line", "#59657d"),
             Self::Intersect(..) | Self::Common(_) => ("intersect", "#8756c5"),

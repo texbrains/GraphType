@@ -27,7 +27,7 @@ The Rust library stays in one crate. Facades in `src/lib.rs` preserve the existi
 | [model](../src/model.rs) | Native document, validated scene, edit operations, editor transactions/history, clipboard and arrangement |
 | [syntax](../src/syntax.rs) | Declaration types, parser, source budget/reference compilation, span-preserving edits |
 | [geometry](../src/geometry.rs), [construction](../src/construction.rs), [numeric](../src/numeric.rs) | Geometric primitives, dependency plan/evaluation, real expression AST/parser/evaluation/functions/interval checks |
-| [plot](../src/plot.rs) | Coordinate mapping, adaptive sampling, clipping and sampling budgets |
+| [plot](../src/plot.rs) | Coordinate mapping, analytic conic classification, interval-pruned implicit contours, adaptive sampling, clipping and shared sampling budgets |
 | [render](../src/render.rs), [publication](../src/publication.rs) | Graphics and ink cache, display-list build, label layout, chart/plot output, publication sheet and SVG; vector/TikZ writers remain separate |
 | [session](../src/session.rs), [MCP](../src/mcp.rs) | Session operations, object rows, committed document deltas, frame deltas, export requests and MCP schema |
 

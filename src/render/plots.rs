@@ -2,7 +2,10 @@
 //! canvas, SVG, PDF, EMF and TikZ. No sampled point is a scene declaration.
 use super::{DisplayList, Graphic, Ink, InkKind};
 use crate::numeric::{polar_enclosure, BoundFunction, Continuity, Expr};
-use crate::plot::{sample, sample_curve, CoordinateSystem, CurveCost, PlotSamples, SampleBudget};
+use crate::plot::{
+    sample, sample_conic, sample_curve, sample_implicit, Conic, ConicClass, CoordinateSystem,
+    CurveCost, PlotSamples, SampleBudget,
+};
 use crate::{
     messages as msg,
     paint::Paint,
@@ -45,6 +48,8 @@ enum CurveExpression {
     Explicit(Expr),
     Parametric(Expr, Expr),
     Polar(Expr),
+    Conic(Conic),
+    Implicit(Expr),
 }
 
 impl CachedPlot {
@@ -71,6 +76,7 @@ pub(super) fn draw(
     let (frame, quality) = projection;
     let decl = &scene.decls[order];
     let item = &scene.doc.objects[&decl.name];
+    let plane_domain;
     let (expression, inputs, domain) = match &decl.kind {
         Kind::Function {
             expression,
@@ -96,6 +102,27 @@ pub(super) fn draw(
             inputs,
             domain,
         } => (CurveExpression::Polar(expression.clone()), inputs, domain),
+        Kind::Conic { inputs, .. } => {
+            let Some(Shape::Conic(conic)) = scene.shape(&decl.name) else {
+                return Err(msg::point_projection(&decl.name));
+            };
+            let Some(Shape::Coordinates(cs)) = scene.shape(&inputs[0]) else {
+                return Err(msg::point_projection(&decl.name));
+            };
+            plane_domain = cs.x_range;
+            (CurveExpression::Conic(conic), inputs, &plane_domain)
+        }
+        Kind::Implicit { expression, inputs } => {
+            let Some(Shape::Coordinates(cs)) = scene.shape(&inputs[0]) else {
+                return Err(msg::point_projection(&decl.name));
+            };
+            plane_domain = cs.x_range;
+            (
+                CurveExpression::Implicit(expression.clone()),
+                inputs,
+                &plane_domain,
+            )
+        }
         _ => unreachable!("plot declaration"),
     };
     let Some(Shape::Coordinates(coordinates)) = scene.shape(&inputs[0]) else {
@@ -149,6 +176,28 @@ pub(super) fn draw(
             ..PlotSamples::default()
         };
         let samples = match &expression {
+            CurveExpression::Conic(conic) => sample_conic(coordinates, *conic, projected, budget),
+            CurveExpression::Implicit(expression) => {
+                cost(expression).map_or_else(exhausted, |work| {
+                    sample_implicit(
+                        coordinates,
+                        projected,
+                        budget,
+                        work,
+                        |(x, y)| {
+                            expression
+                                .eval_local_with_functions(
+                                    "x",
+                                    x,
+                                    |name| if name == "y" { Some(y) } else { resolver(name) },
+                                    function,
+                                )
+                                .ok()
+                        },
+                        |x, y| expression.enclosure_box_with_functions(x, y, resolver, function),
+                    )
+                })
+            }
             CurveExpression::Explicit(expression) => {
                 cost(expression).map_or_else(exhausted, |work| {
                     sample(
@@ -236,6 +285,45 @@ pub(super) fn draw(
             samples: Arc::new(samples),
         }
     };
+    if let Some(point) = cache.samples.point {
+        let (x, y) = frame.project(coordinates.map(point));
+        if !x.is_finite() || !y.is_finite() {
+            return Err(msg::point_projection(&decl.name));
+        }
+        let width = item
+            .style
+            .width
+            .unwrap_or_else(|| decl.kind.default_width());
+        let r = width.max(1.5);
+        let graphic = Graphic {
+            id: item.id,
+            kind: decl.kind.appearance().0,
+            locked: item.locked,
+            order,
+            layer: 1,
+            bounds: [
+                x - r - width / 2.,
+                y - r - width / 2.,
+                x + r + width / 2.,
+                y + r + width / 2.,
+            ],
+            offset: (0., 0.),
+            placement: None,
+            ink: Arc::new(Ink {
+                name: decl.name.clone(),
+                color: item.color.clone(),
+                style: item.style.clone(),
+                body: Paint::Circle {
+                    circle: [x, y, r],
+                    stroke: item.color.clone(),
+                    width,
+                    fill: item.color.clone(),
+                },
+                kind: InkKind::Chart,
+            }),
+        };
+        return Ok((cache, Some(graphic)));
+    }
     if cache.samples.strokes.is_empty() {
         return Ok((cache, None));
     }
@@ -354,12 +442,29 @@ pub(super) fn plot_issue(
     visible: bool,
 ) -> Option<(&'static str, String, bool)> {
     let samples = &cache.samples;
+    if let CurveExpression::Conic(conic) = &cache.expression {
+        match conic.class {
+            ConicClass::Uncertain => {
+                return Some(("conic_uncertain", msg::conic_uncertain(name), true))
+            }
+            ConicClass::WholePlane => {
+                return Some(("conic_whole_plane", msg::conic_whole_plane(name), true))
+            }
+            _ => {}
+        }
+    }
     if samples.exhausted {
         Some(("plot_budget", msg::plot_budget(name), true))
     } else if !cache.has_domain() {
         Some(("plot_outside_domain", msg::plot_outside_domain(name), false))
     } else if !samples.defined {
         Some(("plot_undefined", msg::plot_undefined(name), true))
+    } else if samples.uncertain && matches!(cache.expression, CurveExpression::Implicit(_)) {
+        Some((
+            "implicit_unresolved",
+            msg::implicit_unresolved(name, samples.unresolved_cells),
+            !visible || samples.uncertain_width > 1.,
+        ))
     } else if samples.uncertain {
         Some((
             "plot_unresolved",
@@ -396,14 +501,21 @@ impl DisplayList {
         let mut obstacle_limit = 0;
         let mut blocked = Vec::new();
         output.plot_cache.clear();
-        output
-            .plot_diagnostics
-            .retain(|(_, _, code)| !code.starts_with("plot_"));
-        output
-            .plot_diagnostic_details
-            .retain(|(_, _, code, _, _)| !code.starts_with("plot_"));
+        output.plot_diagnostics.retain(|(_, _, code)| {
+            !code.starts_with("plot_")
+                && !code.starts_with("conic_")
+                && !code.starts_with("implicit_")
+        });
+        output.plot_diagnostic_details.retain(|(_, _, code, _, _)| {
+            !code.starts_with("plot_")
+                && !code.starts_with("conic_")
+                && !code.starts_with("implicit_")
+        });
         for (order, decl) in scene.decls.iter().enumerate() {
-            if !matches!(scene.shape(&decl.name), Some(Shape::Function)) {
+            if !matches!(
+                scene.shape(&decl.name),
+                Some(Shape::Function | Shape::Implicit | Shape::Conic(_))
+            ) {
                 continue;
             }
             let item = &scene.doc.objects[&decl.name];

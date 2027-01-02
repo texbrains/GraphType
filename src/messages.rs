@@ -553,8 +553,8 @@ message!(
 );
 message!(
     numeric_arguments,
-    "Use scalar(expression), function(x,expression), point(xexpr,yexpr), length(s), radius(c), area(T), anglevalue(a), xcoord(P), ycoord(P), slider(value,min,max,step), coords(O,xmin,xmax,ymin,ymax,sx,sy), plot(cs,expression,xmin,xmax), parametric(cs,xexpr,yexpr,tmin,tmax), or polar(cs,expression,amin,amax).",
-    "请使用 scalar(表达式)、function(x,表达式)、point(x表达式,y表达式)、length(s)、radius(c)、area(T)、anglevalue(a)、xcoord(P)、ycoord(P)、slider(值,最小值,最大值,步长)、coords(O,xmin,xmax,ymin,ymax,sx,sy)、plot(cs,表达式,xmin,xmax)、parametric(cs,x表达式,y表达式,tmin,tmax) 或 polar(cs,表达式,amin,amax)。"
+    "Use scalar(expression), function(x,expression), point(xexpr,yexpr), length(s), radius(c), area(T), anglevalue(a), xcoord(P), ycoord(P), slider(value,min,max,step), coords(O,xmin,xmax,ymin,ymax,sx,sy), plot(cs,expression,xmin,xmax), parametric(cs,xexpr,yexpr,tmin,tmax), polar(cs,expression,amin,amax), conic(cs,A,B,C,D,E,F), ellipse(cs,h,k,a,b,theta), hyperbola(cs,h,k,a,b,theta), parabola(cs,h,k,p,theta), or implicit(cs,F).",
+    "请使用 scalar(表达式)、function(x,表达式)、point(x表达式,y表达式)、length(s)、radius(c)、area(T)、anglevalue(a)、xcoord(P)、ycoord(P)、slider(值,最小值,最大值,步长)、coords(O,xmin,xmax,ymin,ymax,sx,sy)、plot(cs,表达式,xmin,xmax)、parametric(cs,x表达式,y表达式,tmin,tmax) 或 polar(cs,表达式,amin,amax)、conic(cs,A,B,C,D,E,F)、ellipse(cs,h,k,a,b,theta)、hyperbola(cs,h,k,a,b,theta)、parabola(cs,h,k,p,theta)、implicit(cs,F)。"
 );
 message!(
     coordinate_system_range,
@@ -711,8 +711,8 @@ message!(
 );
 message!(
     not_function_curve(name),
-    "'{name}' is not an explicit, parametric or polar function curve.",
-    "“{name}”不是显函数、参数或极坐标曲线。"
+    "'{name}' is not a supported curve for this operation.",
+    "“{name}”不是此操作支持的曲线。"
 );
 message!(
     captured_curve_variable(from, to),
@@ -812,4 +812,23 @@ message!(
     expanded_expr_budget(limit),
     "Expression exceeds the expanded evaluation work budget of {limit} nodes.",
     "表达式展开后的求值工作量超出 {limit} 个节点的预算。"
+);
+
+message!(conic_parameters,
+    "Invalid conic parameters: use positive semiaxes, a nonzero focal parameter and a finite supported angle.",
+    "无效的圆锥曲线参数：半轴必须为正，焦参数非零，角度在支持范围内。");
+message!(
+    conic_uncertain(name),
+    "Conic {name}: classification or analytical representation is numerically uncertain.",
+    "圆锥曲线 {name}：分类或解析表示在数值上无法确定。"
+);
+message!(
+    conic_whole_plane(name),
+    "Conic {name}: the zero polynomial describes the whole plane, not a curve.",
+    "圆锥曲线 {name}：零多项式描述整个平面，而非曲线。"
+);
+message!(
+    implicit_unresolved(name, count),
+    "Implicit curve {name}: {count} unresolved cells were omitted; topology is not certified.",
+    "隐式曲线 {name}：已省略 {count} 个无法解析的单元，拓扑未经证实。"
 );

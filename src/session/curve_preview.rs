@@ -39,6 +39,24 @@ pub(super) fn request(value: Value, math_font: graphtype::MathFont) -> Result<Va
         Ok(expression)
     };
     let kind = match (request.kind.as_str(), request.expressions.as_slice()) {
+        ("implicit", [value]) => Kind::Implicit {
+            expression: Expr::parse_with_calls(value)?,
+            inputs,
+        },
+        (form, values) if graphtype::ConicForm::parse(form).is_some() => {
+            let form = graphtype::ConicForm::parse(form).unwrap();
+            if values.len() != form.count() {
+                return Err(msg::numeric_arguments().into());
+            }
+            Kind::Conic {
+                form,
+                expressions: values
+                    .iter()
+                    .map(|s| Expr::parse_with_calls(s))
+                    .collect::<Result<Vec<_>, _>>()?,
+                inputs,
+            }
+        }
         ("function", [s]) => {
             // A one-argument call of an unused identifier parses as a named
             // reference. Built-ins either parse without one or reject arity.

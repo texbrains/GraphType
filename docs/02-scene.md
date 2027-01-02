@@ -9,7 +9,7 @@
 | 文档及编辑 | [model](../src/model.rs) 下的 document、scene、edit、editor、clipboard、arrange；唯一事务、历史、原生输入及稳定 ID | 图层、逻辑组、组件实例、可编辑数据源 |
 | 声明及依赖 | [syntax](../src/syntax.rs) 下的 declaration、parser、program、editing；引用类型、源代码跨度、限制与拓扑顺序 | 新声明类型、参数作用域、合法引用检查 |
 | 数学 | [geometry](../src/geometry.rs)、[construction](../src/construction.rs)、[numeric](../src/numeric.rs)、[measurement](../src/measurement.rs)；几何原语、构造与增量 DAG、独立几何量/表达式点；实数 AST、解析、求值、单参命名函数闭包及区间分析 | 复数、向量矩阵、变换、插值拟合、数值求根、积分变换、三维数学 |
-| 科学绘图 | [plot](../src/plot.rs) 下的 coordinates、sampling、parametric、budget、clip；独立直角坐标、显函数、参数/极坐标曲线的采样及裁剪独立于 Qt | 隐式曲线、独立非线性坐标及网格、网格场、参数曲面 |
+| 科学绘图 | [plot](../src/plot.rs) 下的 coordinates、sampling、parametric、conic、implicit、budget、clip；独立直角坐标、显函数、参数/极坐标曲线、解析圆锥与区间筛选隐式轮廓的采样及裁剪独立于 Qt | 独立非线性坐标及网格、网格场、参数曲面 |
 | 图形与排版 | [render](../src/render.rs) 下的 graphic、build、label_layout、chart、marks、plots、outputs；显示列表、标注与缓存，配合 text、labels、placement、paint、frame | 一致的二维/三维视图、排版与选择索引 |
 | 出版 | [publication](../src/publication.rs) 的 sheet、svg，另有 vector、tikz、subset；共享目标尺寸、矢量图元与公式、实际原生文字 PDF 字体子集 | CeTZ、全文公式语义、自定义字体、动画与多帧输出 |
 | 协议 | [session](../src/session.rs) 下的 rows、document_delta、graphics_delta、publication；[MCP](../src/mcp.rs) 的 schema 与请求分派 | 任务进度、取消、批量运算、外部自动化 |
